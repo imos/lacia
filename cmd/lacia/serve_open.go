@@ -110,7 +110,7 @@ func (s *serveRun) findPeer() error {
 		return nil
 	}
 	if s.peerURL = strings.TrimRight(s.c.profiles[peer]["url"], "/"); s.peerURL == "" {
-		return fmt.Errorf("相手のプロファイル「%s」の url が、設定ファイルにありません", peer)
+		return fmt.Errorf("相手のプロファイル「%s」のurlが、設定ファイルにありません", peer)
 	}
 	// The peer is called by the label its own section gives it.
 	if s.peerLabel = s.c.profiles[peer]["label"]; s.peerLabel == "" {

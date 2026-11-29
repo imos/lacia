@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/imos/lacia/internal/codex"
 )
 
 // TestMain lets the test binary stand in for codex app-server, when
@@ -166,6 +168,11 @@ func TestCodexNightKeepsTurnsInOneProcessBehindTheGuard(t *testing.T) {
 	test, _ := os.Executable()
 	if filesystem[filepath.Dir(test)] != "read" || fmt.Sprint(profile["network"]) != "map[enabled:false]" {
 		t.Errorf("profile = %v", profile)
+	}
+	// The night keeps the network closed: what opens it for conversations
+	// (codex.NetworkSetting) must not reach it.
+	if _, ok := config[codex.NetworkSetting]; ok || strings.Contains(args, "network_access") {
+		t.Errorf("the night opens the network: %v %s", config, args)
 	}
 	if prompts := captured[string](t, capture, "prompts"); !strings.Contains(prompts[0], night.Root) || strings.Contains(prompts[1], night.Root) {
 		t.Errorf("only the first prompt tells where the records are: %q", prompts)

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/imos/lacia/internal/web"
 )
 
 func TestRestartWaitsForActiveWorkAndClosesHTTPAdmission(t *testing.T) {
@@ -47,6 +49,19 @@ func TestRestartWaitsForActiveWorkAndClosesHTTPAdmission(t *testing.T) {
 	handler.ServeHTTP(after, httptest.NewRequest(http.MethodPost, "/fixture", nil))
 	if !r.pending() || after.Code != http.StatusServiceUnavailable {
 		t.Fatalf("new work admitted during shutdown: %d", after.Code)
+	}
+}
+
+// A page left open on the chat asks for new replies again and again.
+func TestOpenChatDoesNotHoldRestart(t *testing.T) {
+	r := &idleRestart{state: testDir(t, t.TempDir()), last: time.Now().Add(-time.Minute)}
+	if err := requestIdleRestart(r.state); err != nil {
+		t.Fatal(err)
+	}
+	handler := r.handler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, web.ChatFeedPath+"?limit=4", nil))
+	if ok, err := r.stopIfIdle(time.Now(), func() bool { return false }); !ok || err != nil {
+		t.Fatalf("the open chat held the restart: %v %v", ok, err)
 	}
 }
 

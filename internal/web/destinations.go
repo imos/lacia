@@ -70,7 +70,7 @@ func (s *Server) targetReady(t task.Task) (caller.Destination, error) {
 		return caller.Destination{}, err
 	}
 	if s.ResolveDestination == nil {
-		return caller.Destination{}, fmt.Errorf("%q がどの会話を指すのか、確かめられません", raw)
+		return caller.Destination{}, fmt.Errorf("%qがどの会話を指すのか、確かめられません", raw)
 	}
 	return s.ResolveDestination(raw)
 }

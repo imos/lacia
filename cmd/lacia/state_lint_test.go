@@ -219,7 +219,7 @@ func TestStateConditionsInDoctorAndSelectedLint(t *testing.T) {
 	if len(report.Errors) != 0 {
 		t.Fatal(report.Errors)
 	}
-	for _, want := range []string{"確認待ちですが", "after で待つタスク T1002"} {
+	for _, want := range []string{"確認待ちですが", "afterで待つタスクT1002"} {
 		if !strings.Contains(out, want) || !strings.Contains(strings.Join(report.Notes, "\n"), want) {
 			t.Fatalf("missing %q: lint %s doctor %v", want, out, report)
 		}

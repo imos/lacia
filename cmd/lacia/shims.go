@@ -64,6 +64,6 @@ func runShims(args []string) error {
 	if err := writeShims(dir, self); err != nil {
 		return err
 	}
-	fmt.Printf("%s にコマンドを置きました。PATH に足すと、lacia-browse などが使えます。\n", path)
+	fmt.Printf("%sにコマンドを置きました。PATHに足すと、lacia-browseなどが使えます。\n", path)
 	return nil
 }

@@ -23,13 +23,13 @@ main() {
 	case $url in
 	https://*) proto='=https' ;;
 	http://127.0.0.1[:/]* | http://localhost[:/]*) proto='=http' ;;
-	*) fail "LACIA_DOWNLOAD_URL には、https:// で始まる URL を指定してください。" ;;
+	*) fail "LACIA_DOWNLOAD_URLには、https://で始まるURLを指定してください。" ;;
 	esac
 
 	platform="$(uname -s)/$(uname -m)"
 	case $platform in
 	Darwin/arm64) asset=lacia-darwin-arm64 ;;
-	*) fail "この端末（${platform}）向けのリリースはありません。本体をクローンして、make install で入れてください。手順は https://github.com/imos/lacia/blob/main/docs/install-guide.md にあります。" ;;
+	*) fail "この端末（${platform}）向けのリリースはありません。本体をクローンして、make installで入れてください。手順は https://github.com/imos/lacia/blob/main/docs/install-guide.md にあります。" ;;
 	esac
 
 	dir=$(mktemp -d)
@@ -40,7 +40,7 @@ main() {
 	want=$(awk -v name="$asset" '$2 == name || $2 == "*" name { print $1 }' "$dir/SHA256SUMS")
 	got=$(sha256 "$dir/lacia")
 	if [ -z "$want" ] || [ "$want" != "$got" ]; then
-		fail "取得した $asset が、チェックサムの一覧と合いません。取得の途中で壊れたおそれがあります。もう1度実行してください。"
+		fail "取得した${asset}が、チェックサムの一覧と合いません。取得の途中で壊れたおそれがあります。もう1度実行してください。"
 	fi
 	chmod +x "$dir/lacia"
 	"$dir/lacia" setup "$@"
@@ -60,7 +60,7 @@ sha256() {
 }
 
 fail() {
-	echo "lacia の導入を止めました: $1" >&2
+	echo "laciaの導入を止めました: $1" >&2
 	exit 1
 }
 

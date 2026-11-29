@@ -41,7 +41,7 @@ func runPeer(args []string) error {
 	}
 	fs := commandFlags("peer tell")
 	taskID := fs.String("task", "", "話の対象のタスクのID")
-	discord := fs.Bool("discord", false, "相手のレイシアの返事を、相手側の Discord にも投稿します")
+	discord := fs.Bool("discord", false, "相手のレイシアの返事を、相手側のDiscordにも投稿します")
 	id := fs.String("id", "", "伝言のID（送り直すときに同じものを指定します）")
 	wait := fs.Bool("wait", false, "返事が届くまで待ちます")
 	if err := fs.Parse(args[1:]); err != nil {
@@ -60,10 +60,10 @@ func runPeer(args []string) error {
 	}
 	var got request.Request
 	if err := apiCall("POST", "/api/peer/messages", map[string]any{"id": *id, "text": text, "task": *taskID, "discord": *discord}, &got); err != nil {
-		return fmt.Errorf("%w\n届いたかどうか分からないときは、lacia peer status %s で確かめてください", err, *id)
+		return fmt.Errorf("%w\n届いたかどうか分からないときは、lacia peer status %sで確かめてください", err, *id)
 	}
 	peer := peerLabel()
-	fmt.Fprintf(os.Stderr, "%sへ伝えました。伝言のIDは %s です。\n", peer, got.ID)
+	fmt.Fprintf(os.Stderr, "%sへ伝えました。伝言のIDは%sです。\n", peer, got.ID)
 	if !*wait {
 		return nil
 	}
@@ -79,11 +79,11 @@ func runPeer(args []string) error {
 func printTold(r request.Request, peer string) error {
 	switch r.Status {
 	case request.Queued, request.Running:
-		fmt.Printf("伝言 %s は、%sで「%s」です。返事は、まだありません。\n", r.ID, peer, r.StatusLabel())
+		fmt.Printf("伝言%sは、%sで「%s」です。返事は、まだありません。\n", r.ID, peer, r.StatusLabel())
 	case request.Done:
 		fmt.Println(r.Reply)
 	default:
-		return fmt.Errorf("伝言 %s は「%s」で終わりました。%s", r.ID, r.StatusLabel(), r.Error)
+		return fmt.Errorf("伝言%sは「%s」で終わりました。%s", r.ID, r.StatusLabel(), r.Error)
 	}
 	return nil
 }

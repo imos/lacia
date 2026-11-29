@@ -4,7 +4,7 @@
 
 ## 国民の祝日データ
 
-`internal/calendar/holidays.csv` は、内閣府が提供する国民の祝日データを、レイシアの開発者が UTF-8 の CSV に変換し、日付を YYYY-MM-DD に整えたものです。適用される条件は公共データ利用規約第1.0版です。 [内閣府の国民の祝日データ](https://www8.cao.go.jp/chosei/shukujitsu/gaiyou.html) · [内閣府の利用規約](https://www.cao.go.jp/notice/rule.html) · [公共データ利用規約](https://www.digital.go.jp/resources/open_data/public_data_license_v1.0)
+`internal/calendar/holidays.csv`は、内閣府が提供する国民の祝日データを、レイシアの開発者がUTF-8のCSVに変換し、日付をYYYY-MM-DDに整えたものです。適用される条件は公共データ利用規約第1.0版です。[内閣府の国民の祝日データ](https://www8.cao.go.jp/chosei/shukujitsu/gaiyou.html) · [内閣府の利用規約](https://www.cao.go.jp/notice/rule.html) · [公共データ利用規約](https://www.digital.go.jp/resources/open_data/public_data_license_v1.0)
 
 ## 依存ライブラリー
 

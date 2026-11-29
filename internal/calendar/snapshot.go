@@ -45,16 +45,16 @@ func LoadScope(path string) ([]ScopeEntry, error) {
 	}
 	var scope []ScopeEntry
 	if err := json.Unmarshal(data, &scope); err != nil {
-		return nil, fmt.Errorf("%s を読めませんでした。%w", path, err)
+		return nil, fmt.Errorf("%sを読めませんでした。%w", path, err)
 	}
 	seen := map[[2]string]bool{}
 	for i, entry := range scope {
 		key := [2]string{entry.Account, entry.CalendarID}
 		if entry.Account == "" || entry.CalendarID == "" || entry.Label == "" {
-			return nil, fmt.Errorf("%s の%d件目に account、calendar_id、label をすべて書いてください", path, i+1)
+			return nil, fmt.Errorf("%sの%d件目にaccount、calendar_id、labelをすべて書いてください", path, i+1)
 		}
 		if seen[key] {
-			return nil, fmt.Errorf("%s の%d件目に、すでに指定したカレンダーがあります", path, i+1)
+			return nil, fmt.Errorf("%sの%d件目に、すでに指定したカレンダーがあります", path, i+1)
 		}
 		seen[key] = true
 	}
@@ -692,7 +692,7 @@ func SetHidden(always, week []string) error {
 		for _, p := range patterns {
 			re, err := regexp.Compile(p)
 			if err != nil {
-				return nil, fmt.Errorf("calendar_hidden の正規表現「%s」を読めませんでした。%w", p, err)
+				return nil, fmt.Errorf("calendar_hiddenの正規表現「%s」を読めませんでした。%w", p, err)
 			}
 			out = append(out, re)
 		}

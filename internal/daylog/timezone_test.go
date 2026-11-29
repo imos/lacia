@@ -21,7 +21,7 @@ func TestConfiguredDayAndClock(t *testing.T) {
 		t.Fatal(path)
 	}
 	data, _ := os.ReadFile(path)
-	if !strings.Contains(string(data), "時刻は America/New_York で表示します。") || !strings.Contains(string(data), "21:15") {
+	if !strings.Contains(string(data), "時刻はAmerica/New_Yorkで表示します。") || !strings.Contains(string(data), "21:15") {
 		t.Fatal(string(data))
 	}
 }

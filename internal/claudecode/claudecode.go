@@ -26,9 +26,9 @@ import (
 // common instructions describe sub-agents that outlive a turn, which holds
 // for Codex only.
 const Note = `
-## Claude Code で動いているとき
+## Claude Codeで動いているとき
 
-Claude Code は依頼ごとに起動し、返事を出すと終了します。窓口では前の会話を再開します。予約などで毎回新しい会話を使う設定のときは、その依頼専用の会話を始めます。
+Claude Codeは依頼ごとに起動し、返事を出すと終了します。窓口では前の会話を再開します。予約などで毎回新しい会話を使う設定のときは、その依頼専用の会話を始めます。
 
 - サブエージェントに任せた作業は、返事を終える前に結果を受け取ってください。作業中に返事を終えると、その作業も途中で止まります。
 - 完了の知らせがあとから別のメッセージで届くことはありません。受け取った結果は、今回の返事で伝えてください。
@@ -89,7 +89,7 @@ type result struct {
 }
 
 // errNoSession means the saved session is gone, so a new one must start.
-var errNoSession = errors.New("Claude Code の保存された会話が見つかりません")
+var errNoSession = errors.New("Claude Codeの保存された会話が見つかりません")
 
 // Run sends one message and waits for the reply. The second value names
 // the turn, for the request's record.
@@ -175,11 +175,11 @@ func (r *Runner) run(ctx context.Context, text, session, instructions string) (r
 	}
 	switch {
 	case res.Type != "result" && runErr != nil:
-		return result{}, fmt.Errorf("Claude Code を実行できませんでした: %w: %s", runErr, tail(stderr.String()))
+		return result{}, fmt.Errorf("Claude Codeを実行できませんでした: %w: %s", runErr, tail(stderr.String()))
 	case res.Type != "result":
-		return result{}, fmt.Errorf("Claude Code の返事を読めませんでした: %s", tail(out))
+		return result{}, fmt.Errorf("Claude Codeの返事を読めませんでした: %s", tail(out))
 	case res.IsError:
-		return result{}, fmt.Errorf("Claude Code がエラーを返しました: %s", tail(res.Result))
+		return result{}, fmt.Errorf("Claude Codeがエラーを返しました: %s", tail(res.Result))
 	}
 	return res, nil
 }

@@ -7,11 +7,11 @@
   {{if .Routine}}<span class="tag">定期タスク</span>{{end}}
   {{if .Project}}<a class="tag project" href="{{projectURL .Project}}">{{.Project.Title}}</a>{{end}}
 
-  {{if .Due}}<span class="due">期限 {{.Due}}</span>{{end}}
+  {{if .Due}}<span class="due">期限{{.Due}}</span>{{end}}
   {{template "task-list-conditions" .}}
   {{if .ReadySince}}<form method="post" action="/tasks/{{.ID}}/start" class="start"><input type="hidden" name="back" value="home"><button class="primary">着手を頼む</button></form>{{end}}
   {{if eq .ListStatus "closing"}}<form method="post" action="/tasks/{{.ID}}/status" class="start"><input type="hidden" name="back" value="home"><input type="hidden" name="status" value="done"><button class="primary">完了にする</button></form>{{end}}
-  {{if .Owner}}<span class="task-owner">担当 {{.Owner}}</span>{{end}}
+  {{if .Owner}}<span class="task-owner">担当{{.Owner}}</span>{{end}}
   {{if .HandoverAction}}<p class="next">{{.HandoverAction}}</p>{{end}}
   {{if .RoutineTaskNext}}<p class="next">{{.RoutineTaskNext}} <a href="{{.URL}}#task">タスクを開く</a></p>{{end}}
   {{if .Next}}<p class="next">{{.Next}}{{if .RoutineReceiptURL}} <a href="{{.RoutineReceiptURL}}">未確認のうち最新の受付を開く</a>{{end}}</p>{{end}}
@@ -39,17 +39,11 @@
 {{if .Flash}}<p class="flash">{{.Flash}}</p>{{end}}
 {{if .Machine}}<section class="list machine">
   <h2>この端末で直すこと <span class="count">{{len .Machine}}</span></h2>
-  <p class="hint">サーバーが、この端末で見つけたことです。ターミナルで lacia doctor を実行すると、ほかの点検も行います。</p>
+  <p class="hint">サーバーが、この端末で見つけたことです。ターミナルでlacia doctorを実行すると、ほかの点検も行います。</p>
   <ul class="rows">{{range .Machine}}<li><p>{{.Problem}}{{if .Guide}} <a href="{{.Guide}}">案内を読む</a>{{end}}</p>{{if .Fix}}<pre>{{.Fix}}</pre>{{end}}</li>{{end}}</ul>
 </section>{{end}}
-{{if .Undo}}<form method="post" action="/tasks/{{.Undo}}/status" class="undo"><input type="hidden" name="back" value="home"><input type="hidden" name="status" value="closing"><button>取り消す</button> <span class="hint">{{.Undo}} を「完了確認待ち」へ戻します。</span></form>{{end}}
-{{if .CanAsk}}<section class="ask">
-  <form method="post" action="/requests">
-    <textarea name="text" rows="2" placeholder="レイシアへの依頼を書いてください" required></textarea>
-    <div>{{if .Tasks}}<select name="area">{{range .Areas}}<option value="{{.}}">{{areaLabel .}}</option>{{end}}</select> {{end}}<button class="primary">依頼する</button> <a href="/requests">これまでのやり取り</a></div>
-  </form>
-  {{range .Latest}}<div class="exchange brief"><span class="status req-{{.Status}}">{{.StatusLabel}}</span><span>{{clock .Created}}</span>{{if .TaskID}}<a href="{{taskURL .TaskID}}">{{.TaskID}}</a>{{else}}<span>{{.Source}}</span>{{end}}<span class="text">{{if .Reply}}{{brief .Reply}}{{else}}{{brief .Text}}{{end}}</span></div>{{end}}
-</section>{{end}}
+{{if .Undo}}<form method="post" action="/tasks/{{.Undo}}/status" class="undo"><input type="hidden" name="back" value="home"><input type="hidden" name="status" value="closing"><button>取り消す</button> <span class="hint">{{.Undo}}を「完了確認待ち」へ戻します。</span></form>{{end}}
+{{if .Chat}}{{template "chat" .Chat}}{{end}}
 {{if .Calendar}}<section class="calendar">{{.Calendar}}</section>{{end}}
 
 

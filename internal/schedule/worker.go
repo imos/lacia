@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/imos/lacia/internal/effect/network"
@@ -53,7 +54,24 @@ type Worker struct {
 	// RunConversation receives the stored routing and the prepared request.
 	SelectProfile   func(Execution) (profile, login string, err error)
 	RunConversation func(context.Context, Execution, string) (string, error)
-	data            workerState
+
+	mu     sync.Mutex // guards what follows; conversations end while rounds go on
+	data   workerState
+	busy   map[string]int
+	failed error          // a conversation's outcome could not be saved
+	active sync.WaitGroup // conversations in progress
+	wake   chan struct{}  // a conversation ended
+}
+
+// A device works on scheduled jobs one at a time, and on requests from the
+// chat beside them, so that neither keeps the other waiting.
+var laneSize = map[string]int{"schedule": 1, "chat": 2}
+
+func laneOf(e Execution) string {
+	if e.Request != "" {
+		return "chat"
+	}
+	return "schedule"
 }
 
 var errWorkerState = errors.New("端末の実行記録を保存できませんでした")
@@ -68,9 +86,22 @@ func (w *Worker) event(status string) error {
 	if w.data.Status == status {
 		return nil
 	}
-	w.data.Status = status
-	w.data.Events = append(w.data.Events, DeviceStatus{Status: status, At: time.Now(), ExecutionProfiles: w.SelectProfile != nil})
+	return w.update(func() {
+		w.data.Status = status
+		w.data.Events = append(w.data.Events, DeviceStatus{Status: status, At: time.Now(), ExecutionProfiles: w.SelectProfile != nil})
+	})
+}
+
+// update changes what the device remembers and saves it.
+func (w *Worker) update(change func()) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	change()
 	return w.save()
+}
+
+func (w *Worker) setRun(id string, r workerRun) error {
+	return w.update(func() { w.data.Runs[id] = r })
 }
 
 // Credential reads the mode-checked secret shared with the handover receiver.
@@ -115,7 +146,7 @@ func (w *Worker) call(ctx context.Context, path string, in, out any) error {
 		return errWorkerAuth
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("予約を管理するサーバーが HTTP %d を返しました", resp.StatusCode)
+		return fmt.Errorf("予約を管理するサーバーがHTTP %dを返しました", resp.StatusCode)
 	}
 	if out != nil {
 		return json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(out)
@@ -128,7 +159,7 @@ var errWorkerAuth = errors.New("端末の認証を待っています")
 func (w *Worker) Validate() error {
 	u, err := url.Parse(w.Config.URL)
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return errors.New("予約を管理するサーバーの URL が正しくありません")
+		return errors.New("予約を管理するサーバーのURLが正しくありません")
 	}
 	host := u.Hostname()
 	ip := net.ParseIP(host)
@@ -162,6 +193,8 @@ func (w *Worker) Run(ctx context.Context) error {
 	if err = w.load(); err != nil {
 		return err
 	}
+	// Conversations end with ctx; their outcomes are saved before the lock goes.
+	defer w.active.Wait()
 	for {
 		if ctx.Err() != nil {
 			return nil
@@ -178,12 +211,14 @@ func (w *Worker) Run(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-w.wake:
 		case <-time.After(20 * time.Second):
 		}
 	}
 }
 func (w *Worker) load() error {
 	w.data = workerState{Runs: map[string]workerRun{}}
+	w.busy, w.wake = map[string]int{}, make(chan struct{}, 1)
 	raw, err := w.State.read()
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -208,141 +243,179 @@ func (w *Worker) load() error {
 	}
 	return w.save()
 }
+
+// Tick is one round: it reports what ended, asks for work, and starts what
+// there is room for. It does not wait for the conversations it starts.
 func (w *Worker) Tick(ctx context.Context) error {
 	if w.data.Runs == nil {
 		if err := w.load(); err != nil {
 			return err
 		}
 	}
-	if len(w.Config.AuthCheck) > 0 {
-		probeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		err := program.AuthCheck(w.Config.AuthCheck[0]).Command(probeCtx, w.Config.AuthCheck[1:]...).Run()
-		cancel()
-		if err != nil {
-			status := WaitingConnection
-			if code, ok := program.ExitCode(err); ok && code == 77 {
-				status = WaitingAuth
-			}
-			if saveErr := w.event(status); saveErr != nil {
-				return saveErr
-			}
-			// The API may still be reachable when a service login is
-			// needed. Publish the observation, without claiming work.
-			for len(w.data.Events) > 0 {
-				if callErr := w.call(ctx, "/poll", w.data.Events[0], nil); callErr != nil {
-					return callErr
-				}
-				w.data.Events = w.data.Events[1:]
-				if saveErr := w.save(); saveErr != nil {
-					return saveErr
-				}
-			}
-			return nil
-		}
+	w.mu.Lock()
+	failed := w.failed
+	w.mu.Unlock()
+	if failed != nil {
+		return failed
+	}
+	ready, err := w.authenticated(ctx)
+	if err != nil || !ready {
+		return err
 	}
 	// Replay locally observed outages before publishing readiness. This works
 	// even when authentication was a prerequisite to reaching the API itself.
-	for len(w.data.Events) > 0 {
-		e := w.data.Events[0]
-		if err := w.call(ctx, "/poll", e, nil); err != nil {
-			return w.connectionError(err)
-		}
-		w.data.Events = w.data.Events[1:]
-		if err := w.save(); err != nil {
-			return err
-		}
+	if err := w.replayEvents(ctx); err != nil {
+		return w.connectionError(err)
 	}
-	for id, r := range w.data.Runs {
-		if r.Phase == "finished" {
-			if err := w.call(ctx, "/"+id+"/finish", FinishRequest{Claim: r.Claim, Result: r.Result, Unknown: r.Unknown}, nil); err != nil {
-				return w.connectionError(err)
-			}
-			r.Phase = "acknowledged"
-			w.data.Runs[id] = r
-			if err := w.save(); err != nil {
-				return err
-			}
-		}
+	if err := w.deliver(ctx); err != nil {
+		return err
 	}
 	var executions []Execution
 	if err := w.call(ctx, "/poll", DeviceStatus{Status: "ready", At: time.Now(), ExecutionProfiles: w.SelectProfile != nil}, &executions); err != nil {
 		return w.connectionError(err)
 	}
-	w.data.Status = "ready"
-	if err := w.save(); err != nil {
+	if err := w.update(func() { w.data.Status = "ready" }); err != nil {
 		return err
 	}
 	for _, e := range executions {
-		r, exists := w.data.Runs[e.ID]
-		if exists && r.Phase != "prepared" {
-			continue
-		}
-		if !exists {
-			if e.Status == Executing {
-				continue
-			}
-			nonce := make([]byte, 32)
-			if _, err := rand.Read(nonce); err != nil {
-				return err
-			}
-			r = workerRun{Execution: e, Phase: "prepared", Claim: hex.EncodeToString(nonce)}
-			w.data.Runs[e.ID] = r
-			if err := w.save(); err != nil {
-				return err
-			}
-		}
-		if err := w.call(ctx, "/"+e.ID+"/start", StartRequest{Claim: r.Claim}, nil); err != nil {
-			return w.connectionError(err)
-		}
-		r.Phase = "started"
-		w.data.Runs[e.ID] = r
-		if err := w.save(); err != nil {
-			return err
-		}
-		started := time.Now()
-		profile, loginName := "", ""
-		var selectionErr error
-		if w.SelectProfile != nil {
-			profile, loginName, selectionErr = w.SelectProfile(e)
-		} else if e.Job.Profile != "" {
-			selectionErr = errors.New("この端末は実行プロファイルに対応していません")
-		}
-		r.Result = Result{Profile: profile, Login: loginName, Device: w.Config.Device, Started: started}
-		w.data.Runs[e.ID] = r
-		if err := w.save(); err != nil {
-			return err
-		}
-		var reply string
-		err := selectionErr
-		if err == nil {
-			reply, err = w.execute(ctx, e)
-		}
-		r.Phase = "finished"
-		r.Result = Result{Profile: profile, Login: loginName, Device: w.Config.Device, Settled: true, Failed: err != nil, Reply: reply, Started: started, Finished: time.Now()}
-		if err != nil {
-			r.Result.Error = "端末の実行コマンドが正常に終わりませんでした。端末の記録を確かめてください。"
-		}
-		if selectionErr != nil {
-			r.Result.Error = selectionErr.Error()
-		}
-		if ctx.Err() != nil {
-			r.Unknown = true
-		}
-		w.data.Runs[e.ID] = r
-		if err := w.save(); err != nil {
-			return err
-		}
-		if err := w.call(ctx, "/"+e.ID+"/finish", FinishRequest{Claim: r.Claim, Result: r.Result, Unknown: r.Unknown}, nil); err != nil {
-			return w.connectionError(err)
-		}
-		r.Phase = "acknowledged"
-		w.data.Runs[e.ID] = r
-		if err := w.save(); err != nil {
+		if err := w.begin(ctx, e); err != nil {
 			return err
 		}
 	}
 	return nil
 }
+
+// authenticated runs the read-only probe, when there is one. A failure is
+// told to the server if it can be reached, without claiming work.
+func (w *Worker) authenticated(ctx context.Context) (bool, error) {
+	if len(w.Config.AuthCheck) == 0 {
+		return true, nil
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	err := program.AuthCheck(w.Config.AuthCheck[0]).Command(probeCtx, w.Config.AuthCheck[1:]...).Run()
+	cancel()
+	if err == nil {
+		return true, nil
+	}
+	status := WaitingConnection
+	if code, ok := program.ExitCode(err); ok && code == 77 {
+		status = WaitingAuth
+	}
+	if err := w.event(status); err != nil {
+		return false, err
+	}
+	// The API may still be reachable when a service login is needed.
+	return false, w.replayEvents(ctx)
+}
+
+// replayEvents and the rounds that call it run one at a time, so the events
+// only grow at the end while one is being sent.
+func (w *Worker) replayEvents(ctx context.Context) error {
+	for len(w.data.Events) > 0 {
+		if err := w.call(ctx, "/poll", w.data.Events[0], nil); err != nil {
+			return err
+		}
+		if err := w.update(func() { w.data.Events = w.data.Events[1:] }); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// deliver reports the outcomes that wait for the server to have them.
+func (w *Worker) deliver(ctx context.Context) error {
+	w.mu.Lock()
+	finished := map[string]workerRun{}
+	for id, r := range w.data.Runs {
+		if r.Phase == "finished" {
+			finished[id] = r
+		}
+	}
+	w.mu.Unlock()
+	for id, r := range finished {
+		if err := w.call(ctx, "/"+id+"/finish", FinishRequest{Claim: r.Claim, Result: r.Result, Unknown: r.Unknown}, nil); err != nil {
+			return w.connectionError(err)
+		}
+		r.Phase = "acknowledged"
+		if err := w.setRun(id, r); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// begin claims an execution and starts its conversation, unless it is known
+// already or its lane is full. The claim waits with the execution, so one
+// that is stopped meanwhile does not run.
+func (w *Worker) begin(ctx context.Context, e Execution) error {
+	lane := laneOf(e)
+	w.mu.Lock()
+	r, exists := w.data.Runs[e.ID]
+	full := w.busy[lane] >= laneSize[lane]
+	w.mu.Unlock()
+	if full || exists && r.Phase != "prepared" || !exists && e.Status == Executing {
+		return nil
+	}
+	if !exists {
+		nonce := make([]byte, 32)
+		if _, err := rand.Read(nonce); err != nil {
+			return err
+		}
+		r = workerRun{Execution: e, Phase: "prepared", Claim: hex.EncodeToString(nonce)}
+		if err := w.setRun(e.ID, r); err != nil {
+			return err
+		}
+	}
+	if err := w.call(ctx, "/"+e.ID+"/start", StartRequest{Claim: r.Claim}, nil); err != nil {
+		return w.connectionError(err)
+	}
+	profile, loginName := "", ""
+	var selectionErr error
+	if w.SelectProfile != nil {
+		profile, loginName, selectionErr = w.SelectProfile(e)
+	} else if e.Job.Profile != "" {
+		selectionErr = errors.New("この端末は実行プロファイルに対応していません")
+	}
+	r.Phase = "started"
+	r.Result = Result{Profile: profile, Login: loginName, Device: w.Config.Device, Started: time.Now()}
+	if err := w.update(func() { w.data.Runs[e.ID] = r; w.busy[lane]++ }); err != nil {
+		return err
+	}
+	w.active.Go(func() { w.converse(ctx, e, r, selectionErr) })
+	return nil
+}
+
+// converse holds one conversation and saves how it ended. The next round
+// reports it.
+func (w *Worker) converse(ctx context.Context, e Execution, r workerRun, selectionErr error) {
+	err := selectionErr
+	if err == nil {
+		r.Result.Reply, err = w.execute(ctx, e)
+	}
+	r.Phase = "finished"
+	r.Result.Settled, r.Result.Failed, r.Result.Finished = true, err != nil, time.Now()
+	if err != nil {
+		r.Result.Error = "端末の実行コマンドが正常に終わりませんでした。端末の記録を確かめてください。"
+	}
+	if selectionErr != nil {
+		r.Result.Error = selectionErr.Error()
+	}
+	if ctx.Err() != nil {
+		r.Unknown = true
+	}
+	w.mu.Lock()
+	w.data.Runs[e.ID] = r
+	w.busy[laneOf(e)]--
+	if err := w.save(); err != nil {
+		w.failed = err
+	}
+	w.mu.Unlock()
+	select {
+	case w.wake <- struct{}{}:
+	default:
+	}
+}
+
 func (w *Worker) connectionError(err error) error {
 	status := WaitingConnection
 	if errors.Is(err, errWorkerAuth) {
@@ -359,7 +432,11 @@ func (w *Worker) execute(ctx context.Context, execution Execution) (string, erro
 	if label == "" {
 		label = execution.Job.Name
 	}
-	prompt := request.Prompt(request.Request{ID: execution.ID, Kind: request.System, Source: "予約「" + label + "」", ReplyTo: execution.Job.ReplyTo, Side: execution.Job.Side, Text: execution.Prompt})
+	source := "予約「" + label + "」"
+	if execution.Request != "" {
+		source = label
+	}
+	prompt := request.Prompt(request.Request{ID: execution.ID, Kind: request.System, Source: source, ReplyTo: execution.Job.ReplyTo, Side: execution.Job.Side, Text: execution.Prompt})
 	return w.RunConversation(ctx, execution, prompt)
 }
 

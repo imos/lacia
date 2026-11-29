@@ -25,7 +25,7 @@ func runWho(_ []string) error {
 	key := me().Key()
 	fmt.Println("\nこの12時間にコマンドを使った会話と、進行中のタスクを受け持っている会話:")
 	for _, row := range rows {
-		line := fmt.Sprintf("%s  最後の記録 %s", pad(row.Label, 16), row.Last.In(commandLocation()).Format("01-02 15:04"))
+		line := fmt.Sprintf("%s  最後の記録%s", pad(row.Label, 16), row.Last.In(commandLocation()).Format("01-02 15:04"))
 		if row.Key == key {
 			line += "  （この会話）"
 		} else if !row.Active {
@@ -70,7 +70,7 @@ func runBusy(args []string) error {
 		if r.Status == "running" {
 			label = "処理中の依頼"
 		}
-		line := fmt.Sprintf("%s: %s（%s に受け付けました）", label, r.ID, r.Created.In(commandLocation()).Format("15:04"))
+		line := fmt.Sprintf("%s: %s（%sに受け付けました）", label, r.ID, r.Created.In(commandLocation()).Format("15:04"))
 		if r.TaskID != "" {
 			line += " " + r.TaskID
 		}
@@ -81,7 +81,7 @@ func runBusy(args []string) error {
 			continue
 		}
 		count++
-		fmt.Printf("最近コマンドを使った会話: %s（最後の記録 %s）\n", row.Label, row.Last.In(commandLocation()).Format("15:04"))
+		fmt.Printf("最近コマンドを使った会話: %s（最後の記録%s）\n", row.Label, row.Last.In(commandLocation()).Format("15:04"))
 		if row.Details != "" {
 			fmt.Println("    " + row.Details)
 		}

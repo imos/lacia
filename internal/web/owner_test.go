@@ -49,7 +49,7 @@ func TestTheConversationThatStartsATaskOwnsIt(t *testing.T) {
 	// Another conversation writing to it is told who is working, and
 	// setting "doing" again does not take the task away.
 	out := as(t, h, claude, "POST", "/api/tasks/T1002", `{"log":"横から書きました。"}`)
-	if warning, _ := out["warning"].(string); !strings.Contains(warning, "いま work-codex が進めています") {
+	if warning, _ := out["warning"].(string); !strings.Contains(warning, "いまwork-codexが進めています") {
 		t.Fatalf("warning = %q", warning)
 	}
 	out = as(t, h, claude, "POST", "/api/tasks/T1002", `{"status":"doing"}`)
@@ -66,17 +66,17 @@ func TestTheConversationThatStartsATaskOwnsIt(t *testing.T) {
 		t.Fatalf("out = %v, owner = %q", out, got.Owner)
 	}
 	log, _ := readTestHistory(t, filepath.Join(store.Root(), got.Dir))
-	for _, want := range []string{"担当は work-codex です。（work-codex）", "横から書きました。（local-claude、local-codex から）", "担当を work-codex から local-claude に替えました。（local-claude、local-codex から）"} {
+	for _, want := range []string{"担当はwork-codexです。（work-codex）", "横から書きました。（local-claude、local-codex から）", "担当をwork-codexからlocal-claudeに替えました。（local-claude、local-codex から）"} {
 		if !strings.Contains(string(log), want) {
 			t.Errorf("log lacks %q:\n%s", want, log)
 		}
 	}
 
 	// The pages and the list of conversations show the owner.
-	if _, body, _ := get(t, h, "/tasks/T1002"); !strings.Contains(body, "担当 local-claude") || !strings.Contains(body, "local-codex から呼ばれています") {
+	if _, body, _ := get(t, h, "/tasks/T1002"); !strings.Contains(body, "担当local-claude") || !strings.Contains(body, "local-codexから呼ばれています") {
 		t.Error("the task page lacks the owner")
 	}
-	if _, body, _ := get(t, h, "/tasks?status=doing"); !strings.Contains(body, `<span class="task-owner">担当 local-claude</span>`) {
+	if _, body, _ := get(t, h, "/tasks?status=doing"); !strings.Contains(body, `<span class="task-owner">担当local-claude</span>`) {
 		t.Error("the list lacks the owner")
 	}
 	code, body, _ := get(t, h, "/who")

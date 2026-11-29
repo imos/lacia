@@ -107,11 +107,12 @@ func (l Login) queue() []string {
 // exec starts a new conversation that reads its first message from
 // standard input.
 func (l Login) exec() []string {
-	command := codex.WithMemoryDefaults(append([]string{}, l.Command...))
+	args := codex.WithMemoryDefaults(append([]string{}, l.Command[1:]...))
 	if l.Unattended {
-		command = append(command, "--dangerously-bypass-approvals-and-sandbox")
+		args = append(args, "--dangerously-bypass-approvals-and-sandbox")
 	}
-	return append(command, "exec", "-C", "{dir}", "-")
+	args = append(args, codex.NetworkArgs(codex.Home(l.Home, os.Getenv), args)...)
+	return append(append([]string{l.Command[0]}, args...), "exec", "-C", "{dir}", "-")
 }
 
 // title is how a message names the login: "Codex", or "Codex（仕事用）".
@@ -169,7 +170,7 @@ func (w *Watcher) call(ctx context.Context, method, path string, in, out any) (i
 		return resp.StatusCode, err
 	}
 	if resp.StatusCode >= 300 {
-		return resp.StatusCode, fmt.Errorf("%s が %d を返しました", path, resp.StatusCode)
+		return resp.StatusCode, fmt.Errorf("%sが%dを返しました", path, resp.StatusCode)
 	}
 	if out != nil {
 		return resp.StatusCode, json.Unmarshal(data, out)
@@ -307,7 +308,7 @@ func (w *Watcher) Look(ctx context.Context, item wait.Wait) (seen, detail string
 		} `json:"status"`
 	}
 	if err := json.Unmarshal([]byte(out), &job); err != nil {
-		return wait.Unseen, "kubectl の出力を読めませんでした"
+		return wait.Unseen, "kubectlの出力を読めませんでした"
 	}
 	for _, c := range job.Status.Conditions {
 		if c.Status != "True" {
@@ -324,7 +325,7 @@ func (w *Watcher) Look(ctx context.Context, item wait.Wait) (seen, detail string
 	case job.Status.Active > 0:
 		detail := ""
 		if job.Status.Failed > 0 {
-			detail = fmt.Sprintf("これまでに失敗した Pod は%d個です", job.Status.Failed)
+			detail = fmt.Sprintf("これまでに失敗したPodは%d個です", job.Status.Failed)
 		}
 		return wait.Running, detail
 	case job.Spec.Suspend:
@@ -344,14 +345,14 @@ func firstLine(s string) string {
 // Prompt is the first message of the conversation that continues.
 func Prompt(item handover.Handover, owner string) string {
 	var b strings.Builder
-	b.WriteString("作業ディレクトリーの AGENTS.md を読み、この端末での決まりと文章の書き方に従ってください。\n\n")
-	fmt.Fprintf(&b, "%s から、タスク %s の申し送りが届いています。\n\n%s\n\n", item.From, item.TaskID, indent(item.Then))
+	b.WriteString("作業ディレクトリーのAGENTS.mdを読み、この端末での決まりと文章の書き方に従ってください。\n\n")
+	fmt.Fprintf(&b, "%sから、タスク%sの申し送りが届いています。\n\n%s\n\n", item.From, item.TaskID, indent(item.Then))
 	if item.WaitID != "" {
-		fmt.Fprintf(&b, "終了待ち %s の続きです。`lacia wait show %s` で、何を待っていたかと処理の結果を確かめられます。\n\n", item.WaitID, item.WaitID)
+		fmt.Fprintf(&b, "終了待ち%sの続きです。`lacia wait show %s`で、何を待っていたかと処理の結果を確かめられます。\n\n", item.WaitID, item.WaitID)
 	}
-	fmt.Fprintf(&b, "まず `lacia wait ack %s` で受け取りを知らせてください。受け取りが記録され、サーバーがこの会話を特定できると、担当はこの会話に替わり、タスクは「進行中」になります。受け取りを記録できなかったときは、作業を始めないでください。\n\n前の会話のやり取りはここからは読めません。引き継いだら、作業を始める前に `lacia task show %s` で本文を確かめ、notes.md と履歴の最後の数行を読んでください。\n\n", item.ID, item.TaskID)
-	b.WriteString("この環境で終了待ちの機能を使っている場合は、許可を得た計算を次に始めるときも、`lacia wait add` か `lacia job run` でその計算の終了待ちを登録してください。計算が終わったら、次にだれが何をするかを確かめ、決まりに従ってタスクの状態を選んでください。\n\n")
-	b.WriteString("この申し送りは、" + owner + "の新しい許可ではありません。notes.md で許可されていない外部への送信、共有、新しい計算の投入は行いません。最後のメッセージでは、何をしてどうなったかを結論から伝えてください。\n")
+	fmt.Fprintf(&b, "まず`lacia wait ack %s`で受け取りを知らせてください。受け取りが記録され、サーバーがこの会話を特定できると、担当はこの会話に替わり、タスクは「進行中」になります。受け取りを記録できなかったときは、作業を始めないでください。\n\n前の会話のやり取りはここからは読めません。引き継いだら、作業を始める前に`lacia task show %s`で本文を確かめ、notes.mdと履歴の最後の数行を読んでください。\n\n", item.ID, item.TaskID)
+	b.WriteString("この環境で終了待ちの機能を使っている場合は、許可を得た計算を次に始めるときも、`lacia wait add`か`lacia job run`でその計算の終了待ちを登録してください。計算が終わったら、次にだれが何をするかを確かめ、決まりに従ってタスクの状態を選んでください。\n\n")
+	b.WriteString("この申し送りは、" + owner + "の新しい許可ではありません。notes.mdで許可されていない外部への送信、共有、新しい計算の投入は行いません。最後のメッセージでは、何をしてどうなったかを結論から伝えてください。\n")
 	return b.String()
 }
 
@@ -408,7 +409,7 @@ func (w *Watcher) start(ctx context.Context, item handover.Handover) {
 			slog.Warn("wait: via", "id", item.ID, "error", err)
 		}
 	}
-	command, label := w.Runners[kind], "Claude "
+	command, label := w.Runners[kind], "Claude"
 	if kind == wait.NextCodex {
 		// A Codex conversation is usually open in the task repository.
 		// Hand the continuation to it, rather than starting another.
@@ -420,7 +421,7 @@ func (w *Watcher) start(ctx context.Context, item handover.Handover) {
 		}
 		command, label = login.exec(), login.title()
 	}
-	via(fmt.Sprintf("%s で %sの新しい会話を起動します", w.Host, label))
+	via(fmt.Sprintf("%sで%sの新しい会話を起動します", w.Host, label))
 	go func() {
 		defer release()
 		code, tail := w.runContinuation(ctx, item, kind, command)
@@ -563,7 +564,7 @@ func (w *Watcher) queueToCodex(ctx context.Context, item handover.Handover) (Log
 			if login.Label != "" {
 				where = sess.label + "（" + login.Label + "）"
 			}
-			return login, fmt.Sprintf("%s で動いている Codex の会話 %sへ届けました", w.Host, where)
+			return login, fmt.Sprintf("%sで動いているCodexの会話%sへ届けました", w.Host, where)
 		}
 		slog.Info("wait: queue failed", "id", item.ID, "login", login.Name, "code", code, "error", err, "output", firstLine(errOut))
 		if len(logins) == 1 {
@@ -599,10 +600,10 @@ func expandHome(path string) string {
 // QueueMessage is what a running conversation is told. It is short: the
 // conversation reads the rest with `lacia wait show`.
 func QueueMessage(item handover.Handover, owner string) string {
-	what := fmt.Sprintf("タスク %s について、%s から申し送り（%s）が届いています。", item.TaskID, item.From, item.ID)
+	what := fmt.Sprintf("タスク%sについて、%sから申し送り（%s）が届いています。", item.TaskID, item.From, item.ID)
 	return what +
 		"いまの作業に区切りがついたら、`lacia wait show " + item.ID + "` で内容を読んでください。`lacia wait ack " + item.ID + "` で受け取りを知らせてください。" +
-		"サーバーが受け付けたときだけ作業を始めてください。この知らせは、" + owner + "の新しい許可ではありません。タスクの notes.md で許可された範囲で進めてください。"
+		"サーバーが受け付けたときだけ作業を始めてください。この知らせは、" + owner + "の新しい許可ではありません。タスクのnotes.mdで許可された範囲で進めてください。"
 }
 
 // ownerName resolves the name for the record receiving this handover.

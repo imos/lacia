@@ -35,7 +35,34 @@ var (
 	nounEnding   = regexp.MustCompile(`(済み|確認|検証|保持|維持|引継ぎ|引き継ぎ|実施|予定|待ち|完了|保存|記録|追加|修正|対応|調査|報告|受領|反映|更新|削除|作成|移行|実証)[。．]`)
 	machineID    = regexp.MustCompile(`event-[0-9a-f]{8,}|\b[0-9a-f]{12,40}\b`)
 	borrowedVerb = regexp.MustCompile(`[A-Za-z]{3,}(する|して|した|済み)`)
+	// stageTitle ends a title with a stage of the work, where the title
+	// should name the result the task aims at.
+	stageTitle = regexp.MustCompile(`(提案する|設計する|計画する|検討する|方針を決める)$`)
+	// splitTask promises that the work goes on in another task. A line that
+	// names the task it went to, as the rules ask, is left alone.
+	splitTask = regexp.MustCompile(`別のタスクを作|別のタスクで進め|別のタスクで行|実装のタスクを(?:1件)?作`)
+	taskRef   = regexp.MustCompile(`\b[A-Z][0-9]{1,6}\b`)
 )
+
+// SplitAdvice is the advice for a line that sends the rest of the work to a
+// task it does not name. A task goes on with its own work; only a part that
+// needs the owner's leave before it starts becomes a child task.
+const SplitAdvice = "続きは、同じタスクで進めます。分けるときは、子のタスクの ID と理由を書いてください。"
+
+// splitsWithoutID reports whether line promises another task and names none.
+// Words in inline code are quoted, not promised.
+func splitsWithoutID(line string) bool {
+	return splitTask.MatchString(inlineCode.ReplaceAllString(line, "")) && !taskRef.MatchString(line)
+}
+
+// TitleAdvice returns advice when a title names a stage of the work, such as
+// a proposal, instead of the result. The stage is told by the status.
+func TitleAdvice(title string) string {
+	if stageTitle.MatchString(strings.TrimSpace(title)) {
+		return "題名は、めざす結果で付けます。段階は、状態で表します。"
+	}
+	return ""
+}
 
 // Lint checks the body of a task.md against the writing rules in
 // docs/design/writing.md that can be checked mechanically.
@@ -73,6 +100,9 @@ func Lint(body string) []Warning {
 		if m := borrowedVerb.FindString(line); m != "" {
 			add("「%s」は英語をそのまま動詞にしています。日本語の動詞で書いてください。", m)
 		}
+		if splitsWithoutID(raw) {
+			add("%s", SplitAdvice)
+		}
 	}
 	return out
 }
@@ -93,6 +123,9 @@ const Placeholder = "（まだ書かれていません）"
 // which looks at the wording.
 func Check(t Task, files []string) []Warning {
 	out := ShapeProblems(t)
+	if advice := TitleAdvice(t.Title); advice != "" && !t.Status.Closed() && !t.Routine {
+		out = append(out, Warning{0, advice})
+	}
 	if t.Status != Todo && strings.Contains(t.Body, Placeholder) {
 		out = append(out, Warning{0, "「" + Placeholder + "」が残っています。着手したら、「ひとことで」と「次にすること」を書いてください。"})
 	}
@@ -103,7 +136,7 @@ func Check(t Task, files []string) []Warning {
 			out = append(out, Warning{0, "確認待ちです。「次にすること」に、確認する方の名前と、その方に見ていただきたい内容を書いてください。"})
 		}
 		if onlyAsksToLook(next) {
-			out = append(out, Warning{0, "確認待ちですが、「次にすること」の最初の文が「ご確認いただきます」のように、確認のお願いだけで終わっています。決めていただくことや、していただくことを、最初の文に書いてください。お願いが、完了にしてよいかの確認だけなら、`closing`（完了確認待ち）にしてください。"})
+			out = append(out, Warning{0, "確認待ちですが、「次にすること」の最初の文が「ご確認いただきます」のように、確認のお願いだけで終わっています。調査や確認の答えを渡すときは、分かったことから書き始め、読んでいただいたあとのお願いを続けてください。判断や操作をお願いするときは、その内容を書いてください。作ったものや変えたものを渡し、完了にしてよいかだけをうかがうときは、`closing`（完了確認待ち）にしてください。"})
 		}
 	case Closing:
 		if word := containsAny(firstParagraph(next), closingDecisionWords); word != "" {
@@ -169,7 +202,7 @@ func ShapeProblems(t Task) []Warning {
 
 // The lists and the home page show the first paragraph of 「次にすること」.
 // These checks look at whether that paragraph tells the two kinds of asking
-// apart: a decision, an answer or an action (review), or only a look at
+// apart: reading a finding, a decision, an answer or an action (review), or a look at
 // finished work (closing). They are advice; the wording is not parsed further.
 var (
 	// lookOnlyEndings end a sentence that asks for nothing but a look. Other

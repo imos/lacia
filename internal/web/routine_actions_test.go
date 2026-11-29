@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/imos/lacia/internal/notify"
+	"github.com/imos/lacia/internal/request"
 	"github.com/imos/lacia/internal/routine"
 	"github.com/imos/lacia/internal/schedule"
 	"github.com/imos/lacia/internal/task"
@@ -193,6 +194,20 @@ func TestRoutineActionNoticeAcknowledgementIsSeparateFromReceipt(t *testing.T) {
 		initial[0].Summary != "手元で認証を取り直してください。" || initial[0].Sequence != 1 || initial[0].Count != 1 {
 		t.Fatalf("new notices: %+v", initial)
 	}
+	// The chat reaches no device by itself, so the Mac tells about it.
+	for i := range jobs {
+		if jobs[i].ID == "S1012" {
+			jobs[i].ReplyTo = request.Chat
+		}
+	}
+	if both := notices(); len(both) != 2 {
+		t.Fatalf("notices with a reply to the chat: %+v", both)
+	}
+	for i := range jobs {
+		if jobs[i].ID == "S1012" {
+			jobs[i].ReplyTo = "discord:test"
+		}
+	}
 	_, home, _ := get(t, h, "/")
 	if !strings.Contains(home, initial[0].Summary) {
 		t.Fatal("managed routine review row lacks the current action")
@@ -291,7 +306,7 @@ func TestRoutineMattersCollectedInAnotherRoutineShowThere(t *testing.T) {
 	if _, err := s.Store.WriteDoc("S1011", "task.md", routineTaskBody, "test"); err != nil {
 		t.Fatal(err)
 	}
-	const link = `<a href="/routines/S1012#task">S1012 の「タスク」欄</a>`
+	const link = `<a href="/routines/S1012#task">S1012の「タスク」欄</a>`
 	for _, page := range []string{"/routines/S1011/receipts/1", "/routines/S1011"} {
 		if _, text, _ := get(t, h, page); !strings.Contains(text, link) {
 			t.Errorf("%s does not link to the collecting task: %s", page, text)

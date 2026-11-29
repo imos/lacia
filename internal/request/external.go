@@ -31,7 +31,7 @@ func (q *Queue) RecordExternal(r Request) error {
 		}
 		q.items[r.ID] = &r
 	}
-	notify := existing == nil || r.ReplyTo != "" && r.Delivery == ""
+	notify := existing == nil || Posts(r.ReplyTo) && r.Delivery == ""
 	q.mu.Unlock()
 	if notify && q.Finished != nil {
 		q.Finished(r)

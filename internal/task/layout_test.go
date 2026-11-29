@@ -27,7 +27,7 @@ func TestUnknownFormatStops(t *testing.T) {
 	root := t.TempDir()
 	os.MkdirAll(filepath.Join(root, ".lacia"), 0o755)
 	os.WriteFile(filepath.Join(root, ConfigFile), []byte(`{"format": 3}`), 0o644)
-	if _, err := Open(root); err == nil || !strings.Contains(err.Error(), "新しい lacia") {
+	if _, err := Open(root); err == nil || !strings.Contains(err.Error(), "新しいlacia") {
 		t.Fatalf("format 3 was opened: %v", err)
 	}
 	cfg, err := LoadConfig(t.TempDir())
@@ -102,11 +102,11 @@ func TestHistoryEvents(t *testing.T) {
 	}
 	want := []string{
 		`{"at":"2026-11-24T09:15:02+09:00","type":"created","by":"local-claude","status":"todo","text":"タスクを作りました。状態は「未着手」です。"}`,
-		`{"at":"2026-11-24T09:15:02+09:00","type":"status","by":"local-claude","from":"todo","to":"doing","owner":"local-claude","session":"825e5bc4","text":"状態を「未着手」から「進行中」に変えました。担当は local-claude です。"}`,
+		`{"at":"2026-11-24T09:15:02+09:00","type":"status","by":"local-claude","from":"todo","to":"doing","owner":"local-claude","session":"825e5bc4","text":"状態を「未着手」から「進行中」に変えました。担当はlocal-claudeです。"}`,
 		`{"at":"2026-11-24T09:15:02+09:00","type":"file","by":"local-claude","action":"put","path":"artifacts/plan.md","bytes":15,"sha256":"`,
 		`{"at":"2026-11-24T09:15:02+09:00","type":"request","request":"ask-d67c831146e0a99c","via":"コマンド","text":"依頼を受け付けました（コマンド、ask-d67c831146e0a99c）。"}`,
 		`{"at":"2026-11-24T09:15:02+09:00","type":"note","by":"local-claude","text":"計画を置きました。\n\n- 根拠にした指示は、2026-11-24のものです。"}`,
-		`{"at":"2026-11-24T09:15:02+09:00","type":"field","by":"Web","key":"priority","value":"high","text":"priority を「high」にしました。"}`,
+		`{"at":"2026-11-24T09:15:02+09:00","type":"field","by":"Web","key":"priority","value":"high","text":"priorityを「high」にしました。"}`,
 		`{"at":"2026-11-24T09:15:02+09:00","type":"status","by":"local-claude","from":"doing","to":"review","text":"状態を「進行中」から「確認待ち」に変えました。"}`,
 		`{"at":"2026-11-24T09:15:02+09:00","type":"handover","from":"doing","to":"review","body":"## ひとことで\n\n（まだ書かれていません）`,
 	}
@@ -126,7 +126,7 @@ func TestHistoryEvents(t *testing.T) {
 	if bytes.Contains(data, []byte(`\u`)) {
 		t.Errorf("text was escaped:\n%s", data)
 	}
-	if !strings.Contains(lines[2], `"text":"artifacts/plan.md を置きました（15バイト、sha256 `) {
+	if !strings.Contains(lines[2], `"text":"artifacts/plan.mdを置きました（15バイト、sha256 `) {
 		t.Errorf("file event = %s", lines[2])
 	}
 	if line, _ := MarshalEvent(Event{Type: EventNote, Text: "<a> & b"}); !strings.Contains(string(line), `"<a> & b"`) {

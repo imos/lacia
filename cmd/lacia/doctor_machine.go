@@ -37,7 +37,7 @@ func machineIssues(ctx context.Context, c *serveConfig, terminal bool) []web.Mac
 		issues = append(issues, web.MachineIssue{Problem: problem, Fix: fix, Guide: guide(section)})
 	}
 	if moves := home.Moves(os.Getenv); len(moves) > 0 {
-		add("端末の設定を、以前の版の置き場所から読んでいます。", strings.Join(moves, "\n"), "")
+		add("端末の設定を、以前の版の置き場所から読んでいます。", strings.Join(moves, "\n"), "moves")
 	}
 	path := os.Getenv("PATH")
 	if terminal && runtime.GOOS == "darwin" {
@@ -53,17 +53,21 @@ func machineIssues(ctx context.Context, c *serveConfig, terminal bool) []web.Mac
 		}
 		agents++
 		if !findIn(fields[0], path) {
-			add(fmt.Sprintf("常駐のサーバーから、%s（%s）が見つかりません。依頼を受け付けられません。", kind, fields[0]), "lacia setup\n（いまのターミナルの PATH で、常駐の定義を書き直します）", "agents")
+			add(fmt.Sprintf("常駐のサーバーから、%s（%s）が見つかりません。依頼を受け付けられません。", kind, fields[0]), "lacia setup\n（いまのターミナルのPATHで、常駐の定義を書き直します）", "agents")
 		}
 	}
 	if agents == 0 {
-		add("依頼を渡す Codex も Claude Code も、設定されていません。", "端末の設定（"+*c.str("config")+"）に「claude = claude」か「codex = codex」を書いて、lacia setup", "agents")
+		if *c.str("agents") != "" {
+			add("依頼を渡すCodexもClaude Codeも、見つかりません。", "CodexかClaude Codeを入れて、ターミナルで1度起動してログインを済ませてから、lacia setup\nlacia restart --when-idle", "agents")
+		} else {
+			add("依頼を渡すCodexもClaude Codeも、設定されていません。", "端末の設定（"+*c.str("config")+"）に「agents = recommended」を書いて、lacia setup", "agents")
+		}
 	}
 	if !terminal {
 		return issues
 	}
 	if _, err := program.Lacia("lacia").Find(); err != nil {
-		add("lacia が、シェルの PATH にありません。", `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc`+"\n（そのあと、ターミナルを開き直します）", "path")
+		add("laciaが、シェルのPATHにありません。", pathLine+"\n（そのあと、ターミナルを開き直します）", "path")
 	}
 	if runtime.GOOS == "darwin" && !loaded(ctx, serveLabel()) {
 		add("ログインのときにサーバーを起動する登録が、ありません。", "lacia setup", "server")
@@ -74,7 +78,7 @@ func machineIssues(ctx context.Context, c *serveConfig, terminal bool) []web.Mac
 		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		if _, err := program.Git().Output(ctx, c.root, "push", "--dry-run", "--quiet"); err != nil {
-			add("記録を GitHub へプッシュできません。", "gh auth login\ngh auth setup-git\n（記録の取得先が SSH の URL なら、HTTPS の URL に変えます: git -C "+c.root+" remote set-url origin https://github.com/<名前>/<リポジトリー>.git）", "github")
+			add("記録をGitHubへプッシュできません。", "gh auth login\ngh auth setup-git\n（記録の取得先がSSHのURLなら、HTTPSのURLに変えます: git -C "+c.root+" remote set-url origin https://github.com/<名前>/<リポジトリー>.git）", "github")
 		}
 	}
 	return issues
@@ -90,6 +94,7 @@ var guideSections = map[string]string{
 	"path":   "lacia-が見つからない",
 	"server": "サーバーが動いていない",
 	"github": "github-へつなぐ",
+	"moves":  "ひな形から入れた-mac-を移す",
 }
 
 func guide(section string) string {
@@ -152,9 +157,9 @@ func machineReport(out io.Writer, c *serveConfig) int {
 	if pushed, err := program.Git().Output(ctx, c.root, "log", "-1", "--format=%cd", "--date=format-local:%Y-%m-%d %H:%M", "@{upstream}"); err == nil {
 		fmt.Fprintf(out, "  最後にプッシュしたコミット: %s\n", strings.TrimSpace(string(pushed)))
 	}
-	fmt.Fprintf(out, "  夜の処理: %s\n", nightSummary(c))
+	fmt.Fprintf(out, "  会話の道具: %s\n  夜の処理: %s\n", agentsSummary(c), nightSummary(c))
 	if kind, _, err := nightAgentOf(c).find(); *c.str("claude") != "" || err == nil && kind != nightCodex {
-		fmt.Fprintln(out, "  Claude Code のログインには、期限があります。常駐のサーバーは、ログインをし直せません。claude を実行したときに期限の注意が出たら、ターミナルで claude auth login をし直してください。")
+		fmt.Fprintln(out, "  Claude Codeのログインには、期限があります。常駐のサーバーは、ログインをし直せません。claudeを実行したときに期限の注意が出たら、ターミナルでclaude auth loginをし直してください。")
 	}
 	issues := machineIssues(ctx, c, true)
 	for _, issue := range issues {

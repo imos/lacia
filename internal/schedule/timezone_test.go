@@ -60,7 +60,7 @@ func TestSituationExpiryUsesRepositoryDate(t *testing.T) {
 	os.WriteFile(file, []byte(text), 0600)
 	now, _ := time.Parse(time.RFC3339, "2026-11-25T02:00:00Z")
 	got := Situation(root, "memory/now.md", now)
-	if !strings.Contains(got, "旅行です") || strings.Contains(got, "古い予定です") || !strings.Contains(got, "日付が不正") || !strings.Contains(got, "きょうは 2026-11-24") {
+	if !strings.Contains(got, "旅行です") || strings.Contains(got, "古い予定です") || !strings.Contains(got, "日付が不正") || !strings.Contains(got, "きょうは2026-11-24") {
 		t.Fatal(got)
 	}
 	got = Situation(root, "memory/now.md", now.Add(4*time.Hour))

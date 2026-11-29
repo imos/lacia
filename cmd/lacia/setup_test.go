@@ -2,12 +2,15 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"encoding/xml"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -54,7 +57,7 @@ func TestSetupMakesRecords(t *testing.T) {
 	gitOut(t, env, "", "init", "--quiet", "--bare", "-b", "main", remote)
 	env = append(env, "LACIA_GOOGLE_CLIENT_ID=id.apps.example", "LACIA_GOOGLE_CLIENT_SECRET=not-a-secret")
 
-	out, err := runChild(t, env, "setup", "--repo", remote, "--name", "田中さん", "--no-autostart", "--no-open")
+	out, err := runChild(t, env, "setup", "--repo", remote, "--name", "田中さん", "--agents", "claude", "--no-autostart", "--no-open")
 	if err != nil {
 		t.Fatalf("setup: %v\n%s", err, out)
 	}
@@ -67,19 +70,25 @@ func TestSetupMakesRecords(t *testing.T) {
 		t.Errorf("~/.local/bin/lacia -> %q, %v", link, err)
 	}
 	settings, _ := os.ReadFile(filepath.Join(home, ".lacia", "config", "lacia.conf"))
-	if !strings.Contains(string(settings), "root = "+records+"\n") || !strings.Contains(string(settings), "git-sync = true") || !strings.Contains(string(settings), "google-client = ") {
+	if !strings.Contains(string(settings), "root = "+records+"\n") || !strings.Contains(string(settings), "git-sync = true") || !strings.Contains(string(settings), "agents = claude\n") || !strings.Contains(string(settings), "google-client = ") {
 		t.Errorf("lacia.conf:\n%s", settings)
 	}
 	if info, err := os.Stat(filepath.Join(home, ".lacia", "config", "google-client.json")); err != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("google-client.json: %v %v", info, err)
 	}
-	if !strings.Contains(out, "夜の処理") {
-		t.Errorf("setup did not tell of the night:\n%s", out)
+	if !strings.Contains(out, "夜の処理") || !strings.Contains(out, "T1000") || !strings.Contains(out, "lacia claude") {
+		t.Errorf("setup did not tell of the night and the first task:\n%s", out)
+	}
+	if out, err := runChild(t, env, "task", "log", "--root", records, "T1000"); err != nil || !strings.Contains(out, "まだ履歴はありません") {
+		t.Errorf("the history of T1000 before anything is written: %v\n%s", err, out)
 	}
 
 	// Again: nothing is asked, the binary is replaced and the old kept.
 	if out, err := runChild(t, env, "setup", "--no-autostart", "--no-open"); err != nil {
 		t.Fatalf("setup again: %v\n%s", err, out)
+	}
+	if again, _ := os.ReadFile(filepath.Join(home, ".lacia", "config", "lacia.conf")); string(again) != string(settings) {
+		t.Errorf("setup again changed lacia.conf:\n%s", again)
 	}
 	if _, err := os.Stat(bin + ".previous"); err != nil {
 		t.Errorf("the previous binary was not kept: %v", err)
@@ -90,7 +99,7 @@ func TestSetupMakesRecords(t *testing.T) {
 
 	// A second machine clones the records and writes nothing.
 	other, otherHome := setupEnv(t)
-	if out, err := runChild(t, other, "setup", "--repo", remote, "--no-autostart", "--no-open"); err != nil {
+	if out, err := runChild(t, other, "setup", "--repo", remote, "--agents", "recommended", "--no-autostart", "--no-open"); err != nil || strings.Contains(out, "T1000") {
 		t.Fatalf("setup on a second machine: %v\n%s", err, out)
 	}
 	if n := gitOut(t, env, "", "--git-dir", remote, "rev-list", "--count", "main"); n != "1" {
@@ -98,6 +107,61 @@ func TestSetupMakesRecords(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(otherHome, "tanaka-lacia", "memory", "profile.md")); err != nil {
 		t.Errorf("the second machine has no records: %v", err)
+	}
+}
+
+// The first task tells to go on with it in the conversation lacia setup
+// chose, the one the end of lacia setup names: each choice where both
+// agents are installed, and a machine with one. Where the shell's PATH
+// has no ~/.local/bin, the end also tells how to put it there.
+func TestSetupNamesAgent(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		installed, agents, want string
+		onPath                  bool
+	}{
+		{"claude codex", "recommended", "codex", true},
+		{"claude codex", "claude", "claude", false},
+		{"claude codex", "codex", "codex", false},
+		{"claude", "", "claude", true},
+		{"codex", "", "codex", false},
+	} {
+		env, home := setupEnv(t)
+		bin := t.TempDir()
+		for _, kind := range strings.Fields(c.installed) {
+			os.Chmod(writeFile(t, filepath.Join(bin, kind), "#!/bin/sh\n"), 0o755)
+		}
+		// Git alone of what is beside it, which may be the agents.
+		os.Symlink(git, filepath.Join(bin, "git"))
+		path := bin + ":/usr/bin:/bin"
+		if c.onPath {
+			path = filepath.Join(home, ".local", "bin") + ":" + path
+		}
+		env = append(env, "PATH="+path)
+		remote := filepath.Join(t.TempDir(), "tanaka-lacia.git")
+		gitOut(t, env, "", "init", "--quiet", "--bare", "-b", "main", remote)
+		args := []string{"setup", "--repo", remote, "--name", "田中さん", "--no-autostart", "--no-open"}
+		if c.agents != "" {
+			args = append(args, "--agents", c.agents)
+		}
+		out, err := runChild(t, env, args...)
+		if err != nil {
+			t.Fatalf("%+v: %v\n%s", c, err, out)
+		}
+		paths, _ := filepath.Glob(filepath.Join(home, "tanaka-lacia", "areas", "personal", "tasks", "*", "T1000-welcome", "task.md"))
+		if len(paths) != 1 {
+			t.Fatalf("%+v: T1000 is at %q", c, paths)
+		}
+		body, _ := os.ReadFile(paths[0])
+		if !strings.Contains(string(body), "ターミナルで`lacia "+c.want+"`を実行して") || !strings.Contains(out, "ターミナルでlacia "+c.want+"を実行してください") {
+			t.Errorf("%+v: T1000 and the end of setup do not both name lacia %s:\n%s\n%s", c, c.want, body, out)
+		}
+		if told := strings.Contains(out, pathLine); told == c.onPath {
+			t.Errorf("%+v: the end of setup tells how to put ~/.local/bin on PATH: %v\n%s", c, told, out)
+		}
 	}
 }
 
@@ -129,6 +193,26 @@ func TestSetupRefuses(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(home, "other")); err == nil {
 		t.Error("the repository was cloned")
+	}
+}
+
+// The records take the time zone of the machine, and Tokyo when it tells
+// none that Go knows.
+func TestLocalZone(t *testing.T) {
+	link := filepath.Join(t.TempDir(), "localtime")
+	if err := os.Symlink("/var/db/timezone/zoneinfo/Europe/Paris", link); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ tz, localtime, want string }{
+		{"America/New_York", link, "America/New_York"},
+		{"", link, "Europe/Paris"},
+		{"JST-9", link, "Europe/Paris"},
+		{"", filepath.Join(t.TempDir(), "missing"), "Asia/Tokyo"},
+		{"Local", "", "Asia/Tokyo"},
+	} {
+		if got := localZone(c.tz, c.localtime).String(); got != c.want {
+			t.Errorf("localZone(%q, %q) = %s, want %s", c.tz, c.localtime, got, c.want)
+		}
 	}
 }
 
@@ -258,5 +342,50 @@ func TestNotifierSource(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(tools.Path(), "tmp", "notifier")); err == nil {
 		t.Error("the source was left behind")
+	}
+}
+
+// The conversation lacia setup starts for T1000 is lacia claude of the
+// installed binary, in the records, with the first message.
+func TestTalkWelcome(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "lacia")
+	os.WriteFile(bin, []byte("#!/bin/sh\n{ pwd -P; printf '%s\\n' \"$@\"; } > \"$0.out\"\n"), 0o755)
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	talkWelcome(context.Background(), bin, root, "claude", os.Stdin)
+	got, _ := os.ReadFile(bin + ".out")
+	if want := root + "\nclaude\n" + welcomeMessage + "\n"; string(got) != want {
+		t.Errorf("the conversation was started as\n%s\nwant\n%s", got, want)
+	}
+}
+
+// lacia setup opens the home page only for an owner at a terminal: run by
+// another program, with the output kept in a file, it tells the address
+// and lacia open instead.
+func TestOpenHome(t *testing.T) {
+	var opened []string
+	defer func(open func(context.Context, string)) { openBrowser = open }(openBrowser)
+	openBrowser = func(_ context.Context, page string) { opened = append(opened, page) }
+	file, err := os.Create(filepath.Join(t.TempDir(), "out"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if tty := ownerTerminal(file, file); tty != nil {
+		t.Fatalf("a file is taken for the terminal of the owner: %v", tty.Name())
+	}
+	var out bytes.Buffer
+	openHome(context.Background(), &out, "127.0.0.1:10148", ownerTerminal(file, file) != nil)
+	if len(opened) != 0 {
+		t.Errorf("the browser was opened at %q without a terminal", opened)
+	}
+	if runtime.GOOS != "darwin" {
+		return
+	}
+	if !strings.Contains(out.String(), "http://127.0.0.1:10148/") || !strings.Contains(out.String(), "lacia open") {
+		t.Errorf("setup did not tell how to open the home page:\n%s", out.String())
+	}
+	openHome(context.Background(), &out, "127.0.0.1:10148", true)
+	if want := []string{"http://127.0.0.1:10148/"}; !slices.Equal(opened, want) {
+		t.Errorf("the browser was opened at %q, want %q", opened, want)
 	}
 }

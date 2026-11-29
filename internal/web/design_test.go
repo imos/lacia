@@ -2,24 +2,28 @@ package web
 
 import (
 	"net/http"
-	"net/url"
 	"strings"
 	"testing"
 )
 
 func TestDesignDocuments(t *testing.T) {
 	store, h := setup(t)
-	setupLink := (&url.URL{Path: "/design/setup", Fragment: "ローカル環境で始める"}).String()
 	for _, check := range []struct {
 		url  string
 		want string
 	}{
 		{"/", `href="/design/"`},
 		{"/design/", `href="/design/rules"`},
-		{"/design/", `href="` + setupLink + `"`},
-		{"/design/setup", `id="ローカル環境で始める"`},
+		{"/design/", `href="/design/setup"`},
+		{"/design/setup", `id="始める前に"`},
 		{"/design/setup", `href="/design/license"`},
 		{"/design/setup", `href="/design/"`},
+		{"/design/", `href="/design/server"`},
+		{"/design/", `href="/design/commands"`},
+		{"/design/", `href="/design/development-guide"`},
+		{"/design/server", `href="/design/settings#`},
+		{"/design/commands", `id="コマンド"`},
+		{"/design/development-guide", `href="/design/development"`},
 		{"/design/rules", `id="記録の側での上書き"`},
 		{"/design/rules?view=source", `# 決まりと会話の起動`},
 		{"/design/rules", "版：test"},

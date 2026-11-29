@@ -24,6 +24,7 @@ const (
 	Completed         = "completed"
 	Unknown           = "unknown"
 	Skipped           = "skipped"
+	Missed            = "missed"
 )
 
 func privateSecret(path string) ([]byte, error) {
@@ -32,7 +33,7 @@ func privateSecret(path string) ([]byte, error) {
 		return nil, err
 	}
 	if !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 {
-		return nil, errors.New("秘密を保存するファイルには、所有者以外に権限を与えていない通常のファイルを指定してください（例: 権限 0600）")
+		return nil, errors.New("秘密を保存するファイルには、所有者以外に権限を与えていない通常のファイルを指定してください（例：権限0600）")
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -67,6 +68,9 @@ type Execution struct {
 	Started time.Time       `json:"started,omitzero"`
 	Result  Result          `json:"result"`
 	Report  *routine.Result `json:"report,omitempty"`
+	// Request is the chat request the execution was handed on from. Empty
+	// for an occurrence of a scheduled job.
+	Request string `json:"request,omitempty"`
 
 	UnverifiedHandoffs []string `json:"unverified_handoffs,omitempty"`
 }
@@ -80,7 +84,7 @@ func (e Execution) DestinationLabel() string {
 
 func (e Execution) StatusLabel() string {
 	switch e.Status {
-	case "missed":
+	case Missed:
 		return "実行されませんでした"
 	case Skipped:
 		return "停止中のため見送りました"
@@ -207,6 +211,47 @@ func (d *Dispatch) Enqueue(id string, job Job, prompt string, now time.Time) err
 	})
 }
 
+// RequestExpiry is how long a request from the chat waits for its device. One
+// that begins long after it was asked would surprise rather than help.
+const RequestExpiry = 24 * time.Hour
+
+// ErrServerDestination refuses to hand a request to a device when the
+// destination is the server that asks.
+var ErrServerDestination = errors.New("宛先はこのサーバーです。登録した端末の場所を指定してください。このサーバーでする作業は、いまの会話で進めてください")
+
+// EnqueueRequest hands a request from the chat to a registered device. A
+// destination that is not registered is refused, and nothing is kept.
+// Repeating the id returns what was kept the first time.
+func (d *Dispatch) EnqueueRequest(id, requestID, value, profile, prompt string, now time.Time) (Execution, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	to, device, err := d.Routing.Route(value)
+	if err != nil {
+		return Execution{}, err
+	}
+	if device == LocalDevice {
+		return Execution{}, ErrServerDestination
+	}
+	if e, ok := d.data.Executions[id]; ok {
+		if e.Request != requestID || e.To != to.String() {
+			return Execution{}, errors.New("このIDは、別の依頼に使われています")
+		}
+		return e, nil
+	}
+	e := Execution{ID: id, Request: requestID, To: to.String(), Kind: to.Kind, Device: device, Prompt: prompt, Status: WaitingConnection, Queued: now,
+		Job: Job{Name: id, Title: "チャットからの依頼", To: to.String(), Profile: profile, Side: true}}
+	return e, d.update(func() { d.data.Executions[id] = e })
+}
+
+// Connected reports whether a device has asked for work lately. One that
+// cannot take work now is waiting for a connection or for a login.
+func (d *Dispatch) Connected(device string, now time.Time) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	s := d.data.Devices[device]
+	return s.Status == "ready" && now.Sub(s.At) < time.Minute
+}
+
 // Devices returns what each registered device last said about itself.
 func (d *Dispatch) Devices() map[string]DeviceStatus {
 	d.mu.Lock()
@@ -254,7 +299,7 @@ func (d *Dispatch) Poll(device string, status DeviceStatus) ([]Execution, error)
 	err := d.update(func() {
 		for id, e := range d.data.Executions {
 			if e.Device == device {
-				d.skipIfStopped(id, e, status.At)
+				d.skipIfOver(id, e, status.At)
 			}
 		}
 		if status.At.After(d.data.Devices[device].At) {
@@ -306,11 +351,11 @@ func (d *Dispatch) Start(device, id, claim string, now time.Time) error {
 	if !ok || e.Device != device {
 		return errors.New("この端末に割り当てられた予約に、指定の回が見つかりません")
 	}
-	if d.stoppedBeforeStart(e) {
-		if err := d.update(func() { d.skipIfStopped(id, e, now) }); err != nil {
+	if _, reason := d.overBeforeStart(e, now); reason != "" {
+		if err := d.update(func() { d.skipIfOver(id, e, now) }); err != nil {
 			return err
 		}
-		return errors.New("定期タスクが止まっているため、この回を見送りました")
+		return errors.New(reason)
 	}
 	if e.Status == Executing {
 		if e.Claim != claim {
@@ -435,7 +480,7 @@ func (d *Dispatch) Skip(id string, job Job, now time.Time) error {
 		return err
 	}
 	return d.update(func() {
-		d.data.Executions[id] = Execution{ID: id, Job: job, To: to.String(), Kind: to.Kind, Device: dest, Queued: now, Status: "missed", Result: Result{Settled: true, Failed: true, Finished: now, Error: "前の回が終わっていなかったので、今回は見送りました。"}}
+		d.data.Executions[id] = Execution{ID: id, Job: job, To: to.String(), Kind: to.Kind, Device: dest, Queued: now, Status: Missed, Result: Result{Settled: true, Failed: true, Finished: now, Error: "前の回が終わっていなかったので、今回は見送りました。"}}
 	})
 }
 
@@ -495,28 +540,40 @@ func (d *Dispatch) Report(routineID, runID string, report routine.Result) error 
 	})
 }
 
-func (d *Dispatch) stoppedBeforeStart(e Execution) bool {
-	return (e.Status == WaitingConnection || e.Status == WaitingAuth) &&
-		d.Active != nil && !d.Active(e.Job)
+// overBeforeStart says why an execution no device has begun will not run any
+// more, and what it becomes. The reason is empty while it may still run.
+func (d *Dispatch) overBeforeStart(e Execution, now time.Time) (status, reason string) {
+	switch {
+	case e.Status != WaitingConnection && e.Status != WaitingAuth:
+		return "", ""
+	case e.Request != "":
+		if now.Sub(e.Queued) >= RequestExpiry {
+			return Missed, "24時間たっても端末で始まらなかったため、見送りました。"
+		}
+	case d.Active != nil && !d.Active(e.Job):
+		return Skipped, "定期タスクが止まっているため、この回を見送りました。"
+	}
+	return "", ""
 }
 
-func (d *Dispatch) skipIfStopped(id string, e Execution, now time.Time) {
-	if d.stoppedBeforeStart(e) {
-		e.Status = Skipped
-		e.Result = Result{Settled: true, Finished: now, Error: "定期タスクが止まっているため、この回を見送りました。"}
+func (d *Dispatch) skipIfOver(id string, e Execution, now time.Time) {
+	if status, reason := d.overBeforeStart(e, now); reason != "" {
+		e.Status = status
+		e.Result = Result{Settled: true, Failed: status == Missed, Finished: now, Error: reason}
 		d.data.Executions[id] = e
 	}
 }
 
-// SkipStopped settles opted-out device runs even while the device is offline.
-func (d *Dispatch) SkipStopped(now time.Time) error {
+// SkipOver settles what will not run any more even while its device is
+// offline.
+func (d *Dispatch) SkipOver(now time.Time) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for _, e := range d.data.Executions {
-		if d.stoppedBeforeStart(e) {
+		if _, reason := d.overBeforeStart(e, now); reason != "" {
 			return d.update(func() {
 				for id, e := range d.data.Executions {
-					d.skipIfStopped(id, e, now)
+					d.skipIfOver(id, e, now)
 				}
 			})
 		}

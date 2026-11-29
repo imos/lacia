@@ -80,7 +80,7 @@ func TestCalendarConnection(t *testing.T) {
 
 	// Granted with the other account: nothing is stored.
 	q := start(calendar.Scope[1].Account)
-	if msg := callback("code=the-code&state=" + q.Get("state")); !strings.Contains(msg, "Googleで許可したアカウントは "+owner) {
+	if msg := callback("code=the-code&state=" + q.Get("state")); !strings.Contains(msg, "Googleで許可したアカウントは"+owner) {
 		t.Errorf("wrong account: %q", msg)
 	}
 	if _, ok := creds.Get(calendar.Scope[1].Account); ok || connected != 0 {
@@ -102,7 +102,7 @@ func TestCalendarConnection(t *testing.T) {
 		t.Errorf("stored credential ok=%v connected=%d", ok, connected)
 	}
 	_, body, _ := get(t, h, "/settings/calendar")
-	if !strings.Contains(body, "許可した日時 "+cred.Connected) {
+	if !strings.Contains(body, "許可した日時"+cred.Connected) {
 		t.Error("settings page did not show the time permission was granted")
 	}
 	if !strings.Contains(body, "連携済み") || strings.Contains(body, "s3cret") || strings.Contains(body, `"rt"`) || strings.Contains(body, "cid") {

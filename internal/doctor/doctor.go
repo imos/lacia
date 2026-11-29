@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -27,8 +28,13 @@ import (
 // own.
 var Known = []string{".lacia", "AGENTS.md", "CLAUDE.md", "README.md", "TODO.md", "rules", "memory", "schedules", "routines", "log", "areas", "archive", "local"}
 
-// template are the top-level names the template adds to Known.
-var template = []string{"LACIA_SOURCE", "LACIA_VERSION", "Makefile", "tools"}
+// template are the top-level names the template repository put into records
+// for make install. lacia setup carries the tools now; templateMarks tell
+// that the names came from the template, and not from the owner.
+var (
+	template      = []string{"LACIA_SOURCE", "LACIA_VERSION", "Makefile", "tools"}
+	templateMarks = []string{"LACIA_SOURCE", "LACIA_VERSION", "tools/autostart.sh"}
+)
 
 // taskEntries are what a task directory may hold.
 var taskEntries = map[string]bool{"task.md": true, "notes.md": true, task.HistoryFile: true, task.ArtifactsDir: true, task.FilesDir: true}
@@ -79,7 +85,7 @@ func CheckWithState(root string, links bool, context task.StateContext) Report {
 		r.errorf("タスクを読めません: %v", err)
 	} else {
 		for _, p := range store.Problems() {
-			r.errorf("%s を読めません: %s", p.Path, p.Err)
+			r.errorf("%sを読めません: %s", p.Path, p.Err)
 		}
 		tasks := store.List()
 		byID := map[string]task.Task{}
@@ -95,12 +101,15 @@ func CheckWithState(root string, links bool, context task.StateContext) Report {
 		checkProjects(&r, root, cfg)
 		checkDocuments(&r, root, cfg, jobs)
 	}
+	for _, note := range schedule.Notes(root) {
+		r.notef("%s", note.Text)
+	}
 	for _, job := range jobs {
 		if job.Err != "" {
-			r.errorf("予約 %s の定義を読めません: %s", job.Name, job.Err)
+			r.errorf("予約%sの定義を読めません: %s", job.Name, job.Err)
 		}
 		if !cfg.KeepsTasks() && job.Output == "task" {
-			r.notef("定期タスク %s は output: task ですが、この記録はタスクを持たない使い方（.lacia/config.json の tasks が false）なので、タスクを作れません。結果を返事で伝えるだけなら output: none にしてください。", job.Name)
+			r.notef("定期タスク%sはoutput: taskですが、この記録はタスクを持たない使い方（.lacia/config.jsonのtasksがfalse）なので、タスクを作れません。結果を返事で伝えるだけならoutput: noneにしてください。", job.Name)
 		}
 	}
 	checkTaskSetting(&r, root, cfg)
@@ -116,13 +125,13 @@ func CheckWithState(root string, links bool, context task.StateContext) Report {
 // longer receives what is added to the embedded one.
 func checkTaskSetting(r *Report, root string, cfg task.Config) {
 	if isFile(filepath.Join(root, "rules", "core.md")) {
-		r.notef("rules/core.md が、実行ファイルの決まり（core）の代わりに使われています。core に足された決まりは、この記録には届きません。タスクを持たない使い方のために置いているときは、.lacia/config.json に \"tasks\": false を書けば、core がその使い方に合わせて切り替わります。この記録だけの決まりは rules/local.md へ移して、rules/core.md を外せます。")
+		r.notef("rules/core.mdが、実行ファイルの決まり（core）の代わりに使われています。coreに足された決まりは、この記録には届きません。タスクを持たない使い方のために置いているときは、.lacia/config.jsonに \"tasks\": falseを書けば、coreがその使い方に合わせて切り替わります。この記録だけの決まりはrules/local.mdへ移して、rules/core.mdを外せます。")
 	}
 	if cfg.KeepsTasks() {
 		return
 	}
 	if isFile(filepath.Join(root, "TODO.md")) {
-		r.notef("この記録はタスクを持たない使い方なので、サーバーは TODO.md を作りません。残っている TODO.md は、消して構いません。")
+		r.notef("この記録はタスクを持たない使い方なので、サーバーはTODO.mdを作りません。残っているTODO.mdは、消してかまいません。")
 	}
 	store, err := task.Open(root)
 	if err != nil {
@@ -130,7 +139,7 @@ func checkTaskSetting(r *Report, root string, cfg task.Config) {
 	}
 	for _, t := range store.List() {
 		if !t.Status.Closed() {
-			r.notef("%s は閉じていないタスクです。この記録はタスクを持たない使い方なので、状態を変えられません。続きがあるなら覚え書きへ移し、閉じるときは、いったん .lacia/config.json の tasks を外してください。", t.ID)
+			r.notef("%sは閉じていないタスクです。この記録はタスクを持たない使い方なので、状態を変えられません。続きがあるなら覚え書きへ移し、閉じるときは、いったん.lacia/config.jsonのtasksを外してください。", t.ID)
 		}
 	}
 }
@@ -145,19 +154,21 @@ func checkLayout(r *Report, root string, cfg task.Config) {
 	for _, area := range cfg.Areas {
 		inConfig[area] = true
 		if known[area] {
-			r.errorf("領域の名前 %s は、lacia が使う最上位の名前と同じです。別の名前にしてください。", area)
+			r.errorf("領域の名前%sは、laciaが使う最上位の名前と同じです。別の名前にしてください。", area)
 		}
 		if isDir(filepath.Join(root, area)) {
-			r.errorf("最上位に、領域と同じ名前のディレクトリー %s があります。領域は areas/%s に置いてください。", area, area)
+			r.errorf("最上位に、領域と同じ名前のディレクトリー%sがあります。領域はareas/%sに置いてください。", area, area)
 		}
 		if !isDir(filepath.Join(root, "areas", area)) {
-			r.errorf("設定の領域 %s のディレクトリー areas/%s がありません。", area, area)
+			r.errorf("設定の領域%sのディレクトリーareas/%sがありません。", area, area)
 		}
 	}
 	entries, _ := os.ReadDir(filepath.Join(root, "areas"))
 	for _, e := range entries {
-		if e.IsDir() && !inConfig[e.Name()] {
-			r.errorf("areas/%s は、設定の areas にない領域です。設定に足すか、移してください。", e.Name())
+		if e.IsDir() && e.Name() == task.SystemArea && !inConfig[e.Name()] {
+			checkSystemArea(r, root)
+		} else if e.IsDir() && !inConfig[e.Name()] {
+			r.errorf("areas/%sは、設定のareasにない領域です。設定に足すか、移してください。", e.Name())
 		}
 	}
 	top, _ := os.ReadDir(root)
@@ -170,42 +181,74 @@ func checkLayout(r *Report, root string, cfg task.Config) {
 		own = append(own, name)
 	}
 	if len(own) > 0 {
-		r.notef("最上位に、lacia の読まない名前があります。各自のものとして扱います: %s", strings.Join(own, "、"))
+		r.notef("最上位に、laciaの読まない名前があります。各自のものとして扱います: %s", strings.Join(own, "、"))
 	}
+	checkTemplate(r, root)
+}
+
+// checkSystemArea looks for what is not a routine in the area lacia keeps for
+// the routines that come with it.
+func checkSystemArea(r *Report, root string) {
+	entries, _ := os.ReadDir(filepath.Join(root, task.AreaDir(task.SystemArea)))
+	for _, e := range entries {
+		if name := e.Name(); name != "routines" && !strings.HasPrefix(name, ".") {
+			r.notef("%s/%sは、読まれません。領域%sに置けるのは、付属の定期タスク（routines/）だけです。", task.AreaDir(task.SystemArea), name, task.SystemArea)
+		}
+	}
+}
+
+// checkTemplate points out the tools a record copied from the template still
+// holds. On a machine moved to lacia setup, its make targets would put back
+// or take away the link and the server registered under the same names.
+func checkTemplate(r *Report, root string) {
+	if !slices.ContainsFunc(templateMarks, func(name string) bool { return exists(root, name) }) {
+		return
+	}
+	var left []string
+	for _, name := range template {
+		if exists(root, name) {
+			left = append(left, name)
+		}
+	}
+	r.notef("以前のひな形の道具が残っています: %s。いまのlaciaは使わないので、消してかまいません。lacia setupで入れた端末では、ひな形のmakeのコマンドを使わないでください。laciaのリンクやサーバーの登録を、以前の形に戻したり外したりします。移し方は、導入の案内の「ひな形から入れたMacを移す」にあります。", strings.Join(left, "、"))
 }
 
 func checkAreaRoutines(r *Report, root string, cfg task.Config) {
 	if exists(root, "routines") {
-		r.errorf("最上位の routines/ が残っています。形式2の定期タスクは areas/<領域>/routines/<ID>/ に置いてください。")
+		r.errorf("最上位のroutines/が残っています。形式2の定期タスクはareas/<領域>/routines/<ID>/に置いてください。")
 	}
 	allowed := map[string]bool{
-		"routine.md": true, "task.md": true, "notes.md": true, "procedure.md": true, "runs": true,
+		task.RoutineFile: true, task.RoutineLocalFile: true, "task.md": true, "notes.md": true, "procedure.md": true, "runs": true,
 		"scripts": true, "ledger.json": true, task.HistoryFile: true, task.ArtifactsDir: true, task.FilesDir: true,
 	}
-	for _, area := range cfg.Areas {
+	for _, area := range cfg.RoutineAreas() {
 		base := task.RoutineBase(area)
 		routines, err := os.ReadDir(filepath.Join(root, base))
 		if os.IsNotExist(err) {
 			continue
 		}
 		if err != nil {
-			r.errorf("%s を読めません: %v", base, err)
+			r.errorf("%sを読めません: %v", base, err)
 			continue
 		}
 		for _, entry := range routines {
 			dir := filepath.Join(base, entry.Name())
-			if !entry.IsDir() || !isFile(filepath.Join(root, dir, "routine.md")) {
-				r.errorf("%s に routine.md のある定期タスクを置いてください。", dir)
+			file, err := task.RoutineDefinition(root, area, entry.Name())
+			if err != nil || file == "" {
+				r.errorf("%sに%sのある定期タスクを置いてください。", dir, task.RoutineFile)
 				continue
+			}
+			if filepath.Base(file) == task.RoutineFile && isFile(filepath.Join(root, dir, task.RoutineLocalFile)) {
+				r.notef("%sは使われていません。%sに書いてください。", filepath.Join(dir, task.RoutineLocalFile), file)
 			}
 			files, err := os.ReadDir(filepath.Join(root, dir))
 			if err != nil {
-				r.errorf("%s を読めません: %v", dir, err)
+				r.errorf("%sを読めません: %v", dir, err)
 				continue
 			}
 			for _, f := range files {
 				if !allowed[f.Name()] {
-					r.errorf("%s は定期タスクの直下に置くものではありません。", filepath.Join(dir, f.Name()))
+					r.errorf("%sは定期タスクの直下に置くものではありません。", filepath.Join(dir, f.Name()))
 				}
 			}
 		}
@@ -216,7 +259,7 @@ func checkAreaRoutines(r *Report, root string, cfg task.Config) {
 func checkTask(r *Report, root string, t task.Task) {
 	entries, err := os.ReadDir(filepath.Join(root, t.Dir))
 	if err != nil {
-		r.errorf("%s を読めません: %v", t.Dir, err)
+		r.errorf("%sを読めません: %v", t.Dir, err)
 		return
 	}
 	for _, e := range entries {
@@ -224,9 +267,9 @@ func checkTask(r *Report, root string, t task.Task) {
 		switch {
 		case strings.HasPrefix(name, "."), taskEntries[name]:
 		case name == task.LogFile:
-			r.errorf("%s/%s が残っています。形式1では、履歴は %s に書きます。", t.Dir, name, task.HistoryFile)
+			r.errorf("%s/%sが残っています。形式1では、履歴は%sに書きます。", t.Dir, name, task.HistoryFile)
 		default:
-			r.errorf("%s/%s は、タスクのディレクトリーに置くものではありません。置けるのは task.md、notes.md、%s、artifacts/、files/ です。", t.Dir, name, task.HistoryFile)
+			r.errorf("%s/%sは、タスクのディレクトリーに置くものではありません。置けるのはtask.md、notes.md、%s、artifacts/、files/です。", t.Dir, name, task.HistoryFile)
 		}
 	}
 	checkHistory(r, filepath.Join(root, t.Dir, task.HistoryFile), t.Dir+"/"+task.HistoryFile)
@@ -249,13 +292,13 @@ func checkHistory(r *Report, file, rel string) {
 		var e struct{ At, Type string }
 		switch {
 		case json.Unmarshal([]byte(line), &e) != nil:
-			r.errorf("%s の%d行目を、JSON として読めません。", rel, n)
+			r.errorf("%sの%d行目を、JSONとして読めません。", rel, n)
 		case e.At == "" || e.Type == "":
-			r.errorf("%s の%d行目に、at か type がありません。", rel, n)
+			r.errorf("%sの%d行目に、atかtypeがありません。", rel, n)
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		r.errorf("%s を読めません: %v", rel, err)
+		r.errorf("%sを読めません: %v", rel, err)
 	}
 }
 
@@ -271,7 +314,7 @@ func checkProjects(r *Report, root string, cfg task.Config) {
 			}
 			rel := dir + "/" + e.Name()
 			if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel), project.File)); err != nil {
-				r.errorf("%s には project.md がありません。projects/ の下には、プロジェクトだけを置きます。", rel)
+				r.errorf("%sにはproject.mdがありません。projects/の下には、プロジェクトだけを置きます。", rel)
 				continue
 			}
 			checkHistory(r, filepath.Join(root, filepath.FromSlash(rel), task.HistoryFile), rel+"/"+task.HistoryFile)
@@ -296,7 +339,7 @@ func checkIgnore(r *Report, root string) {
 		}
 	}
 	if len(missing) > 0 {
-		r.notef(".gitignore に、次の行がありません: %s", strings.Join(missing, "、"))
+		r.notef(".gitignoreに、次の行がありません: %s", strings.Join(missing, "、"))
 	}
 }
 

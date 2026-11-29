@@ -126,14 +126,14 @@ func (s *serveRun) agentInstructions() (string, error) {
 	if path := *s.c.str("instructions"); path != "" {
 		own, err := os.ReadFile(path)
 		if err != nil {
-			return "", fmt.Errorf("--instructions の文書を読めませんでした: %w", err)
+			return "", fmt.Errorf("--instructionsの文書を読めませんでした: %w", err)
 		}
 		instructions = string(own)
 	}
 	if path := *s.c.str("instructions-extra"); path != "" {
 		extra, err := os.ReadFile(path)
 		if err != nil {
-			return "", fmt.Errorf("--instructions-extra の文書を読めませんでした: %w", err)
+			return "", fmt.Errorf("--instructions-extraの文書を読めませんでした: %w", err)
 		}
 		instructions = strings.TrimRight(instructions, "\n") + "\n\n" + strings.TrimSpace(string(extra)) + "\n"
 	}
@@ -160,7 +160,7 @@ func (s *serveRun) addClaude(mainRunners, sideRunners map[string]request.Runner,
 		return func(ctx context.Context, text string) (string, string, error) {
 			r := request.Current(ctx)
 			if len(r.DiscordImages) > 0 {
-				text += "\nこの Claude Code の会話には、Discord の添付画像を渡せません。画像は見られなかったと伝え、本文への対応を続けてください。"
+				text += "\nこのClaude Codeの会話には、Discordの添付画像を渡せません。画像は見られなかったと伝え、本文への対応を続けてください。"
 			}
 			result, err := runDiscordContext(ctx, s.imageBot, r, text, false, func(ctx context.Context, text, _ string, _ []string) (codex.Result, error) {
 				reply, turn, err := run(ctx, text)

@@ -18,11 +18,11 @@ func runDesignDocs(args []string) error {
 		}
 	case 0:
 	default:
-		return fmt.Errorf("設計文書の名前を1つ指定してください。lacia docs で一覧を読めます")
+		return fmt.Errorf("設計文書の名前を1つ指定してください。lacia docsで一覧を読めます")
 	}
 	_, content, err := lacia.DesignDocument(name)
 	if err != nil {
-		return fmt.Errorf("設計文書 %q は見つかりません。lacia docs で一覧を読めます", name)
+		return fmt.Errorf("設計文書%qは見つかりません。lacia docsで一覧を読めます", name)
 	}
 	_, err = os.Stdout.Write(content)
 	return err

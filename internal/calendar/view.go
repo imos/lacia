@@ -470,7 +470,7 @@ func (b *builder) layout(today, now time.Time) {
 		for _, lap := range layout.Overlaps {
 			day.Overlaps = append(day.Overlaps, Overlap{
 				From: lap.From, To: lap.To, Count: lap.Count,
-				Text:      fmt.Sprintf("%s〜%s に%d件の予定が重なっています。", clockOfMinute(lap.From), clockOfMinute(lap.To), lap.Count),
+				Text:      fmt.Sprintf("%s〜%sに%d件の予定が重なっています。", clockOfMinute(lap.From), clockOfMinute(lap.To), lap.Count),
 				ShowCount: lap.To-lap.From >= 20,
 				Style:     css("top:%s;height:%s", at(lap.From), pct((lap.To-lap.From)/axisSpan)),
 			})
@@ -659,13 +659,13 @@ func (b *builder) status() {
 		v.Legend = append(v.Legend, LegendItem{Text: text, Style: css("--calendar-color:%s", s.Color)})
 		last := "最後に予定を取得できた時刻は、まだ分かりません。"
 		if !s.UpdatedAt.IsZero() {
-			last = "最後に予定を取得できたのは " + stamp(s.UpdatedAt) + " です。"
+			last = "最後に予定を取得できたのは" + stamp(s.UpdatedAt) + "です。"
 		}
 		if !s.AttemptedAt.IsZero() && !s.AttemptedAt.Equal(s.UpdatedAt) {
-			last += "このカレンダーを最後に確認したのは " + stamp(s.AttemptedAt) + " です。"
+			last += "このカレンダーを最後に確認したのは" + stamp(s.AttemptedAt) + "です。"
 		}
 		if s.Status == "partial" && !s.RangeStart.IsZero() {
-			last += "前回取得できた範囲は " + ymd(s.RangeStart) + " から " + ymd(s.RangeEnd.AddDate(0, 0, -1)) + " です。"
+			last += "前回取得できた範囲は" + ymd(s.RangeStart) + "から" + ymd(s.RangeEnd.AddDate(0, 0, -1)) + "です。"
 		}
 		v.SourceNotes = append(v.SourceNotes, fmt.Sprintf("「%s」（%s）の取得状況は「%s」です。%s", s.Label, s.Account, s.StatusLabel, last))
 		if s.ScopeRequired && !s.ScopeVerified {
@@ -685,7 +685,7 @@ func nowMarker(today, now time.Time) NowMarker {
 	m := NowMarker{Day: ymd(today), Visible: true}
 	clock := now.Format("15:04")
 	minute := now.Hour()*60 + now.Minute()
-	m.Label = "現在 " + clock
+	m.Label = "現在" + clock
 	switch {
 	case minute < AxisStart:
 		m.Label += " · 08:00より前"
@@ -753,7 +753,7 @@ func segmentTime(seg *segment) string {
 		if last.Before(seg.Start) || sameDay(last, seg.Start) {
 			return "終日"
 		}
-		return "終日 " + shortDate(seg.Start) + "〜" + shortDate(last)
+		return "終日" + shortDate(seg.Start) + "〜" + shortDate(last)
 	case kindPoint:
 		return clock(seg.Start)
 	}
@@ -778,15 +778,15 @@ func eventTime(e *Event) string {
 	case e.AllDay:
 		last := end.AddDate(0, 0, -1)
 		if last.Before(start) || sameDay(last, start) {
-			return "終日 " + fullDate(start)
+			return "終日" + fullDate(start)
 		}
-		return "終日 " + fullDate(start) + " 〜 " + fullDate(last)
+		return "終日" + fullDate(start) + " 〜 " + fullDate(last)
 	case e.Point:
-		return fullDate(start) + " " + clock(start)
+		return fullDate(start) + clock(start)
 	}
-	text := fullDate(start) + " " + clock(start) + " 〜 "
+	text := fullDate(start) + clock(start) + " 〜 "
 	if !sameDay(start, end) {
-		text += fullDate(end) + " "
+		text += fullDate(end)
 	}
 	return text + clock(end)
 }

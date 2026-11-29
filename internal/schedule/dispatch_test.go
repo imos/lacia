@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -128,6 +129,7 @@ func workerServer(t *testing.T, d *Dispatch, dropFinish *bool) *httptest.Server 
 		}
 		var err error
 		var out any = struct{}{}
+		run := path.Base(path.Dir(r.URL.Path))
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/poll"):
 			var s DeviceStatus
@@ -136,11 +138,11 @@ func workerServer(t *testing.T, d *Dispatch, dropFinish *bool) *httptest.Server 
 		case strings.HasSuffix(r.URL.Path, "/start"):
 			var in StartRequest
 			json.NewDecoder(r.Body).Decode(&in)
-			err = d.Start("desk", "run", in.Claim, time.Now())
+			err = d.Start("desk", run, in.Claim, time.Now())
 		case strings.HasSuffix(r.URL.Path, "/finish"):
 			var in FinishRequest
 			json.NewDecoder(r.Body).Decode(&in)
-			err = d.Finish("desk", "run", in.Claim, in.Result, in.Unknown)
+			err = d.Finish("desk", run, in.Claim, in.Result, in.Unknown)
 			if *dropFinish {
 				*dropFinish = false
 				w.WriteHeader(503)
@@ -172,7 +174,7 @@ func TestWorkerResultOutboxAndAuthPrerequisite(t *testing.T) {
 	// Authentication is needed before the API itself can be reached.
 	w.Config.AuthCheck = []string{"sh", "-c", "exit 77"}
 	w.Config.URL = "http://127.0.0.1:1"
-	if err := w.Tick(context.Background()); err == nil {
+	if err := w.settle(context.Background()); err == nil {
 		t.Fatal("offline transport expected")
 	}
 	w.Config.URL = server.URL
@@ -180,7 +182,7 @@ func TestWorkerResultOutboxAndAuthPrerequisite(t *testing.T) {
 		t.Fatal("auth prerequisite not persisted locally")
 	}
 	w.Config.AuthCheck = nil
-	if err := w.Tick(context.Background()); err == nil {
+	if err := w.settle(context.Background()); err == nil {
 		t.Fatal("lost response not simulated")
 	}
 	if executed != 1 {
@@ -190,7 +192,7 @@ func TestWorkerResultOutboxAndAuthPrerequisite(t *testing.T) {
 		t.Fatal("outbox not saved")
 	}
 	w2 := &Worker{Config: config, State: stateFile(t, state), RunConversation: w.RunConversation}
-	if err := w2.Tick(context.Background()); err != nil {
+	if err := w2.settle(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if executed != 1 || w2.data.Runs["run"].Phase != "acknowledged" {
@@ -222,7 +224,7 @@ func TestWorkerStartedIsNeverReplayed(t *testing.T) {
 	stateFile(t, state).writeJSON(workerState{Runs: map[string]workerRun{"run": {Execution: e, Phase: "started", Claim: strings.Repeat("c", 32)}}})
 	executed := 0
 	w := &Worker{Config: WorkerConfig{URL: srv.URL, Device: "desk", SecretFile: secret, Root: t.TempDir()}, State: stateFile(t, state), RunConversation: func(context.Context, Execution, string) (string, error) { executed++; return "", nil }}
-	if err := w.Tick(context.Background()); err != nil {
+	if err := w.settle(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if executed != 0 {
@@ -249,13 +251,13 @@ func TestWorkerPrepareResumesAfterStartResponseLost(t *testing.T) {
 	defer srv.Close()
 	count := 0
 	w := &Worker{Config: WorkerConfig{URL: srv.URL, Device: "desk", SecretFile: secret, Root: t.TempDir()}, State: stateFile(t, state), RunConversation: func(context.Context, Execution, string) (string, error) { count++; return "", nil }}
-	if err := w.Tick(context.Background()); err != nil {
+	if err := w.settle(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if count != 1 {
 		t.Fatal("prepared run not resumed safely")
 	}
-	if err := w.Tick(context.Background()); err != nil {
+	if err := w.settle(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if count != 1 {
@@ -439,7 +441,7 @@ func TestAuthWaitIsSentWhenAPIIsReachable(t *testing.T) {
 		t.Fatal("auth-waiting work executed")
 		return "", nil
 	}}
-	if err := w.Tick(context.Background()); err != nil {
+	if err := w.settle(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if d.List("")[0].Status != WaitingAuth {

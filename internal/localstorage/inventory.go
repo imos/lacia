@@ -165,7 +165,7 @@ func readLimit(root *os.File) (float64, error) {
 		return 0, err
 	}
 	if !info.Mode().IsRegular() {
-		return 0, errors.New(".lacia/local-storage.json は通常のファイルにしてください")
+		return 0, errors.New(".lacia/local-storage.jsonは通常のファイルにしてください")
 	}
 	data, err := io.ReadAll(file)
 	if err != nil {
@@ -173,10 +173,10 @@ func readLimit(root *os.File) (float64, error) {
 	}
 	var cfg map[string]json.RawMessage
 	if err := json.Unmarshal(data, &cfg); err != nil {
-		return 0, fmt.Errorf(".lacia/local-storage.json を読めません: %w", err)
+		return 0, fmt.Errorf(".lacia/local-storage.jsonを読めません: %w", err)
 	}
 	if cfg == nil {
-		return 0, errors.New(".lacia/local-storage.json には JSON のオブジェクトを指定してください")
+		return 0, errors.New(".lacia/local-storage.jsonにはJSONのオブジェクトを指定してください")
 	}
 	raw, ok := cfg["limit_gib"]
 	if !ok {
@@ -184,7 +184,7 @@ func readLimit(root *os.File) (float64, error) {
 	}
 	var limit float64
 	if err := json.Unmarshal(raw, &limit); err != nil || limit <= 0 || math.IsInf(limit, 0) {
-		return 0, errors.New("limit_gib には 0 より大きい有限の数を指定してください")
+		return 0, errors.New("limit_gibには0より大きい有限の数を指定してください")
 	}
 	return limit, nil
 }

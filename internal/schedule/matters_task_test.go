@@ -50,8 +50,8 @@ func TestReportInstructionNamesMattersAsTheDefault(t *testing.T) {
 		t.Fatalf("the wording changed where matters are not collected: %s", before)
 	}
 	got := job.ReportInstruction("run-id", true)
-	for _, want := range []string{"lacia run report S1013 run-id", "サーバーが、matters の用件を定期タスクのタスクへ集めます", "通常のタスクは新しく作りません",
-		"handoffs を使うのは、同じ用件をすでに追っている通常のタスクがあるときと、定義の「すること」が通常のタスクを作ると名前を挙げて書いているときだけです"} {
+	for _, want := range []string{"lacia run report S1013 run-id", "サーバーが、mattersの用件を定期タスクのタスクへ集めます", "通常のタスクは新しく作りません",
+		"handoffsを使うのは、同じ用件をすでに追っている通常のタスクがあるときと、定義の「すること」が通常のタスクを作ると名前を挙げて書いているときだけです"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in %s", want, got)
 		}
@@ -61,7 +61,7 @@ func TestReportInstructionNamesMattersAsTheDefault(t *testing.T) {
 			t.Errorf("still says %q", gone)
 		}
 	}
-	if strings.Index(got, "matters の各項目") > strings.Index(got, "handoffs を使うのは") {
+	if strings.Index(got, "mattersの各項目") > strings.Index(got, "handoffsを使うのは") {
 		t.Error("matters must come before handoffs")
 	}
 	task := Job{ID: "S1008", Name: "S1008", Output: "task", ExplicitMatters: true}

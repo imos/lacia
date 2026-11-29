@@ -65,7 +65,7 @@ func (s *Server) addHandover(h handover.Handover) (handover.Handover, bool, erro
 	}
 	item, added, err := s.Handovers.Add(h)
 	if err == nil && added {
-		s.Store.Log(item.TaskID, task.Event{Type: task.EventHandover, Handover: item.ID, By: item.From, Text: fmt.Sprintf("%s から %s への申し送り %s を預かりました。\n%s", item.From, nextLabel(item.Next), item.ID, summary(item.Then, 200))})
+		s.Store.Log(item.TaskID, task.Event{Type: task.EventHandover, Handover: item.ID, By: item.From, Text: fmt.Sprintf("%sから%sへの申し送り%sを預かりました。\n%s", item.From, nextLabel(item.Next), item.ID, summary(item.Then, 200))})
 		s.changed()
 	}
 	return item, added, err
@@ -145,7 +145,7 @@ func (s *Server) apiUpdateHandover(w http.ResponseWriter, r *http.Request) {
 	case in.Cancel:
 		item, err = s.cancelHandover(id, actor)
 	default:
-		err = errors.New("start、via、end、ack、cancel のどれかを指定してください")
+		err = errors.New("start、via、end、ack、cancelのどれかを指定してください")
 	}
 	if replied {
 		return
@@ -205,7 +205,7 @@ func (s *Server) startHandover(w http.ResponseWriter, r *http.Request, id string
 		return true
 	})
 	if err == nil && skipped != "" {
-		s.Store.Log(item.TaskID, task.Event{Type: task.EventHandover, Handover: item.ID, Text: fmt.Sprintf("申し送り %s の続きは、始めませんでした。%s", item.ID, item.Skipped)})
+		s.Store.Log(item.TaskID, task.Event{Type: task.EventHandover, Handover: item.ID, Text: fmt.Sprintf("申し送り%sの続きは、始めませんでした。%s", item.ID, item.Skipped)})
 		s.changed()
 		changed = false
 	}
@@ -228,7 +228,7 @@ func (s *Server) recordHandoverVia(w http.ResponseWriter, r *http.Request, id, v
 		return true
 	})
 	if err == nil && changed {
-		s.Store.Log(item.TaskID, task.Event{Type: task.EventHandover, Handover: item.ID, Text: fmt.Sprintf("%s の届け方を記録しました。\n%s", subject(item), item.Via)})
+		s.Store.Log(item.TaskID, task.Event{Type: task.EventHandover, Handover: item.ID, Text: fmt.Sprintf("%sの届け方を記録しました。\n%s", subject(item), item.Via)})
 		s.changed()
 	}
 	return item, false, err
@@ -246,7 +246,7 @@ func (s *Server) recordHandoverEnd(w http.ResponseWriter, r *http.Request, id st
 		return true
 	})
 	if err == nil && changed {
-		entry := fmt.Sprintf("%s のために始めた会話が、終了コード %d で終わりました。", subject(item), item.ExitCode)
+		entry := fmt.Sprintf("%sのために始めた会話が、終了コード%dで終わりました。", subject(item), item.ExitCode)
 		if tail := summary(tail, 300); tail != "" && item.Acked.IsZero() {
 			entry += "最後の出力は、次のとおりです。\n" + tail
 		}
@@ -310,7 +310,7 @@ func (s *Server) refuseHandoverAck(w http.ResponseWriter, item handover.Handover
 		return
 	case !item.Acked.IsZero():
 		// Two conversations must not both do the work.
-		message = fmt.Sprintf("%s は、すでに %s が受け取りました。この会話では、続きを始めないでください。", subject(item), item.AckedBy)
+		message = fmt.Sprintf("%sは、すでに%sが受け取りました。この会話では、続きを始めないでください。", subject(item), item.AckedBy)
 	}
 	writeJSON(w, http.StatusConflict, map[string]string{"error": message})
 }
@@ -325,7 +325,7 @@ func (s *Server) cancelHandover(id, actor string) (handover.Handover, error) {
 		return true
 	})
 	if err == nil && changed {
-		s.Store.Log(item.TaskID, task.Event{Type: task.EventHandover, Handover: item.ID, By: actor, Text: fmt.Sprintf("申し送り %s を取り消しました。", item.ID)})
+		s.Store.Log(item.TaskID, task.Event{Type: task.EventHandover, Handover: item.ID, By: actor, Text: fmt.Sprintf("申し送り%sを取り消しました。", item.ID)})
 		s.changed()
 	}
 	return item, err
@@ -494,7 +494,7 @@ func (s *Server) deliverServerHandover(h handover.Handover) handover.Handover {
 		if err != nil || t.Status.Closed() || t.Status == task.Doing && h.WaitID != "" {
 			return h
 		}
-		text := fmt.Sprintf("タスク %s について、%s から申し送りが届きました。最初に lacia wait ack %s を実行してください。受け付けられなかったら、作業を始めないでください。受け取れたら、タスクの本文、補足、直近の履歴を読み、補足にある許可の範囲で続きを進めてください。\n\n%s", h.TaskID, h.From, h.ID, h.Then)
+		text := fmt.Sprintf("タスク%sについて、%sから申し送りが届きました。最初にlacia wait ack %sを実行してください。受け付けられなかったら、作業を始めないでください。受け取れたら、タスクの本文、補足、直近の履歴を読み、補足にある許可の範囲で続きを進めてください。\n\n%s", h.TaskID, h.From, h.ID, h.Then)
 		run, _, err = s.Requests.Add(request.Request{ID: id, TaskID: h.TaskID, Kind: request.System, Source: "申し送り", Agent: to.Kind, Side: true, Text: text})
 		if err != nil {
 			slog.Error("queue server handover", "id", h.ID, "error", err)

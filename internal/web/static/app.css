@@ -85,12 +85,10 @@ textarea { font: inherit; width: 100%; padding: .5rem .7rem; border: 1px solid v
 .status.run-failed, .status.run-missed { color: var(--review); } .status.run-done { color: var(--todo); } .status.run-nothing { color: var(--done); }
 form.settings { display: flex; flex-direction: column; gap: .5rem; align-items: flex-start; margin: .6rem 0; }
 form.settings label { display: flex; flex-direction: column; font-size: .85rem; color: var(--muted); }
-.exchange.brief { display: flex; gap: .6rem; align-items: baseline; border: 0; padding: 0; margin: .25rem 0; font-size: .85rem; color: var(--muted); }
-.exchange.brief .text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
 section.ask textarea { box-shadow: var(--shadow); border-radius: 12px; }
 
 /* Text sits in white boxes, so it is clear where each block starts and ends. */
-main > section, details.notes, .exchange:not(.brief) {
+main > section, details.notes, .exchange {
   background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow);
   padding: .7rem 1.2rem 1rem; margin: 1rem 0;
 }
@@ -98,7 +96,7 @@ main > section.calendar { background: none; border: 0; box-shadow: none; padding
 main > section > h2:first-child, main > section > h1:first-child { margin-top: .3rem; }
 main > section.ask { padding-top: 1rem; }
 section.ask textarea { box-shadow: none; }
-.exchange:not(.brief) { border-left: 1px solid var(--line); }
+.exchange { border-left: 1px solid var(--line); }
 .exchange .reply { background: var(--bg); box-shadow: none; }
 details.notes summary { margin-top: 0; }
 details.notes .markdown { border: 0; box-shadow: none; padding: 0; margin: .4rem 0 0; }
@@ -146,3 +144,11 @@ section.routine-task > .markdown { margin-top: .6rem; }
 #problem h3 { color: var(--review); margin-top: .2rem; }
 .machine p { margin: 0 0 .3rem; }
 .machine pre { margin: 0; white-space: pre-wrap; font-size: .85rem; }
+
+.chat-log { max-height: 65vh; overflow-y: auto; margin-bottom: .6rem; }
+.chat-log.brief { max-height: 16rem; }
+.chat-entry { margin: .6rem 0; max-width: 85%; overflow-wrap: anywhere; }
+.chat-entry.said { margin-left: auto; width: fit-content; }
+.chat-entry .asked { white-space: pre-wrap; margin: 0; padding: .4rem .9rem; border-radius: 12px; background: var(--accent-soft); }
+.chat-entry .reply { width: fit-content; max-width: 100%; padding: 0 .9rem; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); overflow-x: auto; }
+.chat-entry .record { color: var(--muted); }

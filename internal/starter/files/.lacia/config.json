@@ -1,4 +1,8 @@
 {
+  "area_labels": {
+    "personal": "私用",
+    "work": "仕事"
+  },
   "areas": [
     "work",
     "personal"

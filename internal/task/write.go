@@ -38,14 +38,14 @@ func (s *Store) WriteDoc(ref, name, content, actor string) (Task, error) {
 	content = strings.TrimSpace(strings.ReplaceAll(content, "\r\n", "\n")) + "\n"
 	switch {
 	case name != TaskFile && name != NotesFile:
-		return Task{}, fmt.Errorf("%q は書けません。task.md か notes.md を指定してください", name)
+		return Task{}, fmt.Errorf("%qは書けません。task.mdかnotes.mdを指定してください", name)
 	case content == "\n":
-		return Task{}, fmt.Errorf("%s に書く中身が空です", name)
+		return Task{}, fmt.Errorf("%sに書く中身が空です", name)
 	case len(content) > MaxDocSize:
-		return Task{}, fmt.Errorf("%s に書く中身が %s を超えています。長い内容は artifacts/ に置いてください", name, HumanSize(MaxDocSize))
+		return Task{}, fmt.Errorf("%sに書く中身が%sを超えています。長い内容はartifacts/に置いてください", name, HumanSize(MaxDocSize))
 	}
 	entry := Event{Type: EventFile, By: actor, Action: "wrote", Path: name, Bytes: ptr(int64(len(content))), SHA256: docHash(content),
-		Text: fmt.Sprintf("%s を書き換えました（%s）。", name, HumanSize(int64(len(content))))}
+		Text: fmt.Sprintf("%sを書き換えました（%s）。", name, HumanSize(int64(len(content))))}
 
 	_, found := s.Resolve(ref)
 	if !found {
@@ -53,10 +53,10 @@ func (s *Store) WriteDoc(ref, name, content, actor string) (Task, error) {
 		id := strings.ToUpper(strings.TrimSpace(ref))
 		if _, _, routine := s.routineDirOf(id); routine {
 			if name == NotesFile {
-				return Task{}, fmt.Errorf("%s には、まだタスクの本文（task.md）がありません。先に lacia task write %s task.md で本文を書いてください", id, id)
+				return Task{}, fmt.Errorf("%sには、まだタスクの本文（task.md）がありません。先にlacia task write %s task.mdで本文を書いてください", id, id)
 			}
 			if strings.HasPrefix(content, "---\n") {
-				return Task{}, fmt.Errorf("%w。task.md は冒頭の項目（--- で囲まれた部分）を除き、本文だけを渡してください。冒頭の項目は、サーバーが補います", ErrShape)
+				return Task{}, fmt.Errorf("%w。task.mdは冒頭の項目（---で囲まれた部分）を除き、本文だけを渡してください。冒頭の項目は、サーバーが補います", ErrShape)
 			}
 			return s.createRoutineTask(id, content, actor)
 		}
@@ -64,7 +64,7 @@ func (s *Store) WriteDoc(ref, name, content, actor string) (Task, error) {
 
 	if name == TaskFile {
 		if strings.HasPrefix(content, "---\n") {
-			return Task{}, fmt.Errorf("%w。task.md は冒頭の項目（--- で囲まれた部分）を除き、本文だけを渡してください。状態は lacia task set、題名などは lacia task field で変えられます", ErrShape)
+			return Task{}, fmt.Errorf("%w。task.mdは冒頭の項目（---で囲まれた部分）を除き、本文だけを渡してください。状態はlacia task set、題名などはlacia task fieldで変えられます", ErrShape)
 		}
 		routine := false
 		if current, err := s.Get(ref); err == nil {
@@ -98,7 +98,7 @@ func (s *Store) WriteDoc(ref, name, content, actor string) (Task, error) {
 	// The first line of notes.md is its title. Checking that much keeps a
 	// body meant for task.md, which starts with "## ", out of notes.md.
 	if !strings.HasPrefix(content, "# ") {
-		return Task{}, fmt.Errorf("%w。notes.md の1行目は「# %s の補足」のような題名にしてください", ErrShape, id)
+		return Task{}, fmt.Errorf("%w。notes.mdの1行目は「# %sの補足」のような題名にしてください", ErrShape, id)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

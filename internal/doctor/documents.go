@@ -16,7 +16,7 @@ func checkDocuments(r *Report, root string, cfg task.Config, jobs []schedule.Job
 	check := func(kind, path string) {
 		data, err := os.ReadFile(path)
 		if err != nil {
-			r.notef("%s を読めません: %v", path, err)
+			r.notef("%sを読めません: %v", path, err)
 			return
 		}
 		rel, _ := filepath.Rel(root, path)
@@ -33,7 +33,7 @@ func checkDocuments(r *Report, root string, cfg task.Config, jobs []schedule.Job
 					}
 				}
 				if !known && !strings.HasPrefix(field.Key, "x_") {
-					r.notef("%s: %s は定義されていない項目です。独自に加える項目の名前は x_ で始めてください。", rel, field.Key)
+					r.notef("%s: %sは定義されていない項目です。独自に加える項目の名前はx_で始めてください。", rel, field.Key)
 				}
 			}
 			for _, w := range task.Lint(doc.Body) {
@@ -58,7 +58,7 @@ func checkDocuments(r *Report, root string, cfg task.Config, jobs []schedule.Job
 		}
 	}
 	for _, job := range jobs {
-		if job.ID != "" && job.Err == "" {
+		if job.ID != "" && job.Err == "" && filepath.Base(job.Path) == task.RoutineFile {
 			check("schedule", filepath.Join(root, job.Path))
 		}
 	}

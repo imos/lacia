@@ -29,7 +29,7 @@ func TestWriteDocReplacesTheBodyAndKeepsTheFrontMatter(t *testing.T) {
 		t.Errorf("task.md =\n%s\nwant\n%s", data, want)
 	}
 	lines, _ := s.HistoryLines(written, 1)
-	if len(lines) != 1 || !strings.Contains(lines[0], "task.md を書き換えました") || !strings.HasSuffix(lines[0], "（local-claude）") {
+	if len(lines) != 1 || !strings.Contains(lines[0], "task.mdを書き換えました") || !strings.HasSuffix(lines[0], "（local-claude）") {
 		t.Errorf("history = %q", lines)
 	}
 	// Replacing the body is not a handover: the status did not change.
@@ -55,8 +55,8 @@ func TestWriteDocRefusesTextThatBreaksTheShape(t *testing.T) {
 		"notes as task":   {TaskFile, "# " + got.ID + " の補足\n\n## ここまでできたら完了\n\n確かめたら完了です。\n", "書式が違います"},
 		"task as notes":   {NotesFile, good, "1行目"},
 		"empty":           {TaskFile, " \n", "空です"},
-		"another file":    {"log.jsonl", "{}", "task.md か notes.md"},
-		"a path":          {"../T1002/task.md", good, "task.md か notes.md"},
+		"another file":    {"log.jsonl", "{}", "task.mdかnotes.md"},
+		"a path":          {"../T1002/task.md", good, "task.mdかnotes.md"},
 		"too large":       {NotesFile, "# 補足\n\n" + strings.Repeat("あ", MaxDocSize), "超えています"},
 	} {
 		_, err := s.WriteDoc(got.ID, c.file, c.content, "local-claude")
@@ -96,7 +96,7 @@ func TestWriteDocWritesNotes(t *testing.T) {
 	if written.Status != Done {
 		t.Errorf("status = %s", written.Status)
 	}
-	if lines, _ := s.HistoryLines(got, 1); !strings.Contains(lines[0], "notes.md を書き換えました") {
+	if lines, _ := s.HistoryLines(got, 1); !strings.Contains(lines[0], "notes.mdを書き換えました") {
 		t.Errorf("history = %q", lines)
 	}
 	// A closed task needs no next step, so its body may leave the section out.

@@ -22,7 +22,7 @@ func (s *serveRun) startChat() error {
 	// change there.
 	for _, path := range []string{*c.str("discord-log"), *c.str("notice-log")} {
 		if path != "" && !filepath.IsLocal(filepath.FromSlash(path)) {
-			return errors.New("--discord-log と --notice-log には、リポジトリーの中の相対パスを指定してください")
+			return errors.New("--discord-logと--notice-logには、リポジトリーの中の相対パスを指定してください")
 		}
 	}
 	server.Requests = queue
@@ -78,7 +78,7 @@ func (s *serveRun) startDiscord(replyToWork func(request.Request)) error {
 			deliver(r)
 		}
 		if err := bot.Run(s.ctx); err != nil {
-			slog.Error("discord stopped", "detail", "Discord から依頼を受け付ける処理が止まりました。", "error", err)
+			slog.Error("discord stopped", "detail", "Discordから依頼を受け付ける処理が止まりました。", "error", err)
 			s.stop()
 		}
 	}()

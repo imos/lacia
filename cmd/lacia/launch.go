@@ -26,13 +26,13 @@ import (
 const launchManaged = `あなたはレイシアです。` + rules.OwnerMark + `の秘書として、この会話で依頼を受けます。
 
 <!-- tasks -->
-記録のリポジトリーは %s です。タスクの操作には lacia コマンドを使います。
+記録のリポジトリーは%sです。タスクの操作にはlaciaコマンドを使います。
 <!-- /tasks -->
 <!-- no-tasks -->
-記録のリポジトリーは %s です。記録の操作には lacia コマンドを使います。この記録は、タスクを持たない使い方です。
+記録のリポジトリーは%sです。記録の操作にはlaciaコマンドを使います。この記録は、タスクを持たない使い方です。
 <!-- /no-tasks -->
 
-いつも守る決まりを下に載せています。会話が圧縮されたあとは、lacia rules を実行して読み直してください。場面ごとの決まりは、lacia rules list で名前を調べ、lacia rules <名前> で読んでください。サブエージェントにも、lacia rules を読むよう伝えてください。
+いつも守る決まりを下に載せています。会話が圧縮されたあとは、lacia rulesを実行して読み直してください。場面ごとの決まりは、lacia rules listで名前を調べ、lacia rules <名前> で読んでください。サブエージェントにも、lacia rulesを読むよう伝えてください。
 
 ---
 
@@ -40,7 +40,7 @@ const launchManaged = `あなたはレイシアです。` + rules.OwnerMark + `�
 
 // launchOwn opens a conversation in a repository that keeps a full set of
 // rules of its own in AGENTS.md.
-const launchOwn = `あなたはレイシアです。記録のリポジトリーは %s です。最初に、このリポジトリーの AGENTS.md を読み、そこに書かれた決まりと参照先の文書に従ってください。会話が圧縮されたあとも、同じように読み直してください。タスクの操作には lacia コマンドを使います。
+const launchOwn = `あなたはレイシアです。記録のリポジトリーは%sです。最初に、このリポジトリーのAGENTS.mdを読み、そこに書かれた決まりと参照先の文書に従ってください。会話が圧縮されたあとも、同じように読み直してください。タスクの操作にはlaciaコマンドを使います。
 `
 
 // launchPrompt is what a conversation started through `lacia codex` or
@@ -84,7 +84,7 @@ func parseLaunchOptions(name string, args []string) (launchOptions, error) {
 		switch {
 		case options.login == "" && arg == "--login":
 			if len(args) < 2 || args[1] == "--" {
-				return launchOptions{}, fmt.Errorf("--login のあとに、ログインの名前を書いてください")
+				return launchOptions{}, fmt.Errorf("--loginのあとに、ログインの名前を書いてください")
 			}
 			options.login = args[1]
 			args = args[1:]
@@ -95,7 +95,7 @@ func parseLaunchOptions(name string, args []string) (launchOptions, error) {
 		case arg == "--memory=false":
 			options.memory = "false"
 		case strings.HasPrefix(arg, "--memory="):
-			return launchOptions{}, fmt.Errorf("--memory には true か false を指定してください")
+			return launchOptions{}, fmt.Errorf("--memoryにはtrueかfalseを指定してください")
 		case arg == "--here":
 			options.here = true
 		case arg == "--yolo":
@@ -224,7 +224,7 @@ func runLaunch(kind, name string, rest []string) error {
 		agent = program.ClaudeCode(command[0])
 	}
 	if _, err := agent.Find(); err != nil {
-		return fmt.Errorf("%s が見つかりません。別の名前でインストールしているときは、%s にログイン名と起動用のコマンドを指定してください", command[0], login.ListPath(os.Getenv))
+		return fmt.Errorf("%sが見つかりません。別の名前でインストールしているときは、%sにログイン名と起動用のコマンドを指定してください", command[0], login.ListPath(os.Getenv))
 	}
 	prompt, err := launchPrompt(root, time.Now())
 	if err != nil {
@@ -236,11 +236,15 @@ func runLaunch(kind, name string, rest []string) error {
 		if err := os.Chdir(root); err != nil {
 			return err
 		}
-		fmt.Fprintf(os.Stderr, "記録の場所（%s）で始めます。いまの場所で始めるときは、--here を付けてください。\n", root)
+		fmt.Fprintf(os.Stderr, "記録の場所（%s）で始めます。いまの場所で始めるときは、--hereを付けてください。\n", root)
 		dir = root
 		env = append(env, "PWD="+root)
 	}
-	args := append(append([]string{}, command[1:]...), launchArgs(kind, prompt, root, dir, rest, options.memory == "true")...)
+	args := append([]string{}, command[1:]...)
+	if kind == caller.Codex {
+		args = append(args, codex.NetworkArgs(codex.Home(list.Logins[name].CodexHome, os.Getenv), slices.Concat(args, rest))...)
+	}
+	args = append(args, launchArgs(kind, prompt, root, dir, rest, options.memory == "true")...)
 	env = append(env, "LACIA_TASKS="+root, "LACIA_LAUNCH="+kind)
 	env = append(env, rulesNoticeEnvironment(root)...)
 	if name != "" {

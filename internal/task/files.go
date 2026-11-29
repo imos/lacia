@@ -72,12 +72,12 @@ func (s *Store) SetPinned(ref string, keep bool) error {
 		if err := s.records.WriteFileNoSync(pin, nil, 0o644); err != nil {
 			return err
 		}
-		return s.Log(t.ID, Event{Type: EventFile, Action: "kept", Text: "files/ を、タスクを閉じたあとも残すことにしました。"})
+		return s.Log(t.ID, Event{Type: EventFile, Action: "kept", Text: "files/を、タスクを閉じたあとも残すことにしました。"})
 	}
 	if err := s.records.Remove(pin); err != nil {
 		return err
 	}
-	return s.Log(t.ID, Event{Type: EventFile, Action: "unkept", Text: fmt.Sprintf("files/ を残す指定を外しました。タスクを閉じてから%d日で消えます。", filesKeptForDay)})
+	return s.Log(t.ID, Event{Type: EventFile, Action: "unkept", Text: fmt.Sprintf("files/を残す指定を外しました。タスクを閉じてから%d日で消えます。", filesKeptForDay)})
 }
 
 // ExpiresOn is the day the task's files/ will be removed, or "" when they
@@ -99,7 +99,7 @@ func (s *Store) PutFile(ref, kind, name string, r io.Reader, actor string) (Stor
 		return StoredFile{}, err
 	}
 	if kind != FilesDir && kind != ArtifactsDir {
-		return StoredFile{}, fmt.Errorf("置き場所 %q は使えません。files か artifacts を指定してください", kind)
+		return StoredFile{}, fmt.Errorf("置き場所%qは使えません。filesかartifactsを指定してください", kind)
 	}
 	clean := path.Clean("/" + filepath.ToSlash(name))[1:]
 	if clean == "" || clean == "." || strings.HasSuffix(name, "/") {
@@ -112,7 +112,7 @@ func (s *Store) PutFile(ref, kind, name string, r io.Reader, actor string) (Stor
 	}
 	for _, part := range strings.Split(clean, "/") {
 		if strings.HasPrefix(part, ".") {
-			return StoredFile{}, fmt.Errorf("%q のように「.」で始まる名前は置けません", part)
+			return StoredFile{}, fmt.Errorf("%qのように「.」で始まる名前は置けません", part)
 		}
 	}
 	var used int64
@@ -129,21 +129,21 @@ func (s *Store) PutFile(ref, kind, name string, r io.Reader, actor string) (Stor
 	case err != nil:
 		return StoredFile{}, err
 	case size > MaxFileSize:
-		return StoredFile{}, fmt.Errorf("%s は %d MiB を超えています。大きなデータは、元の環境に置いたままリンクしてください", clean, MaxFileSize>>20)
+		return StoredFile{}, fmt.Errorf("%sは%d MiBを超えています。大きなデータは、元の環境に置いたままリンクしてください", clean, MaxFileSize>>20)
 	case kind == FilesDir && used+size > MaxTaskFiles:
-		return StoredFile{}, fmt.Errorf("このタスクの files/ が %d MiB を超えます。要らないものを消してから置いてください", MaxTaskFiles>>20)
+		return StoredFile{}, fmt.Errorf("このタスクのfiles/が%d MiBを超えます。要らないものを消してから置いてください", MaxTaskFiles>>20)
 	}
 	if err := s.records.WriteFileNoSync(filepath.Join(t.Dir, kind, filepath.FromSlash(clean)), data, 0o644); err != nil {
 		return StoredFile{}, err
 	}
-	note := "このファイルは Git の管理外です。"
+	note := "このファイルはGitの管理外です。"
 	if kind == ArtifactsDir {
-		note = "このファイルは Git で管理します。"
+		note = "このファイルはGitで管理します。"
 	}
 	hash := sha256.Sum256(data)
 	sum := hex.EncodeToString(hash[:])[:16]
 	entry := Event{Type: EventFile, By: actor, Action: "put", Path: kind + "/" + clean, Bytes: ptr(size), SHA256: sum,
-		Text: fmt.Sprintf("%s/%s を置きました（%s、sha256 %s）。%s", kind, clean, HumanSize(size), sum, note)}
+		Text: fmt.Sprintf("%s/%sを置きました（%s、sha256 %s）。%s", kind, clean, HumanSize(size), sum, note)}
 	return StoredFile{clean, size}, s.Log(t.ID, entry)
 }
 
@@ -158,9 +158,9 @@ func (s *Store) RemoveFile(ref, name, actor string) error {
 	}
 	file := filepath.Join(t.Dir, FilesDir, filepath.FromSlash(clean))
 	if _, err := os.Lstat(filepath.Join(s.root, file)); err != nil || s.records.Remove(file) != nil {
-		return fmt.Errorf("files/%s は見つかりませんでした", clean)
+		return fmt.Errorf("files/%sは見つかりませんでした", clean)
 	}
-	return s.Log(t.ID, Event{Type: EventFile, By: actor, Action: "removed", Path: FilesDir + "/" + clean, Text: fmt.Sprintf("files/%s を消しました。", clean)})
+	return s.Log(t.ID, Event{Type: EventFile, By: actor, Action: "removed", Path: FilesDir + "/" + clean, Text: fmt.Sprintf("files/%sを消しました。", clean)})
 }
 
 // ExpireFiles removes files/ of tasks closed longer ago than FilesKeptFor,
@@ -181,7 +181,7 @@ func (s *Store) ExpireFiles(now time.Time) []Task {
 		if err := s.records.RemoveAll(filepath.Join(t.Dir, FilesDir)); err != nil {
 			continue
 		}
-		s.Log(t.ID, Event{Type: EventFile, Action: "purged", Text: fmt.Sprintf("タスクを閉じてから%d日たったので、files/ の%d件（%s）を消しました。", filesKeptForDay, len(files), HumanSize(total))})
+		s.Log(t.ID, Event{Type: EventFile, Action: "purged", Text: fmt.Sprintf("タスクを閉じてから%d日たったので、files/の%d件（%s）を消しました。", filesKeptForDay, len(files), HumanSize(total))})
 		cleaned = append(cleaned, t)
 	}
 	return cleaned
@@ -208,7 +208,7 @@ func (s *Store) FileWarnings(t Task) []Warning {
 		}
 		if info, err := d.Info(); err == nil && info.Size() > LargeArtifact {
 			rel, _ := filepath.Rel(base, p)
-			out = append(out, Warning{0, fmt.Sprintf("artifacts/%s は %d KiB を超えています（%dバイト）。大きなファイルと自動生成したファイルは、Git の管理外にある files/ に置いてください。", filepath.ToSlash(rel), LargeArtifact>>10, info.Size())})
+			out = append(out, Warning{0, fmt.Sprintf("artifacts/%sは%d KiBを超えています（%dバイト）。大きなファイルと自動生成したファイルは、Gitの管理外にあるfiles/に置いてください。", filepath.ToSlash(rel), LargeArtifact>>10, info.Size())})
 		}
 		return nil
 	})

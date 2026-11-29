@@ -71,7 +71,7 @@ func TestALoopOfTheSameWritesIsStopped(t *testing.T) {
 		t.Fatalf("after the loop was found: status=%s stopped_at=%q owner=%q", got.Status, got.StoppedAt, got.Owner)
 	}
 	lines := logLines(doing.ID)
-	if last := strings.Join(lines, "\n"); !strings.Contains(last, "10回繰り返されました") || !strings.Contains(last, "コマンド からこのタスクへの書き込みを、00:40 まで止めます") || !strings.Contains(last, "「確認待ち」に変えました") {
+	if last := strings.Join(lines, "\n"); !strings.Contains(last, "10回繰り返されました") || !strings.Contains(last, "コマンドからこのタスクへの書き込みを、00:40まで止めます") || !strings.Contains(last, "「確認待ち」に変えました") {
 		t.Fatalf("log = %q", last)
 	}
 	before := len(lines)
@@ -84,7 +84,7 @@ func TestALoopOfTheSameWritesIsStopped(t *testing.T) {
 		}
 	}
 	code, body := send(t, h, script, "POST", "/api/requests", fmt.Sprintf(`{"task":%q,"text":"終わりました。"}`, doing.ID))
-	if code != http.StatusTooManyRequests || !strings.Contains(body, "00:40 まで") {
+	if code != http.StatusTooManyRequests || !strings.Contains(body, "00:40まで") {
 		t.Fatalf("a request from the stopped source: %d %s", code, body)
 	}
 	if after := len(logLines(doing.ID)); after != before {

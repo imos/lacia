@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/imos/lacia/internal/request"
 	"github.com/imos/lacia/internal/task"
@@ -67,21 +68,21 @@ func TestRepositoryWithoutTasks(t *testing.T) {
 			t.Errorf("home of a repository without tasks shows %q", gone)
 		}
 	}
-	if !strings.Contains(page, "依頼する") {
+	if !strings.Contains(page, `action="/chat"`) {
 		t.Error("the form for requests is gone")
 	}
 	const text = "午後の天気も教えてください。"
 	rec = post(h, "/requests", "", url.Values{"text": {text}})
 	location := rec.Header().Get("Location")
-	if rec.Code != http.StatusSeeOther || !strings.HasPrefix(location, "/requests/") {
-		t.Fatalf("request form redirected to %q (%d)", location, rec.Code)
+	if rec.Code != http.StatusSeeOther || location != "/chat" {
+		t.Fatalf("the chat redirected to %q (%d)", location, rec.Code)
 	}
-	formRequest, ok := q.Get(strings.TrimPrefix(location, "/requests/"))
-	if !ok || formRequest.Text != text || formRequest.TaskID != "" {
-		t.Fatalf("request form receipt: %+v, found %v", formRequest, ok)
+	said := q.Utterances(request.Chat, time.Time{}, 0)
+	if len(said) != 1 || said[0].Text != text || said[0].TaskID != "" {
+		t.Fatalf("the chat = %+v", said)
 	}
-	if code, receipt, _ := get(t, h, location); code != http.StatusOK || !strings.Contains(receipt, text) {
-		t.Errorf("request form receipt page: %d %s", code, receipt)
+	if code, page, _ := get(t, h, location); code != http.StatusOK || !strings.Contains(page, text) {
+		t.Errorf("the chat page: %d %s", code, page)
 	}
 }
 

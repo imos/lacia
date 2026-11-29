@@ -8,6 +8,6 @@
 lacia rules
 ```
 
-場面ごとの決まりは、`lacia rules list` で名前を調べ、`lacia rules <名前>` で読んでください。このリポジトリーだけの決まりは `rules/local.md` にあります。`lacia rules` の最後にも表示されます。
+場面ごとの決まりは、`lacia rules list`で名前を調べ、`lacia rules <名前>`で読んでください。このリポジトリーだけの決まりは`rules/local.md`にあります。`lacia rules`の最後にも表示されます。
 
-`lacia codex` か `lacia claude` で会話を始めると、いつも守る決まりが最初から渡されます。
+`lacia codex`か`lacia claude`で会話を始めると、いつも守る決まりが最初から渡されます。

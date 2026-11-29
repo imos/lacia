@@ -15,7 +15,7 @@ import (
 
 func runTask(args []string) error {
 	if len(args) == 0 {
-		return errors.New("task のあとに " + strings.Join(subcommands("task"), "、") + " のどれかを指定してください")
+		return errors.New("taskのあとに" + strings.Join(subcommands("task"), "、") + "のどれかを指定してください")
 	}
 	c, err := parseTaskCommand(args)
 	if err != nil {
@@ -59,7 +59,7 @@ func runTask(args []string) error {
 	case "path":
 		return c.printPath()
 	default:
-		return fmt.Errorf("task %s というコマンドはありません。task のあとには %s のどれかを指定してください", args[0], strings.Join(subcommands("task"), "、"))
+		return fmt.Errorf("task %sというコマンドはありません。taskのあとには%sのどれかを指定してください", args[0], strings.Join(subcommands("task"), "、"))
 	}
 }
 
@@ -90,16 +90,16 @@ func parseTaskCommand(args []string) (*taskCommand, error) {
 		area:   fs.String("area", "", "領域"),
 		all:    fs.Bool("all", false, "完了したタスクと取りやめたタスクも表示します"),
 		tail:   fs.Int("tail", 0, "履歴の末尾から表示する行数"),
-		asJSON: fs.Bool("json", false, "list と show では JSON で表示します。log では履歴の各行をそのまま表示します"),
+		asJSON: fs.Bool("json", false, "listとshowではJSONで表示します。logでは履歴の各行をそのまま表示します"),
 		title:  fs.String("title", "", "題名"),
 		parent: fs.String("parent", "", "親のタスクのID"),
 		slug:   fs.String("slug", "", "ディレクトリー名の末尾に付ける名前（英小文字、数字、ハイフン）"),
 		note:   fs.String("note", "", "履歴に残す補足"),
-		to:     fs.String("to", task.FilesDir, "成果物の置き場所。files は Git の管理外に置き、artifacts は Git に保存します"),
+		to:     fs.String("to", task.FilesDir, "成果物の置き場所。filesはGitの管理外に置き、artifactsはGitに保存します"),
 		as:     fs.String("as", "", "成果物に付ける名前（省くと元のファイル名を使います）"),
-		every:  fs.String("every", "", "繰り返し確かめる間隔です。1d や 3h のように、日か時間で指定します"),
+		every:  fs.String("every", "", "繰り返し確かめる間隔です。1dや3hのように、日か時間で指定します"),
 		until:  fs.String("until", "", "繰り返しの確認をいつまで続けるかを、日付か日時で指定します"),
-		next:   fs.String("next", "", "最初に確かめる日時です。省くと、いまから --every で指定した間隔のあとに確かめます"),
+		next:   fs.String("next", "", "最初に確かめる日時です。省くと、いまから--everyで指定した間隔のあとに確かめます"),
 	}
 	// Flags may come before or after the positional arguments.
 	rest := args[1:]
@@ -235,7 +235,7 @@ func outputTaskList(tasks []task.Task, statuses, area string, all, asJSON bool) 
 	for _, s := range strings.Split(statuses, ",") {
 		if s = strings.TrimSpace(s); s != "" {
 			if !task.Status(s).Valid() {
-				return fmt.Errorf("%q という状態はありません", s)
+				return fmt.Errorf("%qという状態はありません", s)
 			}
 			wanted[task.Status(s)] = true
 		}
@@ -266,7 +266,7 @@ func outputTaskList(tasks []task.Task, statuses, area string, all, asJSON bool) 
 
 func printTaskDetail(detail task.Detail) {
 	if detail.Routine {
-		fmt.Printf("定期タスク「%s」の記録です。題名と定義は routine.md にあります。\n\n", detail.Title)
+		fmt.Printf("定期タスク「%s」の記録です。題名と定義はroutine.mdにあります。\n\n", detail.Title)
 	}
 	fmt.Print(detail.Markdown)
 	fmt.Printf("\n場所: %s\n", detail.Dir)
@@ -301,20 +301,23 @@ func resumeReminder(t task.Task) string {
 	}
 	switch t.Status {
 	case task.Todo, task.Waiting, task.Review, task.Closing:
-		return fmt.Sprintf("%s は「%s」のままです。これから作業を始めるときや、途中の作業を再開したときは、`lacia task set %s doing` を実行してください。", t.ID, t.Status.Label(), t.ID)
+		return fmt.Sprintf("%sは「%s」のままです。これから作業を始めるときや、途中の作業を再開したときは、`lacia task set %s doing`を実行してください。", t.ID, t.Status.Label(), t.ID)
 	}
 	return ""
 }
 
-// closingReminder is the line shown after a task was moved to review. The
-// two ways of waiting on the user are easy to mix up when work is handed
-// over, and a task that only asks whether it may be closed belongs in
-// "closing".
-func closingReminder(t task.Task) string {
-	if t.Status != task.Review || t.Routine {
+// reviewStatusReminder explains which status to use when waiting on the owner.
+func reviewStatusReminder(t task.Task) string {
+	if t.Routine {
 		return ""
 	}
-	return fmt.Sprintf("お願いが「これで完了にしてよいか」の確認だけのときは、`lacia task set %s closing` で「完了確認待ち」にしてください。判断、回答、操作のお願いが残るときは、このままで構いません。", t.ID)
+	switch t.Status {
+	case task.Review:
+		return fmt.Sprintf("調査や確認の答えを読んでいただくときや、判断、回答、操作をお願いするときは、このままでかまいません。作ったものや変えたものを渡し、完了にしてよいかだけをうかがうときは、`lacia task set %s closing`で「完了確認待ち」にしてください。", t.ID)
+	case task.Closing:
+		return fmt.Sprintf("調査や確認の答えを読んでいただく必要があるときは、`lacia task set %s review`で「確認待ち」にしてください。", t.ID)
+	}
+	return ""
 }
 
 // updateReply is what the server says after a change.
@@ -327,7 +330,7 @@ type updateReply struct {
 
 func printWaitingGuidance(id, warning string) {
 	fmt.Fprintln(os.Stderr, "注意: "+warning)
-	fmt.Fprintf(os.Stderr, "外部の変化を繰り返し確かめながら待つ場合は `lacia task recheck %s --every 1d --until 期限`、日時まで待つ場合は `lacia task field %s resume_on 日時`、ほかのタスクを待つ場合は `lacia task field %s after タスクID`、次の定期実行を待つ場合は `lacia task field %s after_run 定期タスクID` で登録できます。判断や操作をお願いする場合は、`lacia task set %s review` で要対応に出します。\n", id, id, id, id, id)
+	fmt.Fprintf(os.Stderr, "外部の変化を繰り返し確かめながら待つ場合は`lacia task recheck %s --every 1d --until 期限`、日時まで待つ場合は`lacia task field %s resume_on 日時`、ほかのタスクを待つ場合は`lacia task field %s after タスクID`、次の定期実行を待つ場合は`lacia task field %s after_run 定期タスクID`で登録できます。判断や操作をお願いする場合は、`lacia task set %s review`で要対応に出します。\n", id, id, id, id, id)
 }
 
 // warn passes on what the server noticed, such as another conversation
@@ -347,7 +350,7 @@ func noteActor(actor string) string {
 }
 
 func warnOwned(t task.Task) {
-	fmt.Fprintf(os.Stderr, "注意: %s は、いま %s が進めています。引き継ぐときは、lacia task claim %s を実行してください。\n", t.ID, t.Owner, t.ID)
+	fmt.Fprintf(os.Stderr, "注意: %sは、いま%sが進めています。引き継ぐときは、lacia task claim %sを実行してください。\n", t.ID, t.Owner, t.ID)
 }
 
 // remindToResume prints resumeReminder for the task. It reads the status from

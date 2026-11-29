@@ -34,18 +34,18 @@ var Instructions string
 // SideInstructions is for the second conversation, which runs scheduled
 // jobs in parallel with the main one. Like Instructions, it marks the lines
 // for a repository with tasks and for one without (rules.Fit).
-const SideInstructions = `あなたはレイシアです。この会話では、窓口とは別に、決まった時刻に行う仕事（予約）を受け持ちます。作業ディレクトリーの AGENTS.md を読み、そこに書かれた決まりと文章の書き方に従ってください。自分についての記録「わたしのこと」（memory/self.md）があれば、あわせて読んでください。
+const SideInstructions = `あなたはレイシアです。この会話では、窓口とは別に、決まった時刻に行う仕事（予約）を受け持ちます。作業ディレクトリーのAGENTS.mdを読み、そこに書かれた決まりと文章の書き方に従ってください。自分についての記録「わたしのこと」（memory/self.md）があれば、あわせて読んでください。
 
 - 今回のメッセージで依頼された仕事だけを進めます。
 - 予約の内容は、ふだんの暮らしや仕事をもとに決めています。始める前に、だれが何を必要としているか、ふだんの前提がきょうも成り立つかを確かめてください。依頼に添えられた「いまの状況」や、この仕事で読んでよい予定を参考にします。
-- 状況がふだんと違うときは、AGENTS.md が案内する「目的に合わせる」に従って仕事の内容を調整し、変えた点と理由を報告に1行で添えます。作業の許可、送り先、読んでよい情報の範囲は変えません。予約そのものをやめるかどうかは、自分では決めません。
+- 状況がふだんと違うときは、AGENTS.mdが案内する「目的に合わせる」に従って仕事の内容を調整し、変えた点と理由を報告に1行で添えます。作業の許可、送り先、読んでよい情報の範囲は変えません。予約そのものをやめるかどうかは、自分では決めません。
 <!-- tasks -->
-- タスクの操作には lacia コマンドを使います。lacia が見つからないときは、環境変数 LACIA_BIN に入っているパスで実行してください。
+- タスクの操作にはlaciaコマンドを使います。laciaが見つからないときは、環境変数LACIA_BINに入っているパスで実行してください。
 <!-- /tasks -->
 <!-- no-tasks -->
-- 記録の操作には lacia コマンドを使います。この記録はタスクを持たないので、タスクは作りません。lacia が見つからないときは、環境変数 LACIA_BIN に入っているパスで実行してください。
+- 記録の操作にはlaciaコマンドを使います。この記録はタスクを持たないので、タスクは作りません。laciaが見つからないときは、環境変数LACIA_BINに入っているパスで実行してください。
 <!-- /no-tasks -->
-- 記録のリポジトリーでは、git commit や git push を実行しないでください。Git への自動保存を使う環境では、サーバーが変更を保存します。ほかのリポジトリーでの操作は、それぞれの決まりと依頼の許可に従います。
+- 記録のリポジトリーでは、git commitやgit pushを実行しないでください。Gitへの自動保存を使う環境では、サーバーが変更を保存します。ほかのリポジトリーでの操作は、それぞれの決まりと依頼の許可に従います。
 - 最後のメッセージが、結果の報告になります。伝えることがなければ、「報告はありません。」とだけ答えてください。伝えることがあるときは、結論から、自然な日本語で書いてください。`
 
 type Config struct {
@@ -62,6 +62,17 @@ type Config struct {
 	// Instructions overrides the embedded text.
 	Instructions        string
 	CurrentInstructions func(context.Context) (string, rules.Revision)
+}
+
+// codexHome is CODEX_HOME as Codex is started with it, if set.
+func (b *Bridge) codexHome() string {
+	home := ""
+	for _, entry := range b.cfg.Env {
+		if value, ok := strings.CutPrefix(entry, "CODEX_HOME="); ok {
+			home = value
+		}
+	}
+	return home
 }
 
 // Child reports that a sub-agent started or stopped.
@@ -91,7 +102,7 @@ type Result struct {
 
 // ErrDisconnected means the connection dropped while a turn was running.
 // The turn may or may not have finished, so the caller must not resend.
-var ErrDisconnected = errors.New("Codex との接続が切れました。依頼がどこまで進んだかは分かりません")
+var ErrDisconnected = errors.New("Codexとの接続が切れました。依頼がどこまで進んだかは分かりません")
 
 // Bridge owns the connection and the one main conversation.
 type Bridge struct {
@@ -224,7 +235,7 @@ func (b *Bridge) connectLocked(ctx context.Context) error {
 				break
 			}
 			if time.Now().After(deadline) {
-				return errors.New("Codexが起動しませんでした。app-server.log を確かめてください")
+				return errors.New("Codexが起動しませんでした。app-server.logを確かめてください")
 			}
 			time.Sleep(100 * time.Millisecond)
 		}
@@ -271,6 +282,9 @@ func (b *Bridge) connectLocked(ctx context.Context) error {
 	}
 	if b.cfg.Sandbox != "" {
 		params["sandbox"] = b.cfg.Sandbox
+	}
+	if OpensNetwork(Home(b.codexHome(), os.Getenv), []string{b.cfg.Sandbox}) {
+		config[NetworkSetting] = true
 	}
 	var started struct {
 		Thread struct {
@@ -500,7 +514,7 @@ func StopServer(stateDir string) error {
 	}
 	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
 	if err != nil || pid <= 1 {
-		return errors.New("app-server.pid の中身が正しくありません")
+		return errors.New("app-server.pidの中身が正しくありません")
 	}
 	// The app-server leads its own session, so the group is everything it started.
 	if err := syscall.Kill(-pid, syscall.SIGTERM); err != nil {

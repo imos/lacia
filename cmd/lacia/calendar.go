@@ -12,10 +12,10 @@ import (
 
 func runCalendar(args []string) error {
 	if len(args) == 0 || args[0] != "list" {
-		return fmt.Errorf("lacia calendar list を指定してください")
+		return fmt.Errorf("lacia calendar listを指定してください")
 	}
 	fs := commandFlags("calendar list")
-	period := fs.String("period", "", "予定を読む期間です。きょうは today（既定）、あしたは tomorrow、きょうから7日間は week を指定します")
+	period := fs.String("period", "", "予定を読む期間です。きょうはtoday（既定）、あしたはtomorrow、きょうから7日間はweekを指定します")
 	from := fs.String("from", "", "開始日（YYYY-MM-DD）")
 	until := fs.String("until", "", "終了日（YYYY-MM-DD、その日の予定は含みません）")
 	asJSON := fs.Bool("json", false, "取得状況と表示用の予定をJSONで出します")
@@ -23,7 +23,7 @@ func runCalendar(args []string) error {
 		return err
 	}
 	if fs.NArg() != 0 {
-		return fmt.Errorf("予定を読む範囲は --period、--from、--until で指定してください")
+		return fmt.Errorf("予定を読む範囲は--period、--from、--untilで指定してください")
 	}
 	base := apiBase()
 	if base == "" {
@@ -37,7 +37,7 @@ func runCalendar(args []string) error {
 	if *asJSON {
 		return json.NewEncoder(os.Stdout).Encode(result)
 	}
-	fmt.Printf("%s から %s の前日まで（%s）\n", result.Start, result.Until, result.Timezone)
+	fmt.Printf("%sから%sの前日まで（%s）\n", result.Start, result.Until, result.Timezone)
 	if result.Status != "ok" {
 		fmt.Println("この期間には、予定を確かめられていない範囲があります。")
 	} else if len(result.Events) == 0 {
@@ -50,10 +50,10 @@ func runCalendar(args []string) error {
 		}
 		fmt.Printf("%s（%s）", src.Label, status)
 		if src.SucceededAt != nil {
-			fmt.Printf(" 最後に取得できた時刻 %s", src.SucceededAt.Format("2006-01-02 15:04 MST"))
+			fmt.Printf(" 最後に取得できた時刻%s", src.SucceededAt.Format("2006-01-02 15:04 MST"))
 		}
 		if src.AttemptedAt != nil {
-			fmt.Printf(" 最後に取得を試みた時刻 %s", src.AttemptedAt.Format("2006-01-02 15:04 MST"))
+			fmt.Printf(" 最後に取得を試みた時刻%s", src.AttemptedAt.Format("2006-01-02 15:04 MST"))
 		}
 		fmt.Println()
 	}

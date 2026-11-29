@@ -110,7 +110,8 @@ func TestCheckTellsTheTwoWaysOfAskingApart(t *testing.T) {
 		want   string
 	}{
 		{"review that only asks to confirm", Review, OwnerName + "に、結果をご確認いただきます。", "確認のお願いだけで終わっています"},
-		{"review that only asks to confirm, with a link", Review, OwnerName + "に、[結果](artifacts/result.md)をご確認ください。\n\n検証は済んでいます。", "`closing`（完了確認待ち）"},
+		{"review that only asks to confirm, with a link", Review, OwnerName + "に、[結果](artifacts/result.md)をご確認ください。\n\n検証は済んでいます。", "調査や確認の答えを渡すときは、分かったことから書き始め"},
+		{"review that leads with the finding", Review, "二重になっている項目は3件でした。" + OwnerName + "、[調査結果](artifacts/result.md)を読みましたら、お知らせください。", ""},
 		{"review that names the decision in the same paragraph", Review, OwnerName + "に、結果をご確認いただきます。公開してよいかをお知らせください。", ""},
 		{"review that asks to decide", Review, OwnerName + "に、公開するかを決めていただきます。", ""},
 		{"review that asks to look", Review, OwnerName + "に、表示を見ていただきます。", ""},
@@ -142,7 +143,7 @@ func TestCheckTellsTheTwoWaysOfAskingApart(t *testing.T) {
 func TestStateWarningsCoverClosing(t *testing.T) {
 	now := time.Date(2026, 11, 25, 12, 0, 0, 0, JST)
 	got := StateWarnings(Task{Status: Closing, ResumeOn: "2026-11-26"}, nil, StateContext{Now: now})
-	if len(got) != 1 || !strings.HasPrefix(got[0].Message, "完了確認待ちですが、resume_on は先の日時（2026-11-26）です。") {
+	if len(got) != 1 || !strings.HasPrefix(got[0].Message, "完了確認待ちですが、resume_onは先の日時（2026-11-26）です。") {
 		t.Errorf("closing with a later resume_on: %+v", got)
 	}
 	if got := StateWarnings(Task{Status: Closing, ResumeOn: "2026-11-24"}, nil, StateContext{Now: now}); len(got) != 0 {

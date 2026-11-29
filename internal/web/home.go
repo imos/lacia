@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/imos/lacia/internal/project"
-	"github.com/imos/lacia/internal/request"
 	"github.com/imos/lacia/internal/task"
 )
 
@@ -27,8 +26,7 @@ type MachineIssue struct{ Problem, Fix, Guide string }
 type homeData struct {
 	Machine        []MachineIssue
 	Projects       []projectBlock // active projects, each with its next task
-	CanAsk         bool
-	Latest         []request.Request
+	Chat           *chatData
 	Calendar       template.HTML
 	Sections       []Section
 	RecentRoutines []routineRecent
@@ -53,8 +51,8 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		Tasks:    true,
 	}
 	data.Sections = []Section{
-		s.section("review", "要対応", task.OwnerName+"の判断、回答、操作を待っています。", lists.review, list),
-		s.section("closing", "完了確認待ち", "作業は終わっています。成果を見て、よければ完了にしてください。", lists.closing, list),
+		s.section("review", "要対応", task.OwnerName+"に結果を読んでいただくか、判断、回答、操作をしていただくのを待っています。", lists.review, list),
+		s.section("closing", "完了確認待ち", "作業は終わっています。成果を見て、よろしければ完了にしてください。", lists.closing, list),
 		s.section("ongoing", "進行中", "わたしが作業を進めているタスクと、処理が動いているタスクです。", lists.ongoing, list),
 		s.section("ready", "着手待ち", "まだ始めていないタスクです。進行中のプロジェクトで次に着手するタスクは「プロジェクト」の欄に表示します。", lists.ready, list),
 		s.section("later", "待機", "指定した日時が来るのを待っているタスクや、ほかのタスクや処理が終わるのを待っているタスクです。", lists.later, list),
@@ -72,8 +70,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.Requests != nil {
-		data.CanAsk = true
-		data.Latest = s.latestRequests()
+		data.Chat = &chatData{Entries: s.chatEntries(homeChatEntries, time.Time{}), Limit: homeChatEntries, Home: true}
 	}
 	if s.calendar != nil {
 		data.Calendar = s.calendarView(list.now)
@@ -166,18 +163,6 @@ func (s *Server) addHomeRoutines(data *homeData, list taskListContext) error {
 	}
 	data.RecentRoutines = s.recentRoutineReviews()
 	return nil
-}
-
-// latestRequests shows what the user asked and anything Lacia has to tell;
-// notices that ended with nothing to report stay on the full list only.
-func (s *Server) latestRequests() []request.Request {
-	var latest []request.Request
-	for _, req := range s.Requests.Recent(30, "", true) {
-		if len(latest) < 4 && (req.Kind == request.User || (req.Reply != "" && !strings.HasPrefix(req.Reply, "報告はありません")) || req.Error != "") {
-			latest = append(latest, req)
-		}
-	}
-	return latest
 }
 
 func (s *Server) calendarView(now time.Time) template.HTML {

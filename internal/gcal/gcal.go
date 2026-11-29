@@ -59,14 +59,14 @@ func parseClient(data []byte) (id, secret string, err error) {
 		ClientSecret string `json:"client_secret"`
 	}
 	if err := json.Unmarshal(data, &file); err != nil {
-		return "", "", fmt.Errorf("Google のクライアント設定を JSON として読めませんでした: %w", err)
+		return "", "", fmt.Errorf("Googleのクライアント設定をJSONとして読めませんでした: %w", err)
 	}
 	for _, kind := range []string{"installed", "web"} {
 		if c := file[kind]; c.ClientID != "" && c.ClientSecret != "" {
 			return c.ClientID, c.ClientSecret, nil
 		}
 	}
-	return "", "", errors.New("クライアントIDかシークレットがありません。Google Cloud の「認証情報」からダウンロードした JSON を指定してください")
+	return "", "", errors.New("クライアントIDかシークレットがありません。Google Cloudの「認証情報」からダウンロードしたJSONを指定してください")
 }
 
 // Challenge returns a fresh PKCE verifier and its S256 challenge. The
@@ -223,7 +223,7 @@ func (c *Client) Exchange(ctx context.Context, clientID, clientSecret, redirect,
 		return Credential{}, "", err
 	}
 	if t.RefreshToken == "" {
-		return Credential{}, "", errors.New("次回の接続に必要な更新トークンを Google から受け取れませんでした。Google アカウントの設定でこのアプリとの接続を外してから、もう1度試してください")
+		return Credential{}, "", errors.New("次回の接続に必要な更新トークンをGoogleから受け取れませんでした。Googleアカウントの設定でこのアプリとの接続を外してから、もう1度試してください")
 	}
 	return Credential{ClientID: clientID, ClientSecret: clientSecret, RefreshToken: t.RefreshToken}, t.AccessToken, nil
 }
@@ -244,7 +244,7 @@ type googleAPIError struct {
 }
 
 func (e *googleAPIError) Error() string {
-	return fmt.Sprintf("Google Calendarが %d を返しました: %s", e.status, e.message)
+	return fmt.Sprintf("Google Calendarが%dを返しました: %s", e.status, e.message)
 }
 
 func calendarAccessError(err error) error {
@@ -369,7 +369,7 @@ func (c *Client) Source(ctx context.Context, cred Credential, reader string, ent
 		return nil, err
 	}
 	if !strings.EqualFold(owner, reader) {
-		return nil, fmt.Errorf("Google との連携に使ったアカウントは %s です。予定を読む設定のアカウント %s と一致しません", owner, reader)
+		return nil, fmt.Errorf("Googleとの連携に使ったアカウントは%sです。予定を読む設定のアカウント%sと一致しません", owner, reader)
 	}
 	path := "/calendars/" + url.PathEscape(entry.CalendarID) + "/events"
 	query := url.Values{"singleEvents": {"true"}, "orderBy": {"startTime"}, "showDeleted": {"false"}, "maxResults": {"250"},
@@ -464,7 +464,7 @@ func (c *Client) Source(ctx context.Context, cred Credential, reader string, ent
 	return map[string]any{
 		"account": entry.Account, "calendar_id": entry.CalendarID, "label": label, "status": "ok", "complete": true,
 		"updated_at": observed, "error": nil, "scope_verified": true,
-		"scope_basis": reader + " のアカウントから許可を受け、Google Calendar API にカレンダーのIDを指定して予定を読み取りました。",
+		"scope_basis": reader + " のアカウントから許可を受け、Google Calendar APIにカレンダーのIDを指定して予定を読み取りました。",
 		"events":      events,
 	}, nil
 }

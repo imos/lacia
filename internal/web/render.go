@@ -107,7 +107,7 @@ func pageURL(repoDir, dest string) string {
 func repoURL(repoPath string) string {
 	if m := routineFile.FindStringSubmatch(repoPath); m != nil {
 		switch m[2] {
-		case "", "routine.md":
+		case "", "routine.md", "routine.local.md":
 			return "/routines/" + m[1]
 		case "task.md":
 			return "/routines/" + m[1] + "#task"

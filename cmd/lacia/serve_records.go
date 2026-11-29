@@ -33,8 +33,8 @@ func (s *serveRun) openRecords() error {
 	task.SetOwner(dir)
 	calendars := s.c.str("calendars")
 	if *calendars == "" {
-		// lacia init writes the list here, so that a copy of the template
-		// needs no setting to read its owner's calendar.
+		// lacia init writes the list here, so that records need no setting
+		// to read their owner's calendar.
 		if path := filepath.Join(dir, calendarsFile); fileExists(path) {
 			*calendars = path
 		}

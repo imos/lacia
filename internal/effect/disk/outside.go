@@ -44,7 +44,7 @@ func RemoveLaunchAgent(label string) error {
 
 func launchAgent(label string) (*Dir, string, error) {
 	if label == "" || strings.ContainsAny(label, `/\`) || strings.HasPrefix(label, ".") {
-		return nil, "", fmt.Errorf("常駐の名前 %q は、ファイルの名前に使えません", label)
+		return nil, "", fmt.Errorf("常駐の名前%qは、ファイルの名前に使えません", label)
 	}
 	dir, err := homeDir("Library/LaunchAgents", 0o755)
 	return dir, label + ".plist", err
@@ -103,7 +103,7 @@ func TempDir(prefix string) (string, error) { return os.MkdirTemp("", prefix+"*"
 // OpenTempDir opens a directory that TempDir made, by its name.
 func OpenTempDir(name string) (*Dir, error) {
 	if name != filepath.Base(name) || name == "." || name == ".." {
-		return nil, fmt.Errorf("%s は一時ディレクトリーの中の名前ではありません", name)
+		return nil, fmt.Errorf("%sは一時ディレクトリーの中の名前ではありません", name)
 	}
 	return open(filepath.Join(os.TempDir(), name), 0o700)
 }
@@ -111,7 +111,7 @@ func OpenTempDir(name string) (*Dir, error) {
 // RemoveTempDir removes a directory that TempDir made, and nothing else.
 func RemoveTempDir(path string) error {
 	if filepath.Dir(path) != filepath.Clean(os.TempDir()) {
-		return fmt.Errorf("%s は一時ディレクトリーの中にないので、消しません", path)
+		return fmt.Errorf("%sは一時ディレクトリーの中にないので、消しません", path)
 	}
 	return os.RemoveAll(path)
 }
@@ -121,7 +121,7 @@ func RemoveTempDir(path string) error {
 // restarts, so that a server finds the program it left running.
 func SocketDir(name string) (*Dir, error) {
 	if name != filepath.Base(name) {
-		return nil, fmt.Errorf("%s は一時ディレクトリーの中の名前ではありません", name)
+		return nil, fmt.Errorf("%sは一時ディレクトリーの中の名前ではありません", name)
 	}
 	path := filepath.Join(os.TempDir(), name)
 	if err := os.MkdirAll(path, 0o700); err != nil {

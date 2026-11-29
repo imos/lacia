@@ -1,0 +1,17 @@
+{{define "chat-entries"}}{{range .}}<div class="chat-entry {{if .Lacia}}lacia{{else}}said{{end}}">
+  <p class="meta">{{if .Lacia}}レイシア{{else}}{{owner}}{{end}} {{clock .At}}{{if .Stage}} {{.Stage}}{{end}}{{if .TaskID}} <a href="{{taskURL .TaskID}}">{{.TaskID}}</a>{{end}}{{if .Waiting}} <span class="status req-running">{{.Waiting}}</span>{{end}} <a class="record" href="/requests/{{.RequestID}}">記録</a></p>
+  {{if .Lacia}}<div class="reply">{{markdown .Text}}</div>{{else}}<p class="asked">{{.Text}}</p>{{end}}
+</div>
+{{else}}<p class="hint">まだ話していません。</p>
+{{end}}{{end}}
+
+{{define "chat"}}<section class="ask chat">
+  {{if .Earlier}}<p class="hint"><a href="{{.Earlier}}">これより前を読む</a></p>{{end}}
+  <div class="chat-log{{if .Home}} brief{{end}}"{{if not .Past}} data-chat-feed="/chat/feed?limit={{.Limit}}"{{end}}>
+{{template "chat-entries" .Entries}}</div>
+  {{if .Past}}<p class="hint"><a href="/chat">いまのチャットに戻る</a></p>{{else}}<form method="post" action="/chat">
+    {{if .Home}}<input type="hidden" name="back" value="home">{{end}}
+    <textarea name="text" rows="2" placeholder="レイシアに話しかけてください" required></textarea>
+    <div><button class="primary">送る</button> {{if .Home}}<a href="/chat">チャットを開く</a> {{end}}<span class="hint" data-chat-state role="status"></span></div>
+  </form>{{end}}
+</section>{{end}}

@@ -29,4 +29,4 @@ if not seen:
     raise ValueError("祝日のCSVに、日付がありません。")
 path = pathlib.Path(__file__).resolve().parents[1] / "internal/calendar/holidays.csv"
 path.write_text(output.getvalue(), encoding="utf-8")
-print(f"{min(seen)} から {max(seen)} までの祝日を{len(rows)}件保存しました。")
+print(f"{min(seen)}から{max(seen)}までの祝日を{len(rows)}件保存しました。")

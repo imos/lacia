@@ -50,7 +50,7 @@ func render(store *task.Store, now time.Time, waits map[string]wait.TaskWaits, a
 	tasks := store.List()
 	var b strings.Builder
 	b.WriteString("# やること\n\n")
-	b.WriteString("この一覧はタスクの記録から自動で作ります。ここは直接編集せず、タスクの状態は Web の画面か `lacia task set` で変えてください。\n")
+	b.WriteString("この一覧はタスクの記録から自動で作ります。ここは直接編集せず、タスクの状態はWebの画面か`lacia task set`で変えてください。\n")
 	for _, sec := range sections {
 		var body strings.Builder
 		for _, area := range store.Areas() {
@@ -89,10 +89,10 @@ func render(store *task.Store, now time.Time, waits map[string]wait.TaskWaits, a
 					line += "（[待っていた実行の結果](" + t.ReadyRunRef + ")）"
 				}
 				for _, item := range watched {
-					line += "\n  待っているのは " + item.Target() + " です。" + item.SeenLabel() + "。確認の期限は " + task.FormatWhenIn(item.By, now.Location()) + " です。"
+					line += "\n  待っているのは" + item.Target() + "です。" + item.SeenLabel() + "。確認の期限は" + task.FormatWhenIn(item.By, now.Location()) + "です。"
 				}
 				for _, item := range handovers[t.ID] {
-					line += "\n  " + item.Next + " への申し送りです。" + item.ConditionText(now)
+					line += "\n  " + item.Next + "への申し送りです。" + item.ConditionText(now)
 				}
 				liveCondition := queued || running || len(watched) > 0 || len(handovers[t.ID]) > 0
 				if t.MissingWaitingCondition(liveCondition) {

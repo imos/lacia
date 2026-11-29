@@ -726,7 +726,7 @@ func (k *Keeper) prompt(now time.Time, previous string, notes []Note, exchanges 
 	}
 	var n strings.Builder
 	for _, note := range notes {
-		n.WriteString("- " + note.At.In(k.Zone()).Format("1月2日 15:04"))
+		n.WriteString("- " + note.At.In(k.Zone()).Format("1月2日15:04"))
 		if note.Task != "" {
 			n.WriteString("（" + note.Task + "）")
 		}
@@ -783,7 +783,7 @@ func exchangeTextIn(exchanges []Exchange, loc *time.Location) string {
 		if from == "" {
 			from = task.OwnerName
 		}
-		head := "- " + e.At.In(loc).Format("1月2日 15:04") + "　" + from
+		head := "- " + e.At.In(loc).Format("1月2日15:04") + "　" + from
 		var source []string
 		for _, part := range []string{e.Source, e.Task, e.ID} {
 			if part != "" {

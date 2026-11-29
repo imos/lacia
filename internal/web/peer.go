@@ -105,18 +105,18 @@ func (s *Server) apiInbox(w http.ResponseWriter, r *http.Request) {
 	case FromStatus:
 		req.Kind, req.Source, req.ReplyTo = request.System, s.peerLabel(), s.Inbox.Discord
 	default:
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "伝言の種類には user、notice、status のどれかを指定してください"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "伝言の種類にはuser、notice、statusのどれかを指定してください"})
 		return
 	}
 	if in.Kind != FromStatus {
 		if in.Task != "" {
-			text.WriteString(s.peerLabel() + "のタスク " + in.Task + " についての話です。")
+			text.WriteString(s.peerLabel() + "のタスク" + in.Task + "についての話です。")
 		}
 		if in.Discord && s.Inbox.Discord != "" {
 			req.ReplyTo = s.Inbox.Discord
-			text.WriteString("あなたの返事は、" + task.OwnerName + "の Web の画面に表示され、Discord にも投稿されます。" + s.people() + "が読む文として書いてください。")
+			text.WriteString("あなたの返事は、" + task.OwnerName + "のWebの画面に表示され、Discordにも投稿されます。" + s.people() + "が読む文として書いてください。")
 		} else {
-			text.WriteString("あなたの返事は、" + task.OwnerName + "の Web の画面（" + s.peerLabel() + "）に表示されます。Discord には投稿されません。")
+			text.WriteString("あなたの返事は、" + task.OwnerName + "のWebの画面（" + s.peerLabel() + "）に表示されます。Discordには投稿されません。")
 		}
 		text.WriteString("\n\n")
 	}
@@ -225,7 +225,7 @@ func call(ctx context.Context, client *http.Client, method, target string, in, o
 		if json.Unmarshal(data, &e) == nil && e.Error != "" {
 			return errors.New(e.Error)
 		}
-		return fmt.Errorf("相手のサーバーが HTTP %d を返しました", resp.StatusCode)
+		return fmt.Errorf("相手のサーバーがHTTP %dを返しました", resp.StatusCode)
 	}
 	if out != nil {
 		return json.Unmarshal(data, out)
@@ -243,12 +243,12 @@ func (s *Server) tell(ctx context.Context, m message) (request.Request, error) {
 	if old, ok := s.Peer.Sent.Get(m.ID); ok {
 		return old, nil
 	}
-	rec := request.Request{ID: m.ID, Text: m.Text, Source: "Web から" + s.peerLabel() + "へ"}
+	rec := request.Request{ID: m.ID, Text: m.Text, Source: "Webから" + s.peerLabel() + "へ"}
 	if m.Kind == FromLacia {
 		rec.Source, rec.From = s.label()+"から"+s.peerLabel()+"へ", s.label()+"のレイシア"
 	}
 	if m.Discord {
-		rec.Source += "（返事は Discord にも）"
+		rec.Source += "（返事はDiscordにも）"
 	}
 	if m.Task != "" {
 		t, err := s.Store.Get(m.Task)

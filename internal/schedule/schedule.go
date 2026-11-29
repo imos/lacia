@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/imos/lacia/internal/caller"
 	"github.com/imos/lacia/internal/login"
+	"github.com/imos/lacia/internal/request"
 	"github.com/imos/lacia/internal/task"
 )
 
@@ -38,7 +40,7 @@ type Job struct {
 	Task        string        // the task the job belongs to; it stops when the task is closed
 	location    *time.Location
 	Side        bool   // use the side conversation, not the main one
-	ReplyTo     string // where the result is posted, e.g. "discord:<channel>"
+	ReplyTo     string // where the result goes: "chat" or "discord:<channel>"
 	Enabled     bool
 	Prompt      string
 	Err         string // why the definition cannot be used
@@ -63,14 +65,25 @@ func (j Job) zone() *time.Location {
 
 // When describes the timing in Japanese.
 func (j Job) When() string {
-	switch {
-	case j.Every > 0:
-		if j.Every%time.Minute == 0 {
-			return fmt.Sprintf("%d分ごと", j.Every/time.Minute)
+	days := ""
+	if j.WeekdayMask != 0 {
+		var names []string
+		for day := time.Sunday; day <= time.Saturday; day++ {
+			if j.WeekdayMask&(1<<day) != 0 {
+				names = append(names, weekdays[day])
+			}
 		}
-		return fmt.Sprintf("%g秒ごと", j.Every.Seconds())
+		days = "毎週" + strings.Join(names, "、") + "曜日"
+	}
+	switch {
+	case j.Every > 0 && j.Every%time.Minute == 0:
+		return days + fmt.Sprintf("%d分ごと", j.Every/time.Minute)
+	case j.Every > 0:
+		return days + fmt.Sprintf("%g秒ごと", j.Every.Seconds())
+	case j.Daily != "" && days == "":
+		return "毎日" + j.Daily
 	case j.Daily != "":
-		return "毎日 " + j.Daily
+		return days + j.Daily
 	}
 	return "未設定"
 }
@@ -100,47 +113,36 @@ func LoadIn(root string, loc *time.Location) []Job {
 }
 
 func loadIn(root string, cfg task.Config, loc *time.Location) []Job {
-	paths := map[string]string{}
-	for _, area := range cfg.Areas {
-		matches, _ := filepath.Glob(filepath.Join(root, task.RoutineBase(area), "*", "routine.md"))
-		for _, filename := range matches {
-			paths[filename] = area
-		}
-	}
-	files := make([]string, 0, len(paths))
-	for filename := range paths {
-		files = append(files, filename)
-	}
-	sort.Strings(files)
 	var jobs []Job
 	ids := map[string]int{}
 	aliases := map[string]int{}
-	for _, path := range files {
-		id := filepath.Base(filepath.Dir(path))
-		job := Job{Name: id, ID: id, Enabled: true, location: loc}
-		job.Path, _ = filepath.Rel(root, path)
-		data, err := os.ReadFile(path)
+	used, _ := placed(root, cfg)
+	for _, p := range used {
+		id, area := p.id, p.area
+		job := Job{Name: id, ID: id, Enabled: true, location: loc, Path: p.path}
+		layers, err := p.read(root, cfg)
 		if err == nil {
-			err = parse(string(data), &job)
+			err = parse(layers.merged().String(), &job)
 		}
 		if err == nil && !task.ValidRoutineID(id) {
-			err = fmt.Errorf("定期タスクのディレクトリー名には S1001 のような固定IDを使ってください")
+			err = fmt.Errorf("定期タスクのディレクトリー名にはS1001のような固定IDを使ってください")
 		}
-		if area := paths[path]; area != "" {
-			if job.Area != "" && job.Area != area {
-				err = fmt.Errorf("area %q が定期タスクの領域 %q と一致しません", job.Area, area)
-			}
-			job.Area = area
+		if err == nil && area == task.SystemArea && !slices.Contains(cfg.Areas, area) && !task.SystemRoutineID(id) {
+			err = fmt.Errorf("領域%qには、付属の定期タスク（S0001からS0999）だけを置けます。ほかの領域へ移してください", area)
 		}
+		if job.Area != "" && job.Area != area {
+			err = fmt.Errorf("area %qが定期タスクの領域%qと一致しません", job.Area, area)
+		}
+		job.Area = area
 		if previous, exists := ids[id]; exists {
-			err = fmt.Errorf("定期タスクID %s が重複しています", id)
+			err = fmt.Errorf("定期タスクID %sが重複しています", id)
 			jobs[previous].Err, jobs[previous].Enabled = err.Error(), false
 		} else {
 			ids[id] = len(jobs)
 		}
 		if job.LegacyName != "" {
 			if previous, exists := aliases[job.LegacyName]; exists {
-				err = fmt.Errorf("legacy_name %q が重複しています", job.LegacyName)
+				err = fmt.Errorf("legacy_name %qが重複しています", job.LegacyName)
 				jobs[previous].Err, jobs[previous].Enabled = err.Error(), false
 			} else {
 				aliases[job.LegacyName] = len(jobs)
@@ -153,7 +155,7 @@ func loadIn(root string, cfg task.Config, loc *time.Location) []Job {
 	}
 	for alias, index := range aliases {
 		if current, exists := ids[alias]; exists {
-			err := fmt.Sprintf("legacy_name %q が現行の定期タスクIDと重複しています", alias)
+			err := fmt.Sprintf("legacy_name %qが現行の定期タスクIDと重複しています", alias)
 			jobs[index].Err, jobs[index].Enabled = err, false
 			jobs[current].Err, jobs[current].Enabled = err, false
 		}
@@ -168,9 +170,9 @@ func loadIn(root string, cfg task.Config, loc *time.Location) []Job {
 		at, exists := ids[target]
 		switch {
 		case !exists:
-			jobs[i].Err = fmt.Sprintf("matters_task の定期タスク %s が見つかりません", target)
+			jobs[i].Err = fmt.Sprintf("matters_taskの定期タスク%sが見つかりません", target)
 		case jobs[at].MattersTask != "":
-			jobs[i].Err = fmt.Sprintf("matters_task の定期タスク %s は、さらに別の定期タスク（%s）へ用件を集めています。集める先には、matters_task を書いていない定期タスクを指定してください", target, jobs[at].MattersTask)
+			jobs[i].Err = fmt.Sprintf("matters_taskの定期タスク%sは、さらに別の定期タスク（%s）へ用件を集めています。集める先には、matters_taskを書いていない定期タスクを指定してください", target, jobs[at].MattersTask)
 		default:
 			continue
 		}
@@ -184,7 +186,7 @@ func loadIn(root string, cfg task.Config, loc *time.Location) []Job {
 			continue
 		}
 		rel, _ := filepath.Rel(root, path)
-		jobs = append(jobs, Job{Name: name, Path: rel, Err: "形式2では schedules/ の定義は実行しません。areas/<領域>/routines/<ID>/routine.md へ移してください"})
+		jobs = append(jobs, Job{Name: name, Path: rel, Err: "形式2ではschedules/の定義は実行しません。areas/<領域>/routines/<ID>/routine.mdへ移してください"})
 	}
 	return jobs
 }
@@ -215,7 +217,7 @@ func ResolveWait(root, value string) (string, error) {
 	if job, ok := Resolve(root, name); ok && task.ValidRoutineID(job.Name) {
 		return job.Name, nil
 	}
-	return "", fmt.Errorf("%q という定期タスクは見つかりません。定期タスクのIDを指定してください", name)
+	return "", fmt.Errorf("%qという定期タスクは見つかりません。定期タスクのIDを指定してください", name)
 }
 
 func parse(src string, job *Job) error {
@@ -230,7 +232,7 @@ func parse(src string, job *Job) error {
 		job.CheckResult = true
 	case "", "false":
 	default:
-		return fmt.Errorf("check_result は true か false を指定してください")
+		return fmt.Errorf("check_resultはtrueかfalseを指定してください")
 	}
 	if value := doc.Get("weekdays"); value != "" {
 		for _, word := range strings.Split(value, ",") {
@@ -250,15 +252,15 @@ func parse(src string, job *Job) error {
 			case "sat", "saturday", "土":
 				job.WeekdayMask |= 1 << time.Saturday
 			default:
-				return fmt.Errorf("weekdays %q は Mon, Wed のように曜日を指定してください", value)
+				return fmt.Errorf("weekdays %qはMon, Wedのように曜日を指定してください", value)
 			}
 		}
 	}
 	if job.LegacyName != "" && !ValidLegacyName(job.LegacyName) {
-		return fmt.Errorf("legacy_name には旧予約の名前か旧IDを指定してください")
+		return fmt.Errorf("legacy_nameには旧予約の名前か旧IDを指定してください")
 	}
 	if job.ID != "" && doc.Get("id") != job.ID {
-		return fmt.Errorf("id はディレクトリー名 %s とそろえてください", job.ID)
+		return fmt.Errorf("idはディレクトリー名%sとそろえてください", job.ID)
 	}
 	switch job.Output {
 	case "":
@@ -267,34 +269,34 @@ func parse(src string, job *Job) error {
 		}
 	case "matters", "task", "none":
 	default:
-		return fmt.Errorf("output は matters、task、none のどれかです")
+		return fmt.Errorf("outputはmatters、task、noneのどれかです")
 	}
 	if value := doc.Get("matters_task"); value != "" {
 		switch {
 		case !task.ValidRoutineID(value):
-			return fmt.Errorf("matters_task には S1001 のような定期タスクのIDを指定してください")
+			return fmt.Errorf("matters_taskにはS1001のような定期タスクのIDを指定してください")
 		case value == job.ID:
-			return fmt.Errorf("matters_task に、この定期タスク自身は指定できません。自分のタスクへ集めるときは、項目を省いてください")
+			return fmt.Errorf("matters_taskに、この定期タスク自身は指定できません。自分のタスクへ集めるときは、項目を省いてください")
 		case job.Output != "matters":
-			return fmt.Errorf("matters_task は output: matters の定期タスクで使えます")
+			return fmt.Errorf("matters_taskはoutput: mattersの定期タスクで使えます")
 		}
 		job.MattersTask = value
 	}
 	if value := doc.Get("check_scopes"); value != "" {
 		if !job.CheckResult {
-			return fmt.Errorf("check_scopes を使うときは check_result: true を指定してください")
+			return fmt.Errorf("check_scopesを使うときはcheck_result: trueを指定してください")
 		}
 		seen := map[string]bool{}
 		for _, scope := range strings.Split(value, ",") {
 			scope = strings.TrimSpace(scope)
 			if scope == "" || len(scope) > 1024 || seen[scope] {
-				return fmt.Errorf("check_scopes には重複しない確認範囲を指定してください")
+				return fmt.Errorf("check_scopesには重複しない確認範囲を指定してください")
 			}
 			seen[scope] = true
 			job.CheckScopes = append(job.CheckScopes, scope)
 		}
 		if len(job.CheckScopes) > 500 {
-			return fmt.Errorf("check_scopes が多すぎます")
+			return fmt.Errorf("check_scopesが多すぎます")
 		}
 	}
 
@@ -302,7 +304,7 @@ func parse(src string, job *Job) error {
 	if v := doc.Get("every"); v != "" {
 		d, err := time.ParseDuration(v)
 		if err != nil || d < time.Minute || d > 24*time.Hour || (24*time.Hour)%d != 0 {
-			return fmt.Errorf("every %q には、30m や 2h のように、1分以上で24時間を割り切れる間隔を指定してください", v)
+			return fmt.Errorf("every %qには、30mや2hのように、1分以上で24時間を割り切れる間隔を指定してください", v)
 		}
 		job.Every, timings = d, timings+1
 	}
@@ -311,13 +313,13 @@ func parse(src string, job *Job) error {
 		for i, clock := range times {
 			times[i] = strings.TrimSpace(clock)
 			if !clockPattern.MatchString(times[i]) {
-				return fmt.Errorf("daily %q は HH:MM の形で、複数あるときはコンマで区切って書いてください", v)
+				return fmt.Errorf("daily %qはHH:MMの形で、複数あるときはコンマで区切って書いてください", v)
 			}
 		}
 		sort.Strings(times)
 		for i := 1; i < len(times); i++ {
 			if times[i] == times[i-1] {
-				return fmt.Errorf("daily の時刻 %q が重複しています", times[i])
+				return fmt.Errorf("dailyの時刻%qが重複しています", times[i])
 			}
 		}
 		job.Daily, timings = strings.Join(times, ", "), timings+1
@@ -325,40 +327,43 @@ func parse(src string, job *Job) error {
 	// A job that runs once is not a schedule: it is a task that Lacia
 	// begins at a time (resume_on or review_at, with on_ready).
 	if doc.Get("at") != "" {
-		return fmt.Errorf("1回だけの仕事には at を使えません。タスクに着手する日時を設定し、lacia task field <ID> on_ready start を実行してください")
+		return fmt.Errorf("1回だけの仕事にはatを使えません。タスクに着手する日時を設定し、lacia task field <ID> on_ready startを実行してください")
 	}
 	if timings != 1 {
-		return fmt.Errorf("every か daily のどちらか1つを書いてください")
+		return fmt.Errorf("everyかdailyのどちらか1つを書いてください")
 	}
 	switch doc.Get("conversation") {
 	case "", "main":
 	case "side":
 		job.Side = true
 	default:
-		return fmt.Errorf("conversation は main か side です")
+		return fmt.Errorf("conversationはmainかsideです")
 	}
 	if doc.Has("target") {
-		return fmt.Errorf("予約の target は廃止しました。to に場所か「場所-種類」を指定してください")
+		return fmt.Errorf("予約のtargetは廃止しました。toに場所か「場所-種類」を指定してください")
 	}
 	job.Profile = doc.Get("profile")
 	if job.Profile != "" && !login.ValidExecutionProfile(job.Profile) {
-		return fmt.Errorf("profile は端末に登録した名前で指定してください")
+		return fmt.Errorf("profileは端末に登録した名前で指定してください")
 	}
 	job.To = doc.Get("to")
 	if _, err := caller.ParseDestination(job.To); err != nil {
 		return err
 	}
 	job.ReplyTo = doc.Get("reply")
+	if request.Posts(job.ReplyTo) && !strings.HasPrefix(job.ReplyTo, "discord:") {
+		return fmt.Errorf("reply %qにはchatかdiscord:<チャンネルのID>を指定してください", job.ReplyTo)
+	}
 	job.Task = doc.Get("task")
 	if job.Task != "" && !task.ValidID(job.Task) {
-		return fmt.Errorf("task %q はタスクのIDで指定してください", job.Task)
+		return fmt.Errorf("task %qはタスクのIDで指定してください", job.Task)
 	}
 	switch doc.Get("enabled") {
 	case "", "true":
 	case "false":
 		job.Enabled = false
 	default:
-		return fmt.Errorf("enabled は true か false です")
+		return fmt.Errorf("enabledはtrueかfalseです")
 	}
 	if job.Prompt == "" {
 		return fmt.Errorf("依頼の文章がありません")
@@ -464,7 +469,7 @@ func (j Job) lateNote(at, now time.Time, last string) string {
 	}
 	note := "\n\n## 遅れて実行しています\n\n"
 	if late >= 30*time.Minute && j.Every == 0 {
-		note += fmt.Sprintf("この回の予定は%sでした。いまは%sです。", at.Format("1月2日 15:04"), now.In(j.zone()).Format("1月2日 15:04"))
+		note += fmt.Sprintf("この回の予定は%sでした。いまは%sです。", at.Format("1月2日15:04"), now.In(j.zone()).Format("1月2日15:04"))
 	}
 	if skipped > 0 {
 		note += fmt.Sprintf("予定どおりに実行できなかった%d回分は今回にまとめ、個別にはやり直しません。", skipped)
@@ -609,7 +614,7 @@ func SituationIn(root, rel string, now time.Time, loc *time.Location) string {
 	now = now.In(loc)
 	var b strings.Builder
 	b.WriteString("\n\n---\n\nここからは、きょうの日付と「いまの状況」です。\n\n")
-	fmt.Fprintf(&b, "きょうは %s（%s）です。\n\n", now.Format("2006-01-02"), weekdays[now.Weekday()])
+	fmt.Fprintf(&b, "きょうは%s（%s）です。\n\n", now.Format("2006-01-02"), weekdays[now.Weekday()])
 	text := ""
 	if rel != "" {
 		data, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
@@ -634,8 +639,8 @@ func SituationIn(root, rel string, now time.Time, loc *time.Location) string {
 		if r := []rune(text); len(r) > situationLimit {
 			text = string(r[:situationLimit]) + "\n（長いので、ここで切りました。続きは `" + rel + "` にあります。）"
 		}
-		fmt.Fprintf(&b, "`%s` の内容：\n\n%s\n\n", rel, text)
+		fmt.Fprintf(&b, "`%s`の内容：\n\n%s\n\n", rel, text)
 	}
-	b.WriteString("この仕事はだれのためか、その方がきょう何を必要としているかを確かめてください。すでに終わった期間の記述は、判断に使わないでください。状況がふだんと違うときは、`AGENTS.md` が案内する「目的に合わせる」に従って仕事の内容を調整し、変えた点と理由を報告に1行で添えてください。")
+	b.WriteString("この仕事はだれのためか、その方がきょう何を必要としているかを確かめてください。すでに終わった期間の記述は、判断に使わないでください。状況がふだんと違うときは、`AGENTS.md`が案内する「目的に合わせる」に従って仕事の内容を調整し、変えた点と理由を報告に1行で添えてください。")
 	return b.String()
 }

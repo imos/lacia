@@ -84,7 +84,7 @@ func (k *Keeper) DecideImprovement(id, outcome, taskID, note string) (Improvemen
 		}
 		taskID = ""
 	default:
-		return Improvement{}, errors.New("行き先は task か skip で指定してください")
+		return Improvement{}, errors.New("行き先はtaskかskipで指定してください")
 	}
 	var got *Improvement
 	k.updateImprovements(func(list []Improvement) []Improvement {
@@ -97,7 +97,7 @@ func (k *Keeper) DecideImprovement(id, outcome, taskID, note string) (Improvemen
 		return list
 	})
 	if got == nil {
-		return Improvement{}, fmt.Errorf("候補 %s は見つかりませんでした。`lacia self improve` で一覧を確かめてください", id)
+		return Improvement{}, fmt.Errorf("候補%sは見つかりませんでした。`lacia self improve`で一覧を確かめてください", id)
 	}
 	return *got, nil
 }
@@ -245,7 +245,7 @@ func (k *Keeper) improvePrompt() (rule, output, known string) {
 		b.WriteString("- " + c.Day + "　" + c.Title + "　")
 		switch c.Outcome {
 		case ImproveTask:
-			b.WriteString("タスク " + c.Task + " になりました。")
+			b.WriteString("タスク" + c.Task + "になりました。")
 			if k.TaskState != nil {
 				if state := k.TaskState(c.Task); state != "" {
 					b.WriteString("いまの状態は「" + state + "」です。")

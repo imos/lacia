@@ -27,7 +27,7 @@ func (s *Server) accept(req request.Request, area string) (request.Request, bool
 		}
 	}
 	if req.StatusPolicy != "" && req.StatusPolicy != request.KeepStatus {
-		return request.Request{}, false, errors.New("status_policy は空欄にするか、keep を指定してください")
+		return request.Request{}, false, errors.New("status_policyは空欄にするか、keepを指定してください")
 	}
 	if req.StatusPolicy == request.KeepStatus && req.TaskID == "" {
 		return request.Request{}, false, errors.New("タスクの状態を変えずに依頼するときは、既存のタスクを指定してください")
@@ -85,13 +85,14 @@ func (s *Server) findRequest(id string) (request.Request, bool) {
 }
 
 func (s *Server) ask(w http.ResponseWriter, r *http.Request) {
-	saved, _, err := s.accept(request.Request{Source: "Web", TaskID: strings.TrimSpace(r.FormValue("task")), Text: r.FormValue("text")}, r.FormValue("area"))
-	if err != nil {
-		s.fail(w, http.StatusBadRequest, err.Error())
+	taskID := strings.TrimSpace(r.FormValue("task"))
+	if taskID == "" {
+		s.say(w, r)
 		return
 	}
-	if saved.TaskID == "" {
-		http.Redirect(w, r, "/requests/"+saved.ID, http.StatusSeeOther)
+	saved, _, err := s.accept(request.Request{Source: "Web", TaskID: taskID, ReplyTo: request.Chat, Text: r.FormValue("text")}, "")
+	if err != nil {
+		s.fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	http.Redirect(w, r, "/tasks/"+saved.TaskID+"?flash="+url.QueryEscape("依頼を受け付けました。"+saved.TaskID+" は進行中です。"), http.StatusSeeOther)
@@ -102,7 +103,7 @@ func (s *Server) requests(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, http.StatusNotFound, "いまは依頼を受け付けていません。")
 		return
 	}
-	s.render(w, http.StatusOK, "requests", "やり取り", s.Requests.Recent(50, "", r.URL.Query().Get("all") != ""))
+	s.render(w, http.StatusOK, "requests", "やり取り", s.Requests.Exchanges(s.Requests.Recent(50, "", r.URL.Query().Get("all") != "")))
 }
 
 // resume never accepts replacement text or routing from the caller.
@@ -165,7 +166,7 @@ func (s *Server) requestDetail(w http.ResponseWriter, r *http.Request) {
 				related = append(related, next)
 			}
 		}
-		s.render(w, http.StatusOK, "requests", "やり取り", related)
+		s.render(w, http.StatusOK, "requests", "やり取り", s.Requests.Exchanges(related))
 		return
 	}
 	s.fail(w, http.StatusNotFound, "その依頼は見つかりません")

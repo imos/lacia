@@ -7,21 +7,27 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
 
+	"github.com/imos/lacia/internal/caller"
 	"github.com/imos/lacia/internal/effect/disk"
 	"github.com/imos/lacia/internal/effect/program"
 	"github.com/imos/lacia/internal/home"
+	"github.com/imos/lacia/internal/schedule"
 )
 
 // setupOptions are what lacia setup is told on the command line or asks.
 type setupOptions struct {
 	repo, dir, name, addr  string
 	clientID, clientSecret string
+	agents                 string
 	autostart, open        bool
 	notifier               bool
+	// welcome is set once the first content, with T1000, is in place.
+	welcome bool
 }
 
 // runSetup brings this machine to the state the options describe, and may
@@ -58,14 +64,19 @@ func runSetup(args []string) error {
 	}
 	fresh := root == ""
 	if fresh {
-		if root, err = setupRecords(ctx, &o, newAsker()); err != nil {
+		fmt.Println("はじめまして、レイシアです。これから、わたしがこのパソコンで秘書として動けるように準備します。途中で、いくつかうかがいます。")
+		a := newAsker()
+		if root, err = setupRecords(ctx, &o, a); err != nil {
 			return err
 		}
-		if err := writeMachineSettings(tools, root, o.addr); err != nil {
+		if o.agents, err = chooseAgents(a, o.agents); err != nil {
+			return err
+		}
+		if err := writeMachineSettings(tools, root, o.addr, o.agents); err != nil {
 			return err
 		}
 	} else if o.repo != "" || o.dir != "" {
-		return fmt.Errorf("この端末は、すでに %s の記録を使っています。別の記録に切り替えるときは、端末の設定（%s）の root を直してください", root, home.Settings(os.Getenv).Path())
+		return fmt.Errorf("この端末は、すでに%sの記録を使っています。別の記録に切り替えるときは、端末の設定（%s）のrootを直してください", root, home.Settings(os.Getenv).Path())
 	}
 	if o.clientID != "" {
 		if err := writeGoogleClient(tools, o.clientID, o.clientSecret); err != nil {
@@ -85,33 +96,74 @@ func runSetup(args []string) error {
 			return err
 		}
 	}
-	setupSummary(os.Stdout, c, o.notifier || notifierInstalled())
-	if fresh && o.open && runtime.GOOS == "darwin" {
-		program.Open().Output(ctx, "", "http://"+addr+"/")
+	var tty *os.File
+	if fresh && o.open {
+		tty = ownerTerminal(os.Stdin, os.Stdout)
+	}
+	talk := ""
+	if tty != nil && o.welcome {
+		talk = conversationKind(c)
+	}
+	if !fresh {
+		for _, note := range schedule.Notes(root) {
+			fmt.Println("お知らせ: " + note.Text)
+		}
+	}
+	setupSummary(os.Stdout, c, o.notifier || notifierInstalled(), o.welcome, talk, o.name)
+	if talk != "" {
+		talkWelcome(ctx, bin, root, talk, tty)
+	}
+	if fresh && o.open {
+		openHome(ctx, os.Stdout, addr, tty != nil && o.autostart)
 	}
 	return nil
+}
+
+// openBrowser opens the page in the browser. Tests put a fake in its place.
+var openBrowser = func(ctx context.Context, page string) { program.Open().Output(ctx, "", page) }
+
+// openHome opens the home page at the end of a first lacia setup, for an
+// owner at the terminal of a Mac whose server it has started. Run by a
+// script or another program, the browser may open on someone else's
+// screen, and without the server the page does not answer; then it only
+// tells how to open the page later.
+func openHome(ctx context.Context, out io.Writer, addr string, owner bool) {
+	if runtime.GOOS != "darwin" {
+		return
+	}
+	page := "http://" + addr + "/"
+	if !owner {
+		fmt.Fprintf(out, "ホームの画面（%s）は、サーバーが動いているときにlacia openを実行すると、ブラウザーで開けます。\n", page)
+		return
+	}
+	fmt.Fprintf(out, "ブラウザーで、ホームの画面（%s）を開きます。\n", page)
+	openBrowser(ctx, page)
 }
 
 func parseSetup(args []string) (setupOptions, error) {
 	fs := commandFlags("setup")
 	o := setupOptions{}
-	fs.StringVar(&o.repo, "repo", "", "記録のリポジトリーの URL です。GitHub で作った、空の非公開のリポジトリーを指定します")
+	fs.StringVar(&o.repo, "repo", "", "記録のリポジトリーのURLです。GitHubで作った、空の非公開のリポジトリーを指定します")
 	fs.StringVar(&o.dir, "dir", "", "記録を置く場所です。既定は、ホームの下の、リポジトリーと同じ名前のフォルダーです")
-	fs.StringVar(&o.name, "name", "", "わたしに呼んでほしい名前です（例: 田中さん）。新しい記録のときだけ使います")
-	fs.StringVar(&o.addr, "addr", "", "サーバーが待ち受けるアドレスです。新しく書く端末の設定に入れます。既定は 127.0.0.1:10148 です")
-	fs.StringVar(&o.clientID, "google-client-id", os.Getenv("LACIA_GOOGLE_CLIENT_ID"), "予定の連携に使う OAuth クライアントの ID です。環境変数 LACIA_GOOGLE_CLIENT_ID でも渡せます")
-	fs.StringVar(&o.clientSecret, "google-client-secret", os.Getenv("LACIA_GOOGLE_CLIENT_SECRET"), "OAuth クライアントのシークレットです。環境変数 LACIA_GOOGLE_CLIENT_SECRET でも渡せます")
+	fs.StringVar(&o.name, "name", "", "わたしに呼んでほしい名前です（例：田中さん）。新しい記録のときだけ使います")
+	fs.StringVar(&o.agents, "agents", "", "使う会話の道具です。recommended（おすすめ）、claude、codexのどれかを指定します。省くと、両方が入っているときだけ尋ねます。新しく書く端末の設定に入れます")
+	fs.StringVar(&o.addr, "addr", "", "サーバーが待ち受けるアドレスです。新しく書く端末の設定に入れます。既定は127.0.0.1:10148です")
+	fs.StringVar(&o.clientID, "google-client-id", os.Getenv("LACIA_GOOGLE_CLIENT_ID"), "予定の連携に使うOAuthクライアントのIDです。環境変数LACIA_GOOGLE_CLIENT_IDでも渡せます")
+	fs.StringVar(&o.clientSecret, "google-client-secret", os.Getenv("LACIA_GOOGLE_CLIENT_SECRET"), "OAuthクライアントのシークレットです。環境変数LACIA_GOOGLE_CLIENT_SECRETでも渡せます")
 	noAutostart := fs.Bool("no-autostart", false, "ログインのときにサーバーを起動する登録をしません。登録があれば外します")
-	noOpen := fs.Bool("no-open", false, "終わったあとに、ブラウザーを開きません")
-	fs.BoolVar(&o.notifier, "notifier", false, "Mac の通知アプリも入れます")
+	noOpen := fs.Bool("no-open", false, "終わったあとに、わたしとの会話を始めず、ブラウザーも開きません")
+	fs.BoolVar(&o.notifier, "notifier", false, "Macの通知アプリも入れます")
 	if err := fs.Parse(args); err != nil {
 		return o, err
 	}
 	if fs.NArg() > 0 {
 		return o, usageError("setup")
 	}
+	if err := checkAgents(o.agents); err != nil {
+		return o, err
+	}
 	if (o.clientID == "") != (o.clientSecret == "") {
-		return o, errors.New("OAuth クライアントの ID とシークレットは、2つそろえて渡してください")
+		return o, errors.New("OAuthクライアントのIDとシークレットは、2つそろえて渡してください")
 	}
 	o.autostart, o.open = !*noAutostart, !*noOpen
 	return o, nil
@@ -154,24 +206,13 @@ func copyInto(tools *disk.Dir, from, name string) error {
 	return tools.WriteFrom(name, f, 0o755)
 }
 
-// writeMachineSettings writes the settings of this machine. Codex is the
-// conversation when both agents are installed, as the template did.
-func writeMachineSettings(tools *disk.Dir, root, addr string) error {
+// writeMachineSettings writes the settings of this machine. The choice of
+// agents is kept as it was made, so that "recommended" follows the version
+// (agents.go).
+func writeMachineSettings(tools *disk.Dir, root, addr, agents string) error {
 	var b strings.Builder
-	b.WriteString("# lacia setup が書いた、この端末の設定です。設定の一覧は lacia config で読めます。\n")
-	fmt.Fprintf(&b, "root = %s\n", root)
-	agent := ""
-	if _, err := program.Codex("codex").Find(); err == nil {
-		agent = "codex"
-	} else if _, err := program.ClaudeCode("claude").Find(); err == nil {
-		agent = "claude"
-	}
-	if agent != "" {
-		fmt.Fprintf(&b, "%s = %s\n", agent, agent)
-	} else {
-		fmt.Println("Codex も Claude Code も見つかりませんでした。どちらかを入れたら、端末の設定に「claude = claude」か「codex = codex」を書いて、lacia setup をもう1度実行してください。それまでは、依頼を受け付けません。")
-	}
-	b.WriteString("git-sync = true\n")
+	b.WriteString("# lacia setupが書いた、この端末の設定です。設定の一覧はlacia configで読めます。\n")
+	fmt.Fprintf(&b, "root = %s\nagents = %s\ngit-sync = true\n", root, agents)
 	if addr != "" {
 		fmt.Fprintf(&b, "addr = %s\n", addr)
 	}
@@ -183,12 +224,17 @@ func writeMachineSettings(tools *disk.Dir, root, addr string) error {
 // the desktop kind, whose secret Google does not treat as one
 // (internal/gcal), so it may come from the environment.
 func writeGoogleClient(tools *disk.Dir, id, secret string) error {
+	// Checked before anything is written: a config/ made here would keep
+	// the old settings from being moved in whole (home.Moves).
+	settings := home.Settings(os.Getenv)
+	if settings.Stale() {
+		return fmt.Errorf("端末の設定が、以前の版の置き場所（%s）にあります。lacia doctorに出る手順で移してから、もう1度実行してください", settings.Old)
+	}
 	data := fmt.Sprintf(`{"installed":{"client_id":%q,"client_secret":%q,"auth_uri":"https://accounts.google.com/o/oauth2/auth","token_uri":"https://oauth2.googleapis.com/token","redirect_uris":["http://localhost"]}}`+"\n", id, secret)
 	if err := tools.WriteFile("config/google-client.json", []byte(data), 0o600); err != nil {
 		return err
 	}
-	settings := home.Settings(os.Getenv).Path()
-	current, err := os.ReadFile(settings)
+	current, err := os.ReadFile(settings.New)
 	if err != nil {
 		return err
 	}
@@ -196,10 +242,7 @@ func writeGoogleClient(tools *disk.Dir, id, secret string) error {
 	if strings.Contains(string(current), line) {
 		return nil
 	}
-	if settings != home.Settings(os.Getenv).New {
-		return fmt.Errorf("端末の設定が、以前の版の置き場所（%s）にあります。lacia config に出る手順で移してから、もう1度実行してください", settings)
-	}
-	fmt.Println("予定の連携に使う OAuth クライアントを、" + filepath.Join(tools.Path(), "config", "google-client.json") + " に置きました。")
+	fmt.Println("予定の連携に使うOAuthクライアントを、" + filepath.Join(tools.Path(), "config", "google-client.json") + "に置きました。")
 	return tools.WriteFile("config/lacia.conf", []byte(strings.TrimRight(string(current), "\n")+"\n"+line+"\n"), 0o600)
 }
 
@@ -224,7 +267,7 @@ func newAsker() *asker {
 // read, it says which option to give instead.
 func (a *asker) ask(question, def, option string) (string, error) {
 	if def != "" {
-		question += "（Enter で " + def + "）"
+		question += "（Enterで " + def + "）"
 	}
 	fmt.Fprintf(a.out, "%s\n> ", question)
 	line, err := a.in.ReadString('\n')
@@ -232,20 +275,113 @@ func (a *asker) ask(question, def, option string) (string, error) {
 		return answer, nil
 	}
 	if err != nil && def == "" {
-		return "", fmt.Errorf("答えを読み取れませんでした。%s で指定してください", option)
+		return "", fmt.Errorf("答えを読み取れませんでした。%sで指定してください", option)
 	}
 	return def, nil
 }
 
-// setupSummary is the end of lacia setup: where things are, and what the
-// nightly rewrite will do, as lacia config tells it.
-func setupSummary(out io.Writer, c *serveConfig, notifier bool) {
-	fmt.Fprintf(out, "\n導入が済みました。\n  記録: %s\n  Web の画面: http://%s/\n  端末の設定: %s\n  ログ: %s\n", c.root, c.value("addr"), *c.str("config"), serveLog())
-	fmt.Fprintf(out, "\n夜の処理\n  %s\n", nightSummary(c))
-	fmt.Fprintln(out, "\nlacia codex か lacia claude で、わたしと会話を始められます。lacia doctor で、この端末の状態を確かめられます。")
-	if !notifier && runtime.GOOS == "darwin" {
-		fmt.Fprintln(out, "Mac の通知アプリを入れるときは、lacia setup --notifier を実行してください。")
+// setupSummary is the end of lacia setup: where things are, what the
+// conversations and the night run on, what the night is for, and what
+// comes next, in words for an owner who has not used a terminal much. What
+// the night sends and how to stop it are left to the install guide and
+// lacia config.
+func setupSummary(out io.Writer, c *serveConfig, notifier, welcome bool, talk, name string) {
+	addr := c.value("addr")
+	fmt.Fprintf(out, "\n導入が済みました。\n\n  ホームの画面: http://%s/\n    ブラウザーで開くと、タスクの一覧と、わたしへ依頼する欄があります。", addr)
+	if host, _, _ := strings.Cut(addr, ":"); host == "127.0.0.1" || host == "localhost" {
+		fmt.Fprint(out, "このパソコンの中だけで開ける画面です。")
 	}
+	fmt.Fprintf(out, "\n  記録のフォルダー: %s\n    タスクや、わたしが覚えたことを置きます。変わったところは、GitHubのリポジトリーにも自動で保存します。\n", c.root)
+	fmt.Fprintf(out, "\n使う道具\n  %s\n\n夜の処理\n  %s\n", setupAgentsText(c), setupNightText(c))
+	fmt.Fprintln(out, "\n覚えておくと役に立つこと")
+	if advice := pathAdvice(); advice != "" {
+		fmt.Fprintf(out, "  %s\n", advice)
+	}
+	kind := conversationKind(c)
+	if kind != "" {
+		fmt.Fprintf(out, "  あとでわたしと話すときは、ターミナルでlacia %sを実行してください。\n", kind)
+	}
+	fmt.Fprintln(out, "  うまく動かないときは、lacia doctorを実行してください。このパソコンで直すことと、直し方を表示します。")
+	if !notifier && runtime.GOOS == "darwin" {
+		fmt.Fprintln(out, "  Macの通知で知らせを受け取りたいときは、lacia setup --notifierを実行してください。")
+	}
+	fmt.Fprintf(out, "  設定のファイルは%sに、サーバーの動きの記録（ログ）は%sにあります。\n", *c.str("config"), serveLog())
+	if c.stale {
+		fmt.Fprintln(out, "  設定のファイルは、以前の版の置き場所にあります。いまのままでも動きます。新しい置き場所（~/.lacia/config）へ移すコマンドは、lacia doctorが表示します。")
+	}
+	switch {
+	case talk != "":
+		fmt.Fprintf(out, "\nこのあと、このターミナルで%[1]sを起動して、わたしから%[2]sのことを少しうかがいます。わたしの最初の仕事として、そのためのタスク（T1000）を置きました。会話の最初の1行（「%[3]s」）は、%[2]sの発言として、わたしが代わりに入れておきます。\n%[4]s\n\n", agentTitle[talk], name, welcomeMessage, trustAdvice[talk])
+	case welcome:
+		talkCommand := "lacia " + kind + "を"
+		if kind == "" {
+			talkCommand = "lacia codex（またはlacia claude）を"
+		}
+		fmt.Fprintf(out, "\nわたしの最初の仕事として、%sのことをうかがうタスク（T1000）を、ホームの画面の「要対応」に置きました。3つの質問に、そのページか、ターミナルで%s実行して始める会話で答えてください。\n", name, talkCommand)
+	}
+}
+
+// trustAdvice names the choice each agent offers, in its own English, when
+// it first opens a folder. The records are the owner's own.
+var trustAdvice = map[string]string{
+	caller.Claude: "はじめにClaude Codeが、このフォルダーを信頼するかを英語で尋ねます。記録のフォルダーはご自分のものなので、下向きの矢印キー（↓）で「Yes, I trust this folder」に合わせてから、Enterを押してください。はじめは「No, exit」が選ばれていて、そのままEnterを押すと、会話が始まらずに終わります。",
+	caller.Codex:  "はじめにCodexが、このフォルダーを信頼するか（Trust this folder?）を英語で尋ねます。記録のフォルダーはご自分のものなので、「Trust and continue」を選んでEnterを押してください。",
+}
+
+// welcomeMessage is the first message of the conversation lacia setup
+// starts. The owner sees it as their own; how to ask is in the notes of
+// T1000.
+const welcomeMessage = "lacia setupが終わりました。最初のタスクT1000を、この会話で進めてください。"
+
+// ownerTerminal is where the owner answers on the terminal that ran lacia
+// setup: the standard input, or /dev/tty when that is the script, as when
+// run as curl ... | sh. It is nil when no one is at a terminal, as when the
+// output is kept in a file or another program runs lacia setup.
+func ownerTerminal(stdin, stdout *os.File) *os.File {
+	if !isTerminal(stdout) {
+		return nil
+	}
+	if isTerminal(stdin) {
+		return stdin
+	}
+	tty, err := os.Open("/dev/tty")
+	if err != nil {
+		return nil
+	}
+	return tty
+}
+
+// talkWelcome runs lacia claude or lacia codex of the installed binary in
+// the records, on this terminal, and returns when the owner leaves the
+// conversation. The agent tells of its own failures there.
+func talkWelcome(ctx context.Context, bin, root, kind string, in *os.File) {
+	cmd := program.Lacia(bin).Command(ctx, kind, welcomeMessage)
+	cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr = root, in, os.Stdout, os.Stderr
+	// An interrupt is the agent's to handle: ending lacia setup here would
+	// hand the terminal back to the shell with the agent still on it.
+	interrupts := make(chan os.Signal, 1)
+	signal.Notify(interrupts, os.Interrupt)
+	defer signal.Stop(interrupts)
+	cmd.Run()
+	fmt.Printf("\n会話を終えました。質問の途中で終えたときは、ホームの画面の「要対応」に出ているT1000のページか、ターミナルでlacia %sを実行して始める会話で、続きから答えられます。\n", kind)
+	if advice := pathAdvice(); advice != "" {
+		fmt.Println(advice)
+	}
+}
+
+// pathLine is the line that puts ~/.local/bin, where lacia setup links the
+// lacia command, on the PATH of the shell.
+const pathLine = `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc`
+
+// pathAdvice tells how to call lacia by its name, when the shell that ran
+// lacia setup cannot find it. The end of lacia setup names commands such
+// as lacia codex and lacia doctor, and the PATH of a Mac on which nothing
+// has added ~/.local/bin does not have it. It is "" when lacia is found.
+func pathAdvice() string {
+	if _, err := program.Lacia("lacia").Find(); err == nil {
+		return ""
+	}
+	return "このターミナルでは、まだlaciaのコマンドを名前で呼べません。laciaを置いた ~/.local/binが、シェルのPATHに入っていないためです。次の1行を実行して、ターミナルを開き直すと、使えるようになります。\n    " + pathLine
 }
 
 // serveLog is where the server started at login writes.

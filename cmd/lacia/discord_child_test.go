@@ -174,7 +174,7 @@ func TestDelegatedWorkLeavesQueueFreeAndReturnsToOrigin(t *testing.T) {
 		r := request.Current(ctx)
 		switch r.ID {
 		case parent.ID:
-			return "わたしが調べます。分かったらお知らせします。", "first-turn", nil
+			return "[lacia-start]\nわたしが調べます。分かったらお知らせします。", "first-turn", nil
 		case "short-question":
 			if childDone {
 				t.Error("short question waited for child completion")
@@ -185,7 +185,7 @@ func TestDelegatedWorkLeavesQueueFreeAndReturnsToOrigin(t *testing.T) {
 			if r.ParentID != parent.ID || r.ReplyTo != parent.ReplyTo || r.TaskID != parent.TaskID {
 				t.Errorf("completion lost original destination: %+v", r)
 			}
-			return "長い調査の結果です。", "third-turn", nil
+			return "[lacia-result]\n長い調査の結果です。", "third-turn", nil
 		}
 	}, nil)
 	select {
@@ -193,7 +193,7 @@ func TestDelegatedWorkLeavesQueueFreeAndReturnsToOrigin(t *testing.T) {
 	default:
 		t.Fatal("completion did not return after the short answer")
 	}
-	if len(bot.sent) != 3 || bot.sent[0].channel != "original" || bot.sent[1].channel != "other" || bot.sent[2].channel != "original" {
+	if len(bot.sent) != 3 || bot.sent[0].channel != "original" || bot.sent[0].text != "わたしが調べます。分かったらお知らせします。" || bot.sent[1].channel != "other" || bot.sent[2].channel != "original" || bot.sent[2].text != "長い調査の結果です。" {
 		t.Fatalf("delivery order or destination: %+v", bot.sent)
 	}
 	for _, r := range q.Recent(0, "", true) {

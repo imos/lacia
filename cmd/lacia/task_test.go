@@ -43,7 +43,7 @@ func TestTaskWriteSavesLocallyOrThroughTheServer(t *testing.T) {
 
 	// Without a server, the command writes the file itself.
 	out, _, err := captureMirrorTask(t, "write", "--root", writable, "T1001", "task.md", file)
-	if err != nil || !strings.Contains(out, "T1001 の task.md を保存しました。") || !strings.Contains(out, "lacia task set T1001 doing") {
+	if err != nil || !strings.Contains(out, "T1001のtask.mdを保存しました。") || !strings.Contains(out, "lacia task set T1001 doing") {
 		t.Fatalf("local write = %q, %v", out, err)
 	}
 	want := "---\nid: T1001\ntitle: Macの旧版\nstatus: todo\ncreated: 2026-11-18\n---\n\n" + body
@@ -71,7 +71,7 @@ func TestTaskWriteSavesLocallyOrThroughTheServer(t *testing.T) {
 	if err != nil || got.path != "PUT /api/tasks/T1001/doc" || got.name != "notes.md" || got.body != body {
 		t.Fatalf("sent = %+v, %v", got, err)
 	}
-	if !strings.Contains(out, "T1001 の notes.md を保存しました。") || !strings.Contains(out, "T1001: 3行目: 気になる文があります。") || !strings.Contains(warning, "いま work-codex が進めています") {
+	if !strings.Contains(out, "T1001のnotes.mdを保存しました。") || !strings.Contains(out, "T1001: 3行目: 気になる文があります。") || !strings.Contains(warning, "いま work-codex が進めています") {
 		t.Fatalf("out = %q, warning = %q", out, warning)
 	}
 	after, _ := os.ReadFile(filepath.Join(mirrorTask, "task.md"))
@@ -128,7 +128,7 @@ func TestRoutineTaskUsesTheTaskCommands(t *testing.T) {
 	os.WriteFile(file, []byte(body), 0o600)
 
 	out, _, err := captureMirrorTask(t, "write", "--root", root, "S1011", "task.md", file)
-	if err != nil || !strings.Contains(out, "S1011 の task.md を保存しました。") || strings.Contains(out, "lacia task set S1011 doing") {
+	if err != nil || !strings.Contains(out, "S1011のtask.mdを保存しました。") || strings.Contains(out, "lacia task set S1011 doing") {
 		t.Fatalf("write = %q, %v", out, err)
 	}
 	out, _, err = captureMirrorTask(t, "show", "--root", root, "S1011")
@@ -136,7 +136,7 @@ func TestRoutineTaskUsesTheTaskCommands(t *testing.T) {
 		t.Fatalf("show = %q, %v", out, err)
 	}
 	out, _, err = captureMirrorTask(t, "set", "--root", root, "S1011", "review")
-	if err != nil || !strings.Contains(out, "S1011 を「確認待ち」にしました。") || strings.Contains(out, "closing") {
+	if err != nil || !strings.Contains(out, "S1011を「確認待ち」にしました。") || strings.Contains(out, "closing") {
 		t.Fatalf("set review = %q, %v", out, err)
 	}
 	if _, _, err := captureMirrorTask(t, "set", "--root", root, "S1011", "done"); err == nil || !strings.Contains(err.Error(), "定期タスクのタスクの状態は") {

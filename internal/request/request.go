@@ -55,7 +55,7 @@ type Request struct {
 	Sender       string    `json:"sender,omitempty"`        // the conversation that sent it with the lacia command, e.g. "local-codex 2"; not the user
 	Note         string    `json:"note,omitempty"`          // what the server knows about the sender, shown under the first line
 	Merged       []string  `json:"merged,omitempty"`        // IDs of later messages that were folded into this one while it waited
-	ReplyTo      string    `json:"reply_to,omitempty"`      // where the reply is posted, e.g. "discord:<channel>"
+	ReplyTo      string    `json:"reply_to,omitempty"`      // where the reply goes: Chat, or a place it is posted, e.g. "discord:<channel>"
 	ParentID     string    `json:"parent_id,omitempty"`     // original request for a child notice
 	Delivery     string    `json:"delivery,omitempty"`      // text delivery only: sent, silent or failed
 	Agent        string    `json:"agent,omitempty"`         // conversation kind selected by the server
@@ -70,6 +70,8 @@ type Request struct {
 	Created      time.Time `json:"created"`
 	Started      time.Time `json:"started,omitzero"`
 	Finished     time.Time `json:"finished,omitzero"`
+
+	ReplyStage ReplyStage `json:"reply_stage,omitempty"`
 
 	DiscordImages        []discord.ImageRef `json:"discord_images,omitempty"`
 	DiscordSourceChannel string             `json:"discord_source_channel,omitempty"`
@@ -110,7 +112,7 @@ func Current(ctx context.Context) Request {
 func (r Request) DeliveryLabel() string {
 	switch r.Delivery {
 	case "sent":
-		return "Discord に本文を送りました"
+		return "Discordに本文を送りました"
 	case "silent":
 		return "投稿を省きました"
 	case "sending":
@@ -120,7 +122,7 @@ func (r Request) DeliveryLabel() string {
 	case "missing_route":
 		return "元の依頼の送り先を確かめられません"
 	}
-	if r.ReplyTo != "" && !r.Finished.IsZero() {
+	if Posts(r.ReplyTo) && !r.Finished.IsZero() {
 		return "本文の送信を待っています"
 	}
 	return ""
@@ -132,10 +134,13 @@ var ErrUncertain = errors.New("uncertain")
 
 // Queue stores requests and feeds them to a Runner.
 type Queue struct {
-	dir *disk.Dir
-	now func() time.Time
+	dir    *disk.Dir
+	now    func() time.Time
+	opened time.Time
 	// Finished is called after a request reaches a final status.
 	Finished func(Request)
+	// Location is the time zone of the records, for the times in prompts.
+	Location *time.Location
 
 	mu      sync.Mutex
 	items   map[string]*Request
@@ -164,6 +169,9 @@ func OpenRecords(dir *disk.Dir) (*Queue, error) { return open(dir, false) }
 
 func open(dir *disk.Dir, interrupted bool) (*Queue, error) {
 	q := &Queue{dir: dir, now: time.Now, items: map[string]*Request{}, merged: map[string]string{}, served: map[string]time.Time{}, wake: make(chan struct{})}
+	if interrupted {
+		q.opened = q.now()
+	}
 	paths, err := filepath.Glob(filepath.Join(dir.Path(), "*", "*.json"))
 	if err != nil {
 		return nil, err
@@ -221,11 +229,9 @@ func (q *Queue) Add(r Request) (Request, bool, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if r.ID == "" {
-		buf := make([]byte, 6)
-		rand.Read(buf)
-		r.ID = "r" + q.now().UTC().Format("20060102-150405") + "-" + hex.EncodeToString(buf)
+		r.ID = q.newID()
 	} else if !idPattern.MatchString(r.ID) {
-		return Request{}, false, fmt.Errorf("依頼のID %q の形が正しくありません", r.ID)
+		return Request{}, false, fmt.Errorf("依頼のID %qの形が正しくありません", r.ID)
 	}
 	if old := q.items[r.ID]; old != nil {
 		return *old, false, nil
@@ -239,12 +245,18 @@ func (q *Queue) Add(r Request) (Request, bool, error) {
 	return r, true, nil
 }
 
+func (q *Queue) newID() string {
+	buf := make([]byte, 6)
+	rand.Read(buf)
+	return "r" + q.now().UTC().Format("20060102-150405") + "-" + hex.EncodeToString(buf)
+}
+
 // CanResume limits recovery to the owner's task requests in the main lane.
 // External sender and delivery settings are deliberately omitted.
 func (r Request) CanResume() bool {
 	return r.Kind == User && (r.Status == Unknown || r.Status == Failed) &&
 		r.TaskID != "" && r.StatusPolicy == "" && r.From == "" && r.Author == "" &&
-		r.ReplyTo == "" && r.Delivery == "" && r.Note == "" && r.ParentID == "" && !r.Side && len(r.DiscordImages) == 0 && r.DiscordSourceChannel == "" && !r.DiscordReviewReply
+		!Posts(r.ReplyTo) && r.Delivery == "" && r.Note == "" && r.ParentID == "" && !r.Side && len(r.DiscordImages) == 0 && r.DiscordSourceChannel == "" && !r.DiscordReviewReply
 }
 
 // Resume creates at most one successor per interrupted request. The successor
@@ -276,7 +288,7 @@ func (q *Queue) Resume(original, id, source, was string, beforeSave ...func(Requ
 			return Request{}, false, errors.New("同じタスクの依頼が処理中か順番待ちです。結果を確かめてから再開してください")
 		}
 	}
-	r := Request{ID: id, Kind: User, Source: source, TaskID: old.TaskID, Text: old.Text, Agent: old.Agent,
+	r := Request{ID: id, Kind: User, Source: source, TaskID: old.TaskID, Text: old.Text, Agent: old.Agent, ReplyTo: old.ReplyTo,
 		ResumeOf: old.ID, Was: was, Status: Queued, Created: q.now()}
 	for _, prepare := range beforeSave {
 		if err := prepare(r); err != nil {
@@ -294,7 +306,8 @@ func (q *Queue) Resume(original, id, source, was string, beforeSave ...func(Requ
 // mergeLimit is how long a request may grow by folding messages into it.
 const mergeLimit = 6000
 
-// AddMerging is Add for messages from a known sender (r.Author). While an
+// AddMerging is Add for messages from a known sender (r.Author), or the
+// owner's in the chat. While an
 // earlier message from the same sender to the same place is still waiting,
 // the new one is appended to it instead of being queued: a burst of
 // messages reaches the conversation as one, and the queue never holds more
@@ -302,7 +315,11 @@ const mergeLimit = 6000
 // with a remark.
 func (q *Queue) AddMerging(r Request) (Request, bool, error) {
 	r.Text = strings.TrimSpace(r.Text)
-	if r.Author == "" || r.ID == "" || r.Text == "" {
+	chat := r.ReplyTo == Chat && r.TaskID == ""
+	if chat && r.ID == "" {
+		r.ID = q.newID()
+	}
+	if r.Author == "" && !chat || r.ID == "" || r.Text == "" {
 		return q.Add(r)
 	}
 	q.mu.Lock()
@@ -312,7 +329,7 @@ func (q *Queue) AddMerging(r Request) (Request, bool, error) {
 	}
 	var waiting *Request
 	for _, old := range q.items {
-		if old.Status == Queued && old.Kind == User && old.Author == r.Author && old.ReplyTo == r.ReplyTo && old.DiscordSourceChannel == r.DiscordSourceChannel && old.DiscordReviewReply == r.DiscordReviewReply && !old.DiscordMail && old.Side == r.Side && old.ID != r.ID {
+		if old.Status == Queued && old.Kind == User && old.Author == r.Author && old.ReplyTo == r.ReplyTo && old.TaskID == r.TaskID && old.DiscordSourceChannel == r.DiscordSourceChannel && old.DiscordReviewReply == r.DiscordReviewReply && !old.DiscordMail && old.Side == r.Side && old.ID != r.ID {
 			if waiting == nil || old.Created.After(waiting.Created) {
 				waiting = old
 			}
@@ -499,7 +516,7 @@ func (q *Queue) Undelivered(since time.Time) []Request {
 	defer q.mu.Unlock()
 	var out []Request
 	for _, r := range q.items {
-		if r.ReplyTo != "" && r.Delivery == "" && !r.Finished.IsZero() && r.Finished.After(since) {
+		if Posts(r.ReplyTo) && r.Delivery == "" && !r.Finished.IsZero() && r.Finished.After(since) {
 			out = append(out, *r)
 		}
 	}
@@ -615,7 +632,7 @@ func (q *Queue) Work(ctx context.Context, side bool, run Runner, draining func()
 			continue
 		}
 		slog.Info("request started", "id", r.ID, "kind", r.Kind, "task", r.TaskID)
-		prompt := Prompt(*r)
+		prompt := promptWith(*r, q.Context(*r))
 		if r.ResumeOf != "" {
 			if previous, ok := q.Get(r.ResumeOf); ok {
 				prompt += "\n前の依頼の状態: " + previous.StatusLabel() + "\n前の返事:\n" + previous.Reply + "\n前のエラー:\n" + previous.Error + "\n"
@@ -627,18 +644,22 @@ func (q *Queue) Work(ctx context.Context, side bool, run Runner, draining func()
 		switch {
 		case err == nil:
 			r.Status = Done
+			r.ReplyStage, r.Reply = r.classifyReply(reply)
 		case errors.Is(err, ErrUncertain) || ctx.Err() != nil:
 			r.Status, r.Error = Unknown, err.Error()
 		default:
 			r.Status, r.Error = Failed, err.Error()
 		}
-		if err := q.save(r); err != nil {
-			slog.Error("save request", "id", r.ID, "error", err)
+		saveErr := q.save(r)
+		if saveErr != nil {
+			slog.Error("save request", "id", r.ID, "error", saveErr)
+			r.Status, r.Reply, r.ReplyStage = Unknown, "", ""
+			r.Error = "返事を保存できなかったため、結果を確かめられません。"
 		}
 		done := *r
 		q.mu.Unlock()
 		slog.Info("request finished", "id", done.ID, "status", done.Status, "seconds", int(done.Finished.Sub(done.Started).Seconds()))
-		if q.Finished != nil {
+		if saveErr == nil && q.Finished != nil {
 			q.Finished(done)
 		}
 		q.mu.Lock()
@@ -649,7 +670,10 @@ func (q *Queue) Work(ctx context.Context, side bool, run Runner, draining func()
 
 // Prompt is the text Codex receives: who sent it, about which task, and the
 // message itself.
-func Prompt(r Request) string {
+func Prompt(r Request) string { return promptWith(r, "") }
+
+// promptWith adds what was said before where the reply goes.
+func promptWith(r Request, context string) string {
 	var b strings.Builder
 	if r.Kind == System {
 		b.WriteString("システムからのお知らせです。")
@@ -688,28 +712,38 @@ func Prompt(r Request) string {
 		}
 	}
 	if r.ResumeOf != "" {
-		fmt.Fprintf(&b, "再開の指示を受け、依頼 %s の続きを新しい依頼 %s として受け付けました。元の依頼と結果は `GET /api/requests/%s` と Web の「やり取り」で読めます。\n", r.ResumeOf, r.ID, r.ResumeOf)
-		b.WriteString("タスクの本文、補足、履歴、成果物と、元の依頼の結果を読み、残っている作業を確かめてください。依頼の原文は非公開の待ち行列にあります。Git の記録にそのまま写さないでください。\n\n外部への書き込み、送信、申請、購入が済んだか分からないときは、操作を繰り返さず、元のサービスで結果を調べてください。そこで確かめられなければ、ご本人に尋ねてください。再開の指示だけでは、その外部操作をもう1度行う許可は得られません。\n")
+		fmt.Fprintf(&b, "再開の指示を受け、依頼%sの続きを新しい依頼%sとして受け付けました。元の依頼と結果は`GET /api/requests/%s`とWebの「やり取り」で読めます。\n", r.ResumeOf, r.ID, r.ResumeOf)
+		b.WriteString("タスクの本文、補足、履歴、成果物と、元の依頼の結果を読み、残っている作業を確かめてください。依頼の原文は非公開の待ち行列にあります。Gitの記録にそのまま写さないでください。\n\n外部への書き込み、送信、申請、購入が済んだか分からないときは、操作を繰り返さず、元のサービスで結果を調べてください。そこで確かめられなければ、ご本人に尋ねてください。再開の指示だけでは、その外部操作をもう1度行う許可は得られません。\n")
 	}
 	if r.TaskID != "" {
 		b.WriteString("対象のタスク: " + r.TaskID + "\n")
 		if r.Kind == User && r.StatusPolicy != KeepStatus {
-			b.WriteString("次の会話が続きを進められるよう、作業を始めるときと区切りごとに記録を残してください。目的、完了条件、許可の範囲、確かめたこと、次にすることのうち、その時点で必要な内容を、タスクの本文、補足、履歴の該当する場所に書きます。根拠になる成果物なども添えてください。依頼の原文や秘密は Git の記録に写さないでください。\n")
+			b.WriteString("次の会話が続きを進められるよう、作業を始めるときと区切りごとに記録を残してください。目的、完了条件、許可の範囲、確かめたこと、次にすることのうち、その時点で必要な内容を、タスクの本文、補足、履歴の該当する場所に書きます。根拠になる成果物なども添えてください。依頼の原文や秘密はGitの記録に写さないでください。\n")
 		}
 		if r.StatusPolicy == KeepStatus {
 			b.WriteString("今回はタスクの記録だけを直してください。サーバーは依頼を受け付けたときにタスクの状態を変えていません。処理中も終了後もタスクの状態を変えず、元の状態へ戻す操作もしないでください。\n")
 		} else if r.Was != "" {
-			b.WriteString("依頼を受け付けたとき、サーバーがこのタスクの状態を " + r.Was + " から doing に変えました。質問に答えれば用件が済むときは、状態を " + r.Was + " に戻してください。\n")
+			b.WriteString("依頼を受け付けたとき、サーバーがこのタスクの状態を" + r.Was + "からdoingに変えました。質問に答えれば用件が済むときは、状態を" + r.Was + "に戻してください。\n")
 		}
 	}
 	if strings.HasPrefix(r.ReplyTo, "discord:") {
 		b.WriteString(chat.Instructions)
-		b.WriteString("Discord の登録名とIDは、`lacia discord members` で確かめられます。\n")
+		b.WriteString("Discordの登録名とIDは、`lacia discord members`で確かめられます。\n")
 	} else {
 		b.WriteString("この返事を届ける場所では、メンションを使えません。宛先用の記法や実際のメンションを書かず、必要な呼びかけは本文に書いてください。\n")
 	}
 	if strings.HasPrefix(r.ReplyTo, "discord:") && r.ID != "" {
-		fmt.Fprintf(&b, "Discordの依頼ID: %s\nファイルを添付して返す許可があるときは、8 MiB 以下の PDF を記録のリポジトリーの `local/` に置き、`lacia discord attach --request %s --file <local内の相対パス.pdf>` で元の依頼のチャンネルへ送ってください。`sandbox:/mnt/data` のようなリンクだけでは届きません。届いたか分からないときは、送り直さず、Discord で確かめてください。\n", r.ID, r.ID)
+		fmt.Fprintf(&b, "Discordの依頼ID: %s\nファイルを添付して返す許可があるときは、8 MiB以下のPDFを記録のリポジトリーの`local/`に置き、`lacia discord attach --request %s --file <local内の相対パス.pdf>` で元の依頼のチャンネルへ送ってください。`sandbox:/mnt/data` のようなリンクだけでは届きません。届いたか分からないときは、送り直さず、Discordで確かめてください。\n", r.ID, r.ID)
+	}
+	if r.ReplyTo == Chat && r.Kind == User && r.ID != "" {
+		fmt.Fprintf(&b, "返事は、Webのチャットに出ます。任せた作業の結果も、あとから同じチャットに出ます。チャットの依頼ID: %s\n", r.ID)
+		if r.TaskID == "" {
+			b.WriteString("この発言のために、サーバーはタスクを作っていません。\n")
+		}
+	}
+	b.WriteString(r.replyStageInstructions())
+	if context != "" {
+		b.WriteString("\n" + context)
 	}
 	b.WriteString("\n" + r.Text + "\n")
 	return b.String()

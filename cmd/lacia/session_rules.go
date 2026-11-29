@@ -59,7 +59,7 @@ func resolveWindowInstructions(text, root string, current rules.SessionRules) st
 	if !rules.Managed(root) {
 		text = strings.TrimRight(text, "\n") + "\n\n" + ownRulesNote
 	} else if current.Core != "" {
-		text = strings.TrimRight(text, "\n") + "\n\n---\n\nここからは、作業ディレクトリーの `AGENTS.md` が案内する、いつも守る決まりです。`lacia rules` でも読み直せます。\n\n" + current.Core
+		text = strings.TrimRight(text, "\n") + "\n\n---\n\nここからは、作業ディレクトリーの`AGENTS.md`が案内する、いつも守る決まりです。`lacia rules`でも読み直せます。\n\n" + current.Core
 	}
 	return current.AddBehavior(text)
 }

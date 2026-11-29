@@ -82,19 +82,26 @@ func (s *Syncer) Run(ctx context.Context) {
 	s.kick = make(chan struct{}, 1)
 	ticker := time.NewTicker(s.Interval)
 	defer ticker.Stop()
+	// Let an in-flight Git command finish on shutdown so it can release its
+	// locks. Each save still has its own timeout.
+	saveCtx := context.WithoutCancel(ctx)
+	defer s.once(saveCtx, true)
 	for {
 		select {
 		case <-ctx.Done():
-			s.once(context.Background(), true)
 			return
 		case <-ticker.C:
 		case <-s.kick:
 			select {
 			case <-ctx.Done():
+				return
 			case <-time.After(s.Settle):
 			}
 		}
-		s.once(ctx, false)
+		if ctx.Err() != nil {
+			return
+		}
+		s.once(saveCtx, false)
 	}
 }
 
@@ -253,9 +260,9 @@ func message(status string) string {
 	case len(list) == 0:
 		return fmt.Sprintf("chore(sync): %d個のファイルの変更を保存", files)
 	case len(list) > 6:
-		return fmt.Sprintf("chore(sync): %s ほか%d件のタスクの変更を保存", strings.Join(list[:6], ", "), len(list)-6)
+		return fmt.Sprintf("chore(sync): %sほか%d件のタスクの変更を保存", strings.Join(list[:6], ", "), len(list)-6)
 	}
-	return fmt.Sprintf("chore(sync): %s の変更を保存", strings.Join(list, ", "))
+	return fmt.Sprintf("chore(sync): %sの変更を保存", strings.Join(list, ", "))
 }
 
 func (s *Syncer) git(ctx context.Context, args ...string) (string, error) {
@@ -264,7 +271,7 @@ func (s *Syncer) git(ctx context.Context, args ...string) (string, error) {
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	if err := cmd.Run(); err != nil {
 		detail := strings.TrimSpace(errOut.String())
-		return "", fmt.Errorf("git %s が失敗しました: %v: %s", args[0], err, detail[:min(len(detail), 300)])
+		return "", fmt.Errorf("git %sが失敗しました: %v: %s", args[0], err, detail[:min(len(detail), 300)])
 	}
 	return out.String(), nil
 }

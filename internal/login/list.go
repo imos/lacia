@@ -64,7 +64,7 @@ func (l *List) ExecutionCommand(profile, kind string, side bool) (name string, c
 		return "", nil, fmt.Errorf("実行プロファイル「%s」は、この端末に登録されていません", profile)
 	}
 	if p.Kind != kind {
-		return "", nil, fmt.Errorf("実行プロファイル「%s」は %s 用です", profile, p.Kind)
+		return "", nil, fmt.Errorf("実行プロファイル「%s」は%s用です", profile, p.Kind)
 	}
 	command, err = l.Command(p.Login, kind)
 	if err != nil {
@@ -98,22 +98,22 @@ func LoadList(path string) (*List, error) {
 		return nil, err
 	}
 	if err := json.Unmarshal(data, list); err != nil {
-		return nil, fmt.Errorf("%s を読めません: %w", path, err)
+		return nil, fmt.Errorf("%sを読めません: %w", path, err)
 	}
 	for name, entry := range list.Logins {
 		if !loginName.MatchString(name) || reserved[name] {
-			return nil, fmt.Errorf("%s: ログインの名前「%s」は使えません。英小文字、数字、-、_ で書き、login、stop、probe は避けてください", path, name)
+			return nil, fmt.Errorf("%s: ログインの名前「%s」は使えません。英小文字、数字、-、_で書き、login、stop、probeは避けてください", path, name)
 		}
 		if len(entry.Codex) == 0 && len(entry.Claude) == 0 {
-			return nil, fmt.Errorf("%s: ログイン「%s」に、起動するコマンド（codex か claude）を書いてください", path, name)
+			return nil, fmt.Errorf("%s: ログイン「%s」に、起動するコマンド（codexかclaude）を書いてください", path, name)
 		}
 	}
 	if _, ok := list.Logins[list.Default]; list.Default != "" && !ok {
-		return nil, fmt.Errorf("%s: default の「%s」が、logins にありません", path, list.Default)
+		return nil, fmt.Errorf("%s: defaultの「%s」が、loginsにありません", path, list.Default)
 	}
 	for kind, selection := range list.Schedule {
 		if kind != "codex" && kind != "claude" {
-			return nil, fmt.Errorf("%s: schedule の種類は codex か claude で書いてください", path)
+			return nil, fmt.Errorf("%s: scheduleの種類はcodexかclaudeで書いてください", path)
 		}
 		for _, name := range []string{selection.Main, selection.Side} {
 			if name != "" {
@@ -137,7 +137,7 @@ func LoadList(path string) (*List, error) {
 // ScheduleCommand selects the configured login without guessing between accounts.
 func (l *List) ScheduleCommand(kind string, side bool) (name string, command []string, err error) {
 	if kind != "codex" && kind != "claude" {
-		return "", nil, fmt.Errorf("予約の実行には codex か claude を指定してください")
+		return "", nil, fmt.Errorf("予約の実行にはcodexかclaudeを指定してください")
 	}
 	if selection := l.Schedule[kind]; side {
 		name = selection.Side
@@ -165,7 +165,7 @@ func (l *List) DefaultCommand(kind string) (name string, command []string, err e
 			continue
 		}
 		if name != "" {
-			return "", nil, fmt.Errorf("%s のログインが複数あります。使うログインの名前を logins.json の default に指定してください", kind)
+			return "", nil, fmt.Errorf("%sのログインが複数あります。使うログインの名前をlogins.jsonのdefaultに指定してください", kind)
 		}
 		name, command = candidate, args
 	}
@@ -222,7 +222,7 @@ func (l *List) Command(name, kind string) ([]string, error) {
 		command = entry.Claude
 	}
 	if len(command) == 0 {
-		return nil, fmt.Errorf("ログイン「%s」に、%s を起動するコマンドが書かれていません", name, kind)
+		return nil, fmt.Errorf("ログイン「%s」に、%sを起動するコマンドが書かれていません", name, kind)
 	}
 	return command, nil
 }

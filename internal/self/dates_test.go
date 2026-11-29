@@ -139,7 +139,7 @@ func TestImprovements(t *testing.T) {
 	}
 	k.DecideImprovement("K2", ImproveSkipped, "", "願いごとでした。")
 	got := k.prompt(k.now(), first, nil, nil, "", false, "")
-	for _, want := range []string{"## 仕組みで直せそうなこと", "<仕組みで直せそうなこと>", "### これまでに出した候補", "タスク T1250 になりました。いまの状態は「完了」です。", "見送りました。願いごとでした。"} {
+	for _, want := range []string{"## 仕組みで直せそうなこと", "<仕組みで直せそうなこと>", "### これまでに出した候補", "タスクT1250になりました。いまの状態は「完了」です。", "見送りました。願いごとでした。"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the prompt lacks %q", want)
 		}

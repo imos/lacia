@@ -194,5 +194,5 @@ func isScheduleDefinition(repoPath string) bool {
 		return file == "routine.md" && task.ValidRoutineID(name)
 	}
 	parts := strings.Split(strings.TrimSuffix(root, "/"), "/")
-	return len(parts) == 3 && parts[0] == "areas" && parts[2] == "routines" && file == "routine.md" && task.ValidRoutineID(name)
+	return len(parts) == 3 && parts[0] == "areas" && parts[2] == "routines" && (file == task.RoutineFile || file == task.RoutineLocalFile) && task.ValidRoutineID(name)
 }

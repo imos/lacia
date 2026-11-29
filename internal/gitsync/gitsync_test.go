@@ -54,7 +54,7 @@ func TestSyncCommitsAndPushes(t *testing.T) {
 	if err := s.Sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if got := run(t, work, "log", "-1", "--format=%s"); strings.TrimSpace(got) != "chore(sync): T1001 の変更を保存" {
+	if got := run(t, work, "log", "-1", "--format=%s"); strings.TrimSpace(got) != "chore(sync): T1001の変更を保存" {
 		t.Errorf("commit message = %q", got)
 	}
 	if got := run(t, remote, "rev-list", "--count", "HEAD"); strings.TrimSpace(got) != "2" {
@@ -67,6 +67,73 @@ func TestSyncCommitsAndPushes(t *testing.T) {
 	}
 	if prepared != 2 {
 		t.Errorf("Prepare ran %d times", prepared)
+	}
+}
+
+func TestRunFinishesTheCurrentSaveBeforeTheFinalSave(t *testing.T) {
+	work := t.TempDir()
+	run(t, work, "init", "--quiet")
+	run(t, work, "config", "user.name", "test")
+	run(t, work, "config", "user.email", "test@example.com")
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(work, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("regular.txt", "regular save\n")
+
+	ctx, cancel := context.WithCancel(t.Context())
+	started := make(chan struct{})
+	final := make(chan struct{})
+	proceed := make(chan struct{}, 1)
+	done := make(chan struct{})
+	saves := 0
+	s := &Syncer{Dir: work, Interval: time.Millisecond, Prepare: func() error {
+		saves++
+		switch saves {
+		case 1:
+			close(started)
+		case 2:
+			close(final)
+		}
+		<-proceed
+		return nil
+	}}
+	go func() {
+		defer close(done)
+		s.Run(ctx)
+	}()
+	defer func() {
+		cancel()
+		close(proceed)
+		<-done
+	}()
+	timeout := time.NewTimer(10 * time.Second)
+	defer timeout.Stop()
+	wait := func(ready <-chan struct{}, phase string) {
+		t.Helper()
+		select {
+		case <-ready:
+		case <-timeout.C:
+			t.Fatalf("timed out waiting for %s", phase)
+		}
+	}
+	wait(started, "regular save")
+	cancel()
+	proceed <- struct{}{}
+	wait(final, "final save")
+	if got := run(t, work, "show", "HEAD:regular.txt"); got != "regular save\n" {
+		t.Errorf("regular save committed %q", got)
+	}
+	write("final.txt", "final save\n")
+	proceed <- struct{}{}
+	wait(done, "shutdown")
+	if got := run(t, work, "show", "HEAD:final.txt"); got != "final save\n" {
+		t.Errorf("final save committed %q", got)
+	}
+	if saves != 2 {
+		t.Errorf("ran %d saves, want 2", saves)
 	}
 }
 
@@ -136,7 +203,7 @@ func TestRepeatedWritesToOneTaskAreGathered(t *testing.T) {
 	if got := strings.TrimSpace(run(t, work, "status", "--porcelain")); got != "" {
 		t.Errorf("changes were left behind: %s", got)
 	}
-	if got := strings.TrimSpace(run(t, work, "log", "-1", "--format=%s")); got != "chore(sync): T1001, T1002 の変更を保存" {
+	if got := strings.TrimSpace(run(t, work, "log", "-1", "--format=%s")); got != "chore(sync): T1001, T1002の変更を保存" {
 		t.Errorf("commit message = %q", got)
 	}
 

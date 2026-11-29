@@ -54,6 +54,9 @@ func (s *serveRun) startSchedules(agents requestRunners) error {
 	deferNewWork := func() bool { return s.draining() || s.restart.pending() }
 	go s.queue.Work(s.ctx, false, sc.unlessStopped(agents.main), deferNewWork)
 	go s.queue.Work(s.ctx, true, sc.unlessStopped(agents.side), deferNewWork)
+	if err := s.tellRoutineChanges(time.Now()); err != nil {
+		slog.Error("builtin routines", "detail", "付属の定期タスクの変化を窓口に知らせられませんでした。", "error", err)
+	}
 	go sc.tick()
 	return nil
 }
@@ -195,8 +198,8 @@ func (sc *serveSchedules) submit(id string, job schedule.Job) error {
 // settle writes what the runs that finished did.
 func (sc *serveSchedules) settle(now time.Time) {
 	dispatch, queue, routineActions := sc.dispatch, sc.queue, sc.actions
-	if err := dispatch.SkipStopped(now); err != nil {
-		slog.Error("schedule stop", "detail", "停止した予約の状況を実行記録に反映できませんでした。", "error", err)
+	if err := dispatch.SkipOver(now); err != nil {
+		slog.Error("schedule stop", "detail", "停止した予約や見送った依頼の状況を実行記録に反映できませんでした。", "error", err)
 	}
 	sc.syncLocalResults()
 	sc.importRemoteResults()
@@ -248,7 +251,11 @@ func (sc *serveSchedules) syncLocalResults() {
 // crash between saving and delivery.
 func (sc *serveSchedules) importRemoteResults() {
 	for _, execution := range sc.dispatch.List("") {
-		if execution.Device == schedule.LocalDevice || execution.Status == "missed" || execution.Status == schedule.Skipped || !execution.Result.Settled {
+		if execution.Request != "" {
+			noticeDeviceResult(sc.queue, execution)
+			continue
+		}
+		if execution.Device == schedule.LocalDevice || execution.Status == schedule.Missed || execution.Status == schedule.Skipped || !execution.Result.Settled {
 			continue
 		}
 		status := request.Done

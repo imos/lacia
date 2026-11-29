@@ -39,21 +39,21 @@ type AttachmentResult struct {
 // Paths are relative to the dedicated export directory, never arbitrary paths.
 func ReadPDF(root, path string) (string, []byte, error) {
 	if !filepath.IsLocal(path) || !pdfName.MatchString(filepath.Base(path)) {
-		return "", nil, errors.New("local/ からの相対パスを指定してください。ファイル名の先頭は半角英数字、末尾は .pdf にしてください。使える文字は半角英数字とピリオド、アンダースコア、ハイフンです")
+		return "", nil, errors.New("local/からの相対パスを指定してください。ファイル名の先頭は半角英数字、末尾は.pdfにしてください。使える文字は半角英数字とピリオド、アンダースコア、ハイフンです")
 	}
 	records, err := disk.OpenRecords(root)
 	if err != nil {
-		return "", nil, errors.New("添付ファイルを探す local ディレクトリーを開けませんでした")
+		return "", nil, errors.New("添付ファイルを探すlocalディレクトリーを開けませんでした")
 	}
 	defer records.Close()
 	dir, err := records.Sub("local")
 	if err != nil {
-		return "", nil, errors.New("添付ファイルを探す local ディレクトリーを開けませんでした")
+		return "", nil, errors.New("添付ファイルを探すlocalディレクトリーを開けませんでした")
 	}
 	defer dir.Close()
 	f, err := dir.Open(path)
 	if err != nil {
-		return "", nil, errors.New("local 内の添付ファイルを開けませんでした")
+		return "", nil, errors.New("local内の添付ファイルを開けませんでした")
 	}
 	defer f.Close()
 	info, err := f.Stat()
@@ -152,7 +152,7 @@ func (r *rest) postPDF(ctx context.Context, channel, filename string, data []byt
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("PDFを送ったときのDiscordの応答は HTTP %d でした。自動では再送しません", resp.StatusCode)
+		return "", fmt.Errorf("PDFを送ったときのDiscordの応答はHTTP %dでした。自動では再送しません", resp.StatusCode)
 	}
 	var out struct {
 		ID          string `json:"id"`

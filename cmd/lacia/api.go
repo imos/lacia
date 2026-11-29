@@ -21,7 +21,7 @@ import (
 // uses the notifier's port-forward to a server on another machine.
 const localAPI = "http://127.0.0.1:18190"
 
-const apiAddressHelp = "lacia serve の接続先が見つかりません。手元で使うときは lacia serve を起動してください。別のサーバーを使うときは、LACIA_API に接続先の URL を指定してください"
+const apiAddressHelp = "lacia serveの接続先が見つかりません。手元で使うときはlacia serveを起動してください。別のサーバーを使うときは、LACIA_APIに接続先のURLを指定してください"
 
 // apiBase resolves an explicit address, a mirror's connection, or the
 // address written by lacia serve while it runs against these records.
@@ -109,7 +109,7 @@ func (api apiClient) request(method, path string, in, out any, timeout time.Dura
 		if json.Unmarshal(data, &e) == nil && e.Error != "" {
 			return &apiStatusError{resp.StatusCode, e.Error}
 		}
-		return &apiStatusError{resp.StatusCode, fmt.Sprintf("サーバーが HTTP %d を返しました", resp.StatusCode)}
+		return &apiStatusError{resp.StatusCode, fmt.Sprintf("サーバーがHTTP %dを返しました", resp.StatusCode)}
 	}
 	if out != nil {
 		return json.Unmarshal(data, out)
@@ -119,9 +119,9 @@ func (api apiClient) request(method, path string, in, out any, timeout time.Dura
 
 func (api apiClient) connectionError(err error) error {
 	if api == localAPI {
-		return fmt.Errorf("サーバー（%s）へつながりませんでした。ポート転送を使っているときは、通知アプリが動いているか、接続の認証が有効かを確かめてください。直接つなぐときは LACIA_API に接続先の URL を指定します。\n%w", api, err)
+		return fmt.Errorf("サーバー（%s）へつながりませんでした。ポート転送を使っているときは、通知アプリが動いているか、接続の認証が有効かを確かめてください。直接つなぐときはLACIA_APIに接続先のURLを指定します。\n%w", api, err)
 	}
-	return fmt.Errorf("サーバー（%s）へつながりませんでした。手元で使うときは、lacia serve が起動しているか、どの URL で待ち受けているかを確かめてください。別のサーバーを使うときは、接続先の URL と、そこまでの通信経路を確かめてください。\n%w", api, err)
+	return fmt.Errorf("サーバー（%s）へつながりませんでした。手元で使うときは、lacia serveが起動しているか、どのURLで待ち受けているかを確かめてください。別のサーバーを使うときは、接続先のURLと、そこまでの通信経路を確かめてください。\n%w", api, err)
 }
 
 func (api apiClient) put(path string, body io.Reader) error {
@@ -146,7 +146,7 @@ func (api apiClient) putOut(path string, body io.Reader, out any) error {
 		if json.Unmarshal(data, &out) == nil && out.Error != "" {
 			return errors.New(out.Error)
 		}
-		return fmt.Errorf("サーバーが HTTP %s を返しました", resp.Status)
+		return fmt.Errorf("サーバーがHTTP %sを返しました", resp.Status)
 	}
 	if out != nil {
 		return json.Unmarshal(data, out)

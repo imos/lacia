@@ -63,7 +63,7 @@ func TestLaunchPrompt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(own, "AGENTS.md を読み") || strings.Contains(own, "lacia rules list") || !strings.Contains(own, "出張で大阪") {
+	if !strings.Contains(own, "AGENTS.mdを読み") || strings.Contains(own, "lacia rules list") || !strings.Contains(own, "出張で大阪") {
 		t.Errorf("unexpected prompt for a repository with its own rules:\n%s", own)
 	}
 }
@@ -158,7 +158,7 @@ done
 			[]string{"claude-personal", "--memory=false"}, false},
 		{"claude passes arguments after separator", "", "claude-personal memory=1\n--\n--memory\n",
 			[]string{"claude-personal", "--", "--memory"}, false},
-		{"malformed boolean", "", "--memory には true か false を指定してください",
+		{"malformed boolean", "", "--memoryにはtrueかfalseを指定してください",
 			[]string{"claude", "--memory=maybe"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

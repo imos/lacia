@@ -34,22 +34,22 @@ func TestRepositoryWithoutTasks(t *testing.T) {
 	write("rules/core.md", "# 自分の決まり\n")
 
 	notes := strings.Join(Check(root, false).Notes, "\n")
-	if strings.Contains(notes, "TODO.md は、消して") || strings.Contains(notes, "S1001 は output: task") || strings.Contains(notes, open.ID+" は閉じていない") {
+	if strings.Contains(notes, "TODO.mdは、消して") || strings.Contains(notes, "S1001はoutput: task") || strings.Contains(notes, open.ID+"は閉じていない") {
 		t.Errorf("a repository with tasks was told about them:\n%s", notes)
 	}
-	if !strings.Contains(notes, "rules/core.md が、実行ファイルの決まり") {
+	if !strings.Contains(notes, "rules/core.mdが、実行ファイルの決まり") {
 		t.Errorf("the replaced core was not pointed out:\n%s", notes)
 	}
 
 	write(task.ConfigFile, `{"format": 2, "areas": ["family"], "id_prefix": "F", "tasks": false}`)
 	report := Check(root, false)
 	notes = strings.Join(report.Notes, "\n")
-	for _, want := range []string{"TODO.md は、消して", "S1001 は output: task", open.ID + " は閉じていない"} {
+	for _, want := range []string{"TODO.mdは、消して", "S1001はoutput: task", open.ID + "は閉じていない"} {
 		if !strings.Contains(notes, want) {
 			t.Errorf("missing %q:\n%s", want, notes)
 		}
 	}
-	if strings.Contains(notes, closed.ID+" は閉じていない") {
+	if strings.Contains(notes, closed.ID+"は閉じていない") {
 		t.Errorf("a closed task was pointed out:\n%s", notes)
 	}
 }

@@ -208,8 +208,8 @@ func TestTaskListsShowWaitingConditionsAndWatchProgress(t *testing.T) {
 		!strings.Contains(later, `<a href="/tasks/T1001">T1001</a>、<a href="/tasks/T1002">T1002</a>終了後要対応`) ||
 		!strings.Contains(later, `class="tag resume">再開条件が未登録</span>`) ||
 		!strings.Contains(later, `href="/tasks/T1002">T1002</a>終了後要対応`) ||
-		!strings.Contains(later, "local-codex への申し送りです。宛先の会話に届くのを待っています。") ||
-		!strings.Contains(later, "score-1 の終了を待っています。開始を待っています。確認の期限は 2026-11-19 06:00") {
+		!strings.Contains(later, "local-codexへの申し送りです。宛先の会話に届くのを待っています。") ||
+		!strings.Contains(later, "score-1の終了を待っています。開始を待っています。確認の期限は2026-11-19 06:00") {
 		t.Fatalf("waiting tasks are missing their conditions: %s", later)
 	}
 	if strings.Contains(homeTaskSection(body, "ongoing"), "親のタスク") {
@@ -218,7 +218,7 @@ func TestTaskListsShowWaitingConditionsAndWatchProgress(t *testing.T) {
 	as(t, h, caller.Caller{}, "POST", "/api/waits/"+id, `{"seen":"running"}`)
 	_, body, _ = get(t, h, "/")
 	if ongoing := homeTaskSection(body, "ongoing"); !strings.Contains(ongoing, "親のタスク") ||
-		!strings.Contains(ongoing, "score-1 の終了を待っています。実行中です") ||
+		!strings.Contains(ongoing, "score-1の終了を待っています。実行中です") ||
 		!strings.Contains(ongoing, "次の確認日時 2026-11-19 04:00以降再開") {
 		t.Fatalf("running job or next check missing: %s", ongoing)
 	}

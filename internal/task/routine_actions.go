@@ -311,7 +311,7 @@ func saveRoutineActionState(doc *Doc, state routineActionState) error {
 		return err
 	}
 	if len(raw)+len(doc.Body) > MaxDocSize {
-		return fmt.Errorf("定期タスクの対応が %s を超えています", HumanSize(MaxDocSize))
+		return fmt.Errorf("定期タスクの対応が%sを超えています", HumanSize(MaxDocSize))
 	}
 	doc.Set(routineActionsField, string(raw))
 	return nil

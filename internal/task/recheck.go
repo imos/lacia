@@ -54,7 +54,7 @@ var everyPattern = regexp.MustCompile(`^([1-9][0-9]{0,3})(h|d)$`)
 func ParseEvery(s string) (time.Duration, error) {
 	m := everyPattern.FindStringSubmatch(strings.TrimSpace(s))
 	if m == nil {
-		return 0, fmt.Errorf("確認の間隔 %q を読めません。1d（毎日）や 3h（3時間ごと）のように、時間（h）か日（d）で書いてください", s)
+		return 0, fmt.Errorf("確認の間隔%qを読めません。1d（毎日）や3h（3時間ごと）のように、時間（h）か日（d）で書いてください", s)
 	}
 	n, _ := strconv.Atoi(m[1])
 	every := time.Duration(n) * time.Hour
@@ -111,7 +111,7 @@ func shortWhen(value string, loc *time.Location) string {
 }
 
 // RecheckLabel says how often the task is looked at and until when, such
-// as "毎日 09:00 に確認（2027-01-15 まで）".
+// as "毎日09:00に確認（2027-01-15まで）".
 func (t Task) RecheckLabel() string {
 	if !t.Rechecks() {
 		return ""
@@ -121,10 +121,10 @@ func (t Task) RecheckLabel() string {
 	if label == "毎日" {
 		timing = label
 		if next, err := ParseWhenIn(t.ResumeOn, t.location()); err == nil {
-			timing += " " + next.Format("15:04") + " に"
+			timing += next.Format("15:04") + "に"
 		}
 	}
-	return timing + "確認（" + t.RecheckUntil + " まで）"
+	return timing + "確認（" + t.RecheckUntil + "まで）"
 }
 
 // RecheckState says what the looks have found so far and when the next one
@@ -137,24 +137,24 @@ func (t Task) RecheckState() string {
 	var parts []string
 	switch {
 	case t.RecheckMissed > 0 && t.RecheckLast != "":
-		parts = append(parts, "前回は確かめられませんでした。最後に確かめられたのは "+shortWhen(t.RecheckLast, loc)+" です")
+		parts = append(parts, "前回は確かめられませんでした。最後に確かめられたのは"+shortWhen(t.RecheckLast, loc)+"です")
 	case t.RecheckMissed > 0:
 		parts = append(parts, "前回は確かめられませんでした")
 	case t.RecheckLast != "":
-		parts = append(parts, shortWhen(t.RecheckLast, loc)+" に確かめたときは、変化がありませんでした")
+		parts = append(parts, shortWhen(t.RecheckLast, loc)+"に確かめたときは、変化がありませんでした")
 	case t.RecheckAsked == "":
 		parts = append(parts, "初回の確認を待っています")
 	}
 	if t.RecheckAsked != "" {
-		parts = append(parts, shortWhen(t.RecheckAsked, loc)+" の回の結果を待っています")
+		parts = append(parts, shortWhen(t.RecheckAsked, loc)+"の回の結果を待っています")
 	}
 	switch {
 	case t.ResumeOn == "":
 	case t.ResumeOn == t.RecheckUntil:
 		// The round after the last one is the deadline itself.
-		parts = append(parts, shortWhen(t.ResumeOn, loc)+" に期限を迎え、「要対応」に出ます")
+		parts = append(parts, shortWhen(t.ResumeOn, loc)+"に期限を迎え、「要対応」に出ます")
 	default:
-		parts = append(parts, "次の確認は "+shortWhen(t.ResumeOn, loc)+" です")
+		parts = append(parts, "次の確認は"+shortWhen(t.ResumeOn, loc)+"です")
 	}
 	return strings.Join(parts, "。") + "。"
 }
@@ -167,7 +167,7 @@ func recheckHelp(id string) string {
 // recheckConflict refuses a condition that cannot go together with the
 // rounds: the next round is the one thing that brings the task back.
 func recheckConflict(id, key string) error {
-	return fmt.Errorf("%s は、外部の変化を繰り返し確かめながら待っています。%s とは一緒に使えません。次の回だけを変えるときは lacia task field %s resume_on \"日時\" を使います。繰り返しの確認をやめて %s で待つときは、lacia task set %s doing で外部待ちを離れてから指定してください", id, key, id, key, id)
+	return fmt.Errorf("%sは、外部の変化を繰り返し確かめながら待っています。%sとは一緒に使えません。次の回だけを変えるときはlacia task field %s resume_on \"日時\" を使います。繰り返しの確認をやめて%sで待つときは、lacia task set %s doingで外部待ちを離れてから指定してください", id, key, id, key, id)
 }
 
 type RecheckRound struct {
@@ -191,13 +191,13 @@ func (s *Store) SetRecheck(ref, every, until, next, actor string) (Task, bool, e
 	loc := s.Location()
 	every = strings.TrimSpace(every)
 	if every == "" {
-		return Task{}, false, errors.New("確認の間隔を --every で指定してください。ふだんは 1d（毎日）にします")
+		return Task{}, false, errors.New("確認の間隔を--everyで指定してください。ふだんは1d（毎日）にします")
 	}
 	if _, err := ParseEvery(every); err != nil {
 		return Task{}, false, err
 	}
 	if strings.TrimSpace(until) == "" {
-		return Task{}, false, errors.New("確認を続ける期限を --until で指定してください。期限が来ると、" + OwnerName + "に続け方を伺うために「要対応」へ出します")
+		return Task{}, false, errors.New("確認を続ける期限を--untilで指定してください。期限が来ると、" + OwnerName + "に続け方をうかがうために「要対応」へ出します")
 	}
 	deadline, err := parseWhenIn(until, loc)
 	if err != nil {
@@ -207,12 +207,12 @@ func (s *Store) SetRecheck(ref, every, until, next, actor string) (Task, bool, e
 	case current.Routine:
 		return Task{}, false, ErrRoutineField
 	case current.Status.Closed():
-		return Task{}, false, fmt.Errorf("%s は、もう閉じています", current.ID)
+		return Task{}, false, fmt.Errorf("%sは、もう閉じています", current.ID)
 	}
 	return s.update(ref, func(doc *Doc, at time.Time) (Event, error) {
 		id := doc.Get("id")
 		if !deadline.After(at) {
-			return Event{}, fmt.Errorf("期限 %s は、もう過ぎています", formatWhenIn(deadline, loc))
+			return Event{}, fmt.Errorf("期限%sは、もう過ぎています", formatWhenIn(deadline, loc))
 		}
 		first := addEvery(at, every)
 		if strings.TrimSpace(next) != "" {
@@ -220,15 +220,15 @@ func (s *Store) SetRecheck(ref, every, until, next, actor string) (Task, bool, e
 				return Event{}, err
 			}
 			if first.Before(at.Truncate(time.Minute)) {
-				return Event{}, fmt.Errorf("最初の確認の日時 %s は、もう過ぎています", formatWhenIn(first, loc))
+				return Event{}, fmt.Errorf("最初の確認の日時%sは、もう過ぎています", formatWhenIn(first, loc))
 			}
 		}
 		if first.After(deadline) {
-			return Event{}, fmt.Errorf("最初の確認（%s）が、期限（%s）より後になります。期限を延ばすか、--next で早い日時を指定してください", formatWhenIn(first, loc), formatWhenIn(deadline, loc))
+			return Event{}, fmt.Errorf("最初の確認（%s）が、期限（%s）より後になります。期限を延ばすか、--nextで早い日時を指定してください", formatWhenIn(first, loc), formatWhenIn(deadline, loc))
 		}
 		for _, key := range []string{"after", "after_run", "review_at", "on_ready"} {
 			if doc.Get(key) != "" {
-				return Event{}, fmt.Errorf("%s には %s が指定されています。繰り返しの確認とは一緒に使えません。先に lacia task field %s %s で外してから、もう1度登録してください", id, key, id, key)
+				return Event{}, fmt.Errorf("%sには%sが指定されています。繰り返しの確認とは一緒に使えません。先にlacia task field %s %sで外してから、もう1度登録してください", id, key, id, key)
 			}
 		}
 		old := Status(doc.Get("status"))
@@ -245,7 +245,7 @@ func (s *Store) SetRecheck(ref, every, until, next, actor string) (Task, bool, e
 		doc.Set("ready_since", "")
 		doc.Set("ready_run_ref", "")
 		e := Event{Type: EventRecheck, Action: RecheckRegistered, By: actor,
-			Text: fmt.Sprintf("外部の変化を確かめながら待ちます。確認は%s、期限は %s です。最初の確認は %s です。", EveryLabel(every), limit, when)}
+			Text: fmt.Sprintf("外部の変化を確かめながら待ちます。確認は%s、期限は%sです。最初の確認は%sです。", EveryLabel(every), limit, when)}
 		if old != Waiting {
 			doc.Set("status", string(Waiting))
 			doc.Set("stopped_at", "")
@@ -306,7 +306,7 @@ func (s *Store) Recheck(now time.Time, pending func(id, asked string) bool) []Re
 				e.Action = RecheckExpired
 				e.Text = fmt.Sprintf("確認の期限（%s）になりました。", snapshot.RecheckUntil)
 				if snapshot.RecheckLast != "" {
-					e.Text += fmt.Sprintf("最後に確かめられたのは %s で、変化はありませんでした。", snapshot.RecheckLast)
+					e.Text += fmt.Sprintf("最後に確かめられたのは%sで、変化はありませんでした。", snapshot.RecheckLast)
 				} else {
 					e.Text += "変化なしと確かめられた回は、ありませんでした。"
 				}
@@ -315,7 +315,7 @@ func (s *Store) Recheck(now time.Time, pending func(id, asked string) bool) []Re
 				e.Action = RecheckMissed
 				e.Text = fmt.Sprintf("確認が%d回続けて、結果を残さずに終わったか、対象を確かめられませんでした。", missed)
 				if snapshot.RecheckLast != "" {
-					e.Text += fmt.Sprintf("最後に確かめられたのは %s です。", snapshot.RecheckLast)
+					e.Text += fmt.Sprintf("最後に確かめられたのは%sです。", snapshot.RecheckLast)
 				}
 				e.Text += "確認の方法を見直していただくために、繰り返しの確認を止めます。"
 			default:
@@ -334,7 +334,7 @@ func (s *Store) Recheck(now time.Time, pending func(id, asked string) bool) []Re
 					doc.Set("recheck_missed", "")
 				}
 				e.Action = RecheckAsked
-				e.Text = fmt.Sprintf("決めてあった確認の回（%s）になりました。別の会話に、読み取りの確認を頼みます。次の回は %s です。", asked, formatWhenIn(following, loc))
+				e.Text = fmt.Sprintf("決めてあった確認の回（%s）になりました。別の会話に、読み取りの確認を頼みます。次の回は%sです。", asked, formatWhenIn(following, loc))
 				if snapshot.RecheckAsked != "" {
 					e.Text += fmt.Sprintf("前の回（%s）は、結果が残りませんでした。", snapshot.RecheckAsked)
 				}
@@ -379,7 +379,7 @@ func (s *Store) Rechecked(ref, result, text, actor string) (Task, bool, error) {
 	switch result {
 	case RecheckSame, RecheckChanged, RecheckUnknown:
 	default:
-		return Task{}, false, fmt.Errorf("確認の結果は same（変化なし）、changed（変化あり）、unknown（確かめられなかった）のどれかで指定してください")
+		return Task{}, false, fmt.Errorf("確認の結果はsame（変化なし）、changed（変化あり）、unknown（確かめられなかった）のどれかで指定してください")
 	}
 	if text == "" {
 		return Task{}, false, errors.New("何を確かめて、どうだったのかを、結果のあとに1〜2文で書いてください")
@@ -388,7 +388,7 @@ func (s *Store) Rechecked(ref, result, text, actor string) (Task, bool, error) {
 	return s.update(ref, func(doc *Doc, at time.Time) (Event, error) {
 		id, status := doc.Get("id"), Status(doc.Get("status"))
 		if status != Waiting || doc.Get("recheck_every") == "" {
-			return Event{}, fmt.Errorf("%s には、繰り返しの確認の登録がありません（状態は「%s」です）。結果は記録していません。履歴に残すときは lacia task note %s を使ってください", id, status.Label(), id)
+			return Event{}, fmt.Errorf("%sには、繰り返しの確認の登録がありません（状態は「%s」です）。結果は記録していません。履歴に残すときはlacia task note %sを使ってください", id, status.Label(), id)
 		}
 		e := Event{Type: EventRecheck, Action: result, By: actor}
 		switch result {

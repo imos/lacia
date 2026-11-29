@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/imos/lacia/internal/notify"
+	"github.com/imos/lacia/internal/request"
 	"github.com/imos/lacia/internal/routine"
 	"github.com/imos/lacia/internal/schedule"
 	"github.com/imos/lacia/internal/task"
@@ -98,15 +99,15 @@ func (s *Server) reportRoutineRun(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, struct{}{})
 }
 
-func (s *Server) routineNotices(w http.ResponseWriter, request *http.Request) {
+func (s *Server) routineNotices(w http.ResponseWriter, req *http.Request) {
 	if s.Routines == nil || s.Schedules == nil {
-		http.NotFound(w, request)
+		http.NotFound(w, req)
 		return
 	}
 	if s.routineActions() {
 		// An older agent would read a task notice as a receipt and give it
 		// a different notification ID. Wait for the explicit opt-in.
-		if request.URL.Query().Get("action") != "1" {
+		if req.URL.Query().Get("action") != "1" {
 			writeJSON(w, http.StatusOK, []notify.RoutineNotice{})
 			return
 		}
@@ -126,11 +127,12 @@ func (s *Server) routineNotices(w http.ResponseWriter, request *http.Request) {
 		}
 
 		for _, r := range state.Receipts {
+			// The chat reaches no device by itself, so the Mac still tells.
 			// The run's assigned reply route is authoritative even after the
 			// definition changes. Do not also deliver its result through the Mac.
-			routed := job.ReplyTo != ""
+			routed := request.Posts(job.ReplyTo)
 			if run, ok := s.findRequest(r.RunID); ok {
-				routed = run.ReplyTo != ""
+				routed = request.Posts(run.ReplyTo)
 			}
 			if routed {
 				continue
@@ -150,7 +152,7 @@ func (s *Server) routineTaskNotices() []notify.RoutineNotice {
 		return out
 	}
 	for _, job := range s.routineJobs() {
-		if !task.ValidRoutineID(job.ID) || job.ReplyTo != "" {
+		if !task.ValidRoutineID(job.ID) || request.Posts(job.ReplyTo) {
 			continue
 		}
 		t, ok := s.routineTask(job.ID)
@@ -196,7 +198,7 @@ func (s *Server) routineNoticeAcknowledged(w http.ResponseWriter, r *http.Reques
 		err = s.Routines.MarkNotified(id, sequence)
 	}
 	if err != nil {
-		http.Error(w, fmt.Sprintf("定期タスク %s の通知を記録できませんでした", id), http.StatusConflict)
+		http.Error(w, fmt.Sprintf("定期タスク%sの通知を記録できませんでした", id), http.StatusConflict)
 		return
 	}
 	s.changed()

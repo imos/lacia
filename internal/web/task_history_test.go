@@ -55,7 +55,7 @@ func TestTaskHistoryViews(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, page, _ := get(t, h, "/tasks/"+item.ID)
-	for _, want := range []string{"これまでの資料", "最後に載っていた日時 2026-11-24 09:07", "確認待ちになった日時 2026-11-24 09:08", "このときの本文", "2026-11-24 09:04 の依頼", "新しい結果", "大きな結果", "日時不明", `value="large.md"`, ">今回</span>"} {
+	for _, want := range []string{"これまでの資料", "最後に載っていた日時2026-11-24 09:07", "確認待ちになった日時2026-11-24 09:08", "このときの本文", "2026-11-24 09:04の依頼", "新しい結果", "大きな結果", "日時不明", `value="large.md"`, ">今回</span>"} {
 		if code != 200 || !strings.Contains(page, want) {
 			t.Errorf("task lacks %q (%d)", want, code)
 		}
@@ -94,7 +94,7 @@ func TestTaskHistoryViews(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, page, _ = get(t, h, "/tasks/"+item.ID)
-	if code != 200 || !strings.Contains(page, "確認待ちになった日時 日時不明") {
+	if code != 200 || !strings.Contains(page, "確認待ちになった日時は分かりません") {
 		t.Error("a reviewing task without history should show an unknown review date")
 	}
 }

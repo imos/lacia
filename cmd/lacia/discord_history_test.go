@@ -66,8 +66,8 @@ func TestDiscordReviewLoadsHistoryOnlyForCurrentChannel(t *testing.T) {
 	})
 	r.Reply = res.Reply
 	if err != nil || len(bot.calls) != 2 || bot.calls[0] != [2]string{"250", "90001"} || bot.calls[1] != [2]string{"250", "90000"} ||
-		posted(r) != "分かりました。" {
-		t.Fatalf("history=%v posted=%q err=%v", bot.calls, posted(r), err)
+		r.Posted() != "分かりました。" {
+		t.Fatalf("history=%v Posted=%q err=%v", bot.calls, r.Posted(), err)
 	}
 }
 
@@ -88,17 +88,17 @@ func TestDiscordReviewDoesNotPostIrrelevantOrInternalReplies(t *testing.T) {
 	for _, reply := range []string{"[discord-silent]", "返信する必要を認めません。", "[discord-history 90001]", "[discord-reply]"} {
 		r := discordHistoryRequest()
 		r.Reply = reply
-		if got := posted(r); got != "" {
+		if got := r.Posted(); got != "" {
 			t.Fatalf("%q leaked: %q", reply, got)
 		}
 	}
 	r := discordHistoryRequest()
 	r.Status, r.Reply = request.Failed, "[discord-reply]\n送らないでください。"
-	if got := posted(r); got != "" {
+	if got := r.Posted(); got != "" {
 		t.Fatalf("failed ambient request leaked %q", got)
 	}
 	r.DiscordReviewReply, r.Status, r.Reply = false, request.Done, "直接のお返事です。"
-	if got := posted(r); got != r.Reply {
+	if got := r.Posted(); got != r.Reply {
 		t.Fatalf("direct mention lost: %q", got)
 	}
 }

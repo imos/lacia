@@ -47,11 +47,11 @@ func TestWriteDocSavesWithoutARequest(t *testing.T) {
 	if advice, _ := json.Marshal(out["advice"]); !strings.Contains(string(advice), "「確認。」で終わる文") {
 		t.Errorf("advice = %s", advice)
 	}
-	if lines, _ := store.HistoryLines(got, 1); !strings.Contains(lines[0], "task.md を書き換えました") || !strings.Contains(lines[0], "local-claude") {
+	if lines, _ := store.HistoryLines(got, 1); !strings.Contains(lines[0], "task.mdを書き換えました") || !strings.Contains(lines[0], "local-claude") {
 		t.Errorf("history = %q", lines)
 	}
 
-	notes := "# T1002 の補足\n\n## ここまでできたら完了\n\n結果を確認したら完了です。\n\n## してよいことと、お尋ねすること\n\nわたしが結果を整えます。\n\n## 決まったこと\n\n- 結果は表で出します。\n"
+	notes := "# T1002の補足\n\n## ここまでできたら完了\n\n結果を確認したら完了です。\n\n## してよいことと、お尋ねすること\n\nわたしが結果を整えます。\n\n## 決まったこと\n\n- 結果は表で出します。\n"
 	if code, out = putDoc(h, claude, "/api/tasks/T1002/doc?name=notes.md", notes); code != 200 || len(out["advice"].([]any)) != 0 {
 		t.Fatalf("notes: %d %v", code, out)
 	}
@@ -82,7 +82,7 @@ func TestWriteDocSavesWithoutARequest(t *testing.T) {
 	as(t, h, codex, "POST", "/api/tasks/T1001", `{"status":"doing"}`)
 	parent := "## いまの状況\n\n進めています。\n\n## 次にすること\n\nわたしが続けます。\n"
 	code, out = putDoc(h, claude, "/api/tasks/T1001/doc?name=task.md", parent)
-	if warning, _ := out["warning"].(string); code != 200 || !strings.Contains(warning, "いま work-codex が進めています") {
+	if warning, _ := out["warning"].(string); code != 200 || !strings.Contains(warning, "いまwork-codexが進めています") {
 		t.Errorf("owned by another: %d %v", code, out)
 	}
 	if code, out = putDoc(h, codex, "/api/tasks/T1001/doc?name=task.md", parent); code != 200 || out["warning"] != "" {

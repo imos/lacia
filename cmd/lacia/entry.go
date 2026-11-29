@@ -20,7 +20,7 @@ func runOpen(args []string) error {
 		return err
 	}
 	if runtime.GOOS != "darwin" {
-		return fmt.Errorf("この端末では、ブラウザーを開けません。%s をブラウザーで開いてください", page)
+		return fmt.Errorf("この端末では、ブラウザーを開けません。%sをブラウザーで開いてください", page)
 	}
 	_, err = program.Open().Output(context.Background(), "", page)
 	return err
@@ -68,6 +68,6 @@ func runShell(args []string) error {
 	if err := os.Chdir(root); err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "記録の場所（%s）で、シェルを開きます。exit で、元の場所に戻ります。\n", root)
+	fmt.Fprintf(os.Stderr, "記録の場所（%s）で、シェルを開きます。exitで、元の場所に戻ります。\n", root)
 	return program.Shell().Replace(nil, lastWins(append(os.Environ(), "PWD="+root)))
 }

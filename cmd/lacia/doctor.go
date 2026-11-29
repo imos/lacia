@@ -20,10 +20,10 @@ func runDoctor(args []string) error {
 	fs := commandFlags("doctor")
 	root := fs.String("root", "", "記録のリポジトリー")
 	state := fs.String("state", "", "この記録を使うサーバーの状態ディレクトリー。指定すると会話の最終利用も点検します")
-	links := fs.Bool("links", false, "Markdown の相対リンクの先があるかも確かめます")
+	links := fs.Bool("links", false, "Markdownの相対リンクの先があるかも確かめます")
 	config := fs.String("config", "", "サーバーの設定ファイルです。指定すると、祝日の表示設定も点検します")
 	profile := fs.String("profile", "", "サーバーの設定にあるプロファイル")
-	holidays := fs.String("calendar-holidays", "jp", "日本の祝日を表示するときは jp、表示しないときは off を指定します")
+	holidays := fs.String("calendar-holidays", "jp", "日本の祝日を表示するときはjp、表示しないときはoffを指定します")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -36,7 +36,7 @@ func runDoctor(args []string) error {
 			return err
 		}
 	} else if *profile != "" {
-		return fmt.Errorf("--profile は --config と一緒に使ってください")
+		return fmt.Errorf("--profileは--configと一緒に使ってください")
 	}
 	if conf := filepath.Join(dir, recordsConfig); fileExists(conf) {
 		if _, err := (configSource{path: conf, only: "calendar-holidays"}).apply(fs); err != nil {

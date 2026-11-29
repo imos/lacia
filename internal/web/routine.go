@@ -161,6 +161,9 @@ type routinePage struct {
 	Executions     []schedule.Execution
 	PromptHTML     template.HTML
 	DefinitionURL  string
+	// Definition tells which parts come with lacia and which are the records'.
+	Definition schedule.Definition
+	Source     string
 	// RoutineTask is the task of the routine (task.md in its directory),
 	// shown at the top of the page. nil when the routine has none.
 	RoutineTask *routineTaskPart
@@ -244,6 +247,17 @@ func (s *Server) routineTaskPart(t task.Task, lines []task.Line) *routineTaskPar
 	part.Warnings = append(task.Check(t, s.Store.Files(t)), task.Lint(t.Body)...)
 	part.Warnings = append(part.Warnings, s.Store.FileWarnings(t)...)
 	return part
+}
+
+// apiRoutineDefinition gives lacia schedules the definition this server runs.
+func (s *Server) apiRoutineDefinition(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	definition, ok := schedule.Define(s.Store.Root(), id, s.Store.Location())
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": fmt.Sprintf("%sという定期タスクは見つかりません", id)})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"text": definition.Text(s.Version, s.Now())})
 }
 
 type routineList struct {
@@ -422,6 +436,9 @@ func (s *Server) routine(w http.ResponseWriter, r *http.Request) {
 	if definition != "" {
 		page.DefinitionURL = "/files/" + escapePath(definition)
 	}
+	if page.Definition, ok = schedule.Define(s.Store.Root(), job.Name, s.Store.Location()); ok {
+		page.Source = page.Definition.Source(s.Version)
+	}
 	if t, ok := s.routineTask(job.Name); ok && (!page.ActionsEnabled || s.Store.KeepsTasks()) {
 		lines := taskEvents(s.Store.Root(), t)
 		page.RoutineTask = s.routineTaskPart(t, lines)
@@ -521,7 +538,7 @@ func (s *Server) setRoutineStatus(w http.ResponseWriter, r *http.Request) {
 	t, changed, err := s.Store.SetStatus(id, task.Status(r.FormValue("status")), "Web", r.FormValue("note"))
 	switch {
 	case errors.Is(err, task.ErrNotFound):
-		s.fail(w, http.StatusNotFound, "この定期タスクには、状態を変えるための task.md がまだありません。")
+		s.fail(w, http.StatusNotFound, "この定期タスクには、状態を変えるためのtask.mdがまだありません。")
 		return
 	case err != nil:
 		s.fail(w, http.StatusBadRequest, err.Error())
@@ -641,7 +658,7 @@ func (s *Server) routineReceipt(w http.ResponseWriter, r *http.Request) {
 	if page.ActionsEnabled && page.Receipt.Summary == "" {
 		page.Receipt.Summary = execution.Summary
 	}
-	s.render(w, 200, "routine-receipt", fmt.Sprintf("%s 受付 %d", job.Title, sequence), page)
+	s.render(w, 200, "routine-receipt", fmt.Sprintf("%s受付%d", job.Title, sequence), page)
 }
 
 func (s *Server) completeRoutine(w http.ResponseWriter, r *http.Request) {

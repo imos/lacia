@@ -61,7 +61,7 @@ func TestLogWritesOneFilePerDayInJapanTime(t *testing.T) {
 
 	want := `# 2026-11-18（水）のDiscordのやり取り
 
-Discord で受け取った発言とわたしの投稿を、サーバーが元の言葉で記録します。書き留めもこのログに残す設定なら、同じ日のファイルに入ります。時刻は JST で表示します。` + "`>`" + ` で始まる行が本文です。このファイルは手で書き換えないでください。
+Discordで受け取った発言とわたしの投稿を、サーバーが元の言葉で記録します。書き留めもこのログに残す設定なら、同じ日のファイルに入ります。時刻はJSTで表示します。` + "`>`" + `で始まる行が本文です。このファイルは手で書き換えないでください。
 
 ## 08:15 Xさん（#lacia） <!-- message:11 -->
 
@@ -181,10 +181,10 @@ func TestNoticesAreToldApartFromWhatWasSaid(t *testing.T) {
 	work := Notices(records(t, t.TempDir()), "")
 	work.Add(Notice(when, "", "T1054", "おすすめが通りませんでした。\n急ぎすぎたのかもしれません。"))
 	work.Add(Notice(when, "", "T1054", "おすすめが通りませんでした。\n急ぎすぎたのかもしれません。")) // the same note
-	work.Add(Notice(when.Add(time.Minute), "佐藤さん", "", "もう少し、自分の意見を言って構いません。"))
+	work.Add(Notice(when.Add(time.Minute), "佐藤さん", "", "もう少し、自分の意見を言ってかまいません。"))
 	want := `# 2026-11-18（水）の書き留め
 
-サーバーは、わたしの書き留め（` + "`lacia notice`" + `）と、「わたしのこと」について伝えていただいた言葉を、元の文面のまま記録します。時刻は JST で表示します。` + "`>`" + ` で始まる行が本文です。このファイルは手で書き換えないでください。
+サーバーは、わたしの書き留め（` + "`lacia notice`" + `）と、「わたしのこと」について伝えていただいた言葉を、元の文面のまま記録します。時刻はJSTで表示します。` + "`>`" + `で始まる行が本文です。このファイルは手で書き換えないでください。
 
 ## 21:05 レイシアの書き留め（タスク T1054） <!-- notice:1795003500000000000 -->
 
@@ -193,7 +193,7 @@ func TestNoticesAreToldApartFromWhatWasSaid(t *testing.T) {
 
 ## 21:06 佐藤さんが「わたしのこと」について伝えた言葉 <!-- notice:1795003560000000000 -->
 
-> もう少し、自分の意見を言って構いません。
+> もう少し、自分の意見を言ってかまいません。
 `
 	if got := readLog(t, work, when); got != want {
 		t.Errorf("notices =\n%s", got)

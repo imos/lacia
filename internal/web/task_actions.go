@@ -74,7 +74,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	if kind == task.ArtifactsDir {
 		s.changed()
 	}
-	http.Redirect(w, r, "/tasks/"+strings.ToUpper(id)+"?flash="+url.QueryEscape(strings.Join(names, "、")+" を "+kind+"/ に置きました。"), http.StatusSeeOther)
+	http.Redirect(w, r, "/tasks/"+strings.ToUpper(id)+"?flash="+url.QueryEscape(strings.Join(names, "、")+" を "+kind+"/に置きました。"), http.StatusSeeOther)
 }
 
 // changeStored removes one stored file, or changes whether the task's
@@ -87,9 +87,9 @@ func (s *Server) changeStored(w http.ResponseWriter, r *http.Request) {
 	case r.FormValue("remove") != "":
 		err, message = s.Store.RemoveFile(id, r.FormValue("remove"), "Web"), "files/"+r.FormValue("remove")+" を消しました。"
 	case r.FormValue("keep") == "1":
-		err, message = s.Store.SetPinned(id, true), "タスクを閉じたあとも files/ のファイルを残します。"
+		err, message = s.Store.SetPinned(id, true), "タスクを閉じたあともfiles/のファイルを残します。"
 	default:
-		err, message = s.Store.SetPinned(id, false), "files/ のファイルを残す指定を外しました。"
+		err, message = s.Store.SetPinned(id, false), "files/のファイルを残す指定を外しました。"
 	}
 	if err != nil {
 		s.fail(w, http.StatusBadRequest, err.Error())
@@ -135,7 +135,7 @@ func (s *Server) apiWriteDoc(w http.ResponseWriter, r *http.Request) {
 	id, name := r.PathValue("id"), r.URL.Query().Get("name")
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, task.MaxDocSize+1))
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "文書を読み取れませんでした。保存できる文書のサイズは " + task.HumanSize(task.MaxDocSize) + " までです"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "文書を読み取れませんでした。保存できる文書のサイズは" + task.HumanSize(task.MaxDocSize) + "までです"})
 		return
 	}
 	s.Store.Refresh(id)
@@ -183,7 +183,7 @@ func (s *Server) setAfter(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.changed()
-	message := "待つタスクに " + strings.Join(t.After, "、") + " を指定しました。"
+	message := "待つタスクに" + strings.Join(t.After, "、") + "を指定しました。"
 	if len(t.After) == 0 {
 		message = "待つタスクの指定を外しました。"
 	}
@@ -210,7 +210,7 @@ func (s *Server) setAfterRun(w http.ResponseWriter, r *http.Request) {
 	}
 	message := "定期タスクの指定を外しました。"
 	if name != "" {
-		message = "定期タスク " + name + " の次の実行を待ちます。"
+		message = "定期タスク" + name + "の次の実行を待ちます。"
 	}
 	http.Redirect(w, r, "/tasks/"+t.ID+"?flash="+url.QueryEscape(message), http.StatusSeeOther)
 }
@@ -218,7 +218,7 @@ func (s *Server) setAfterRun(w http.ResponseWriter, r *http.Request) {
 // start asks Lacia to begin a task that became ready, without the user
 // having to write a request.
 func (s *Server) start(w http.ResponseWriter, r *http.Request) {
-	saved, _, err := s.accept(request.Request{Source: "Web", TaskID: r.PathValue("id"), Text: "Webの「着手を頼む」からの依頼です。このタスクに着手してください。"}, "")
+	saved, _, err := s.accept(request.Request{Source: "Web", TaskID: r.PathValue("id"), ReplyTo: request.Chat, Text: "Webの「着手を頼む」からの依頼です。このタスクに着手してください。"}, "")
 	if err != nil {
 		s.fail(w, http.StatusBadRequest, err.Error())
 		return
@@ -235,7 +235,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 // for the user. If the request cannot be queued, the task asks for review
 // instead, so that it is not forgotten.
 func (s *Server) StartReady(t task.Task) {
-	req := request.Request{Source: "あらかじめ決めた条件", TaskID: t.ID, Text: "タスクの着手条件がそろったので、サーバーがこの依頼を送りました。タスクの「次にすること」と補足を読んで進めてください。待っていた条件は履歴で確かめられます。指定の日時を大きく過ぎているときは、いま始めても依頼の目的を果たせるか、先に確かめてください。"}
+	req := request.Request{Source: request.Scheduled, TaskID: t.ID, ReplyTo: request.Chat, Text: "タスクの着手条件がそろったので、サーバーがこの依頼を送りました。タスクの「次にすること」と補足を読んで進めてください。待っていた条件は履歴で確かめられます。指定の日時を大きく過ぎているときは、いま始めても依頼の目的を果たせるか、先に確かめてください。"}
 	to, err := s.targetReady(t)
 	if err == nil {
 		if to.Place != "" && to.Place != s.Place {
@@ -264,7 +264,7 @@ func (s *Server) setOnReady(w http.ResponseWriter, r *http.Request) {
 	if value != "" {
 		message = "条件がそろったら、わたしが着手します。"
 		if to, _ := task.ReadyDestination(value); to != "" {
-			message = "条件がそろったら、" + to + " の会話へ着手を頼みます。"
+			message = "条件がそろったら、" + to + "の会話へ着手を頼みます。"
 		}
 	}
 	t, _, err := s.Store.SetField(r.PathValue("id"), "on_ready", value, "Web")
@@ -305,7 +305,7 @@ func (s *Server) setSchedule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.changed()
-	message := "着手の条件に " + when + " を指定しました。"
+	message := "着手の条件に" + when + "を指定しました。"
 	if when == "" {
 		message = "日時の指定を外しました。"
 	}

@@ -252,7 +252,7 @@ func (d *Dir) fail(action, name string, err error) error {
 // removed and not followed.
 func RemoveTools(path string) error {
 	if filepath.Base(path) != ".lacia" && os.Getenv("LACIA_HOME") != path {
-		return fmt.Errorf("%s は道具の置き場所ではないので、消しません", path)
+		return fmt.Errorf("%sは道具の置き場所ではないので、消しません", path)
 	}
 	return os.RemoveAll(path)
 }

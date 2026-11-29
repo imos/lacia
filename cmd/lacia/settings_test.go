@@ -39,7 +39,7 @@ func TestSettingsDocumentFollowsTable(t *testing.T) {
 		}
 	}
 	line := recordsLine()
-	start := strings.Index(doc, "記録のリポジトリーの `.lacia/serve.conf` で指定できるのは")
+	start := strings.Index(doc, "記録のリポジトリーの`.lacia/serve.conf`で指定できるのは")
 	end := start + strings.Index(doc[start:], "\n\n")
 	if start < 0 || !strings.HasPrefix(doc[end+2:], "`") {
 		t.Fatal("the document has no list of the settings the records may set")
@@ -65,7 +65,7 @@ func recordsLine() string {
 			names = append(names, "`"+s.name+"`")
 		}
 	}
-	return "記録のリポジトリーの `.lacia/serve.conf` で指定できるのは、次の" + strconv.Itoa(len(names)) + "個です。\n\n" + strings.Join(names, "、")
+	return "記録のリポジトリーの`.lacia/serve.conf`で指定できるのは、次の" + strconv.Itoa(len(names)) + "個です。\n\n" + strings.Join(names, "、")
 }
 
 // The table is sound: names are unique, defaults have a kind the flags
@@ -137,7 +137,7 @@ func TestLoadServeConfig(t *testing.T) {
 	if !c.stale || *c.str("config") != old || *c.str("label") != "端末" || *c.str("self") != off || *c.str("addr") != "127.0.0.1:2" {
 		t.Fatalf("stale=%v config=%q label=%q self=%q addr=%q", c.stale, *c.str("config"), *c.str("label"), *c.str("self"), *c.str("addr"))
 	}
-	if c.origin["addr"] != "コマンドライン" || !strings.Contains(c.origin["label"], "serve.conf の2行目") || !strings.Contains(c.origin["self"], ".lacia/serve.conf の2行目") || c.origin["self-model"] != "" {
+	if c.origin["addr"] != "コマンドライン" || !strings.Contains(c.origin["label"], "serve.confの2行目") || !strings.Contains(c.origin["self"], ".lacia/serve.confの2行目") || c.origin["self-model"] != "" {
 		t.Fatalf("origin = %v", c.origin)
 	}
 	if !strings.Contains(nightSummary(c), "self = off") {

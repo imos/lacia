@@ -190,7 +190,7 @@ func (r *rest) do(ctx context.Context, method, path string, body, out any) error
 			continue
 		}
 		if resp.StatusCode >= 300 {
-			return fmt.Errorf("Discordが %s %s に %d を返しました", method, strings.Split(path, "?")[0], resp.StatusCode)
+			return fmt.Errorf("Discordが%s %sに%dを返しました", method, strings.Split(path, "?")[0], resp.StatusCode)
 		}
 		if out != nil && len(data) > 0 {
 			return json.Unmarshal(data, out)

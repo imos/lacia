@@ -48,7 +48,7 @@ func TestARecheckIsRegisteredAskedAndRecordedThroughTheAPI(t *testing.T) {
 	if got.Status != task.Waiting || !got.Rechecks() || got.ResumeOn != when {
 		t.Fatalf("registered: %+v", got)
 	}
-	label := "毎日 " + first.Format("15:04") + " に確認（2999-01-01 まで）"
+	label := "毎日" + first.Format("15:04") + "に確認（2999-01-01まで）"
 	_, page, _ := get(t, handler, "/tasks/"+id)
 	for _, want := range []string{label, got.RecheckState(), `action="/tasks/T1001/recheck"`} {
 		if !strings.Contains(page, want) {
@@ -85,7 +85,7 @@ func TestARecheckIsRegisteredAskedAndRecordedThroughTheAPI(t *testing.T) {
 	}
 	prompt := request.Prompt(look)
 	for _, want := range []string{"対象のタスク: T1001", "確かめる時刻（" + when + "）", "対象を読み取って結果を記録してください", "外部への送信、投稿、書き込み、設定の変更はしません",
-		"lacia task rechecked T1001 same", "lacia task rechecked T1001 changed", "lacia task rechecked T1001 unknown", "lacia task field T1001 resume_on", "確認は毎日で、期限は 2999-01-01 です"} {
+		"lacia task rechecked T1001 same", "lacia task rechecked T1001 changed", "lacia task rechecked T1001 unknown", "lacia task field T1001 resume_on", "確認は毎日で、期限は2999-01-01です"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("the look is not told %q:\n%s", want, prompt)
 		}
@@ -156,7 +156,7 @@ func TestTheTaskPageRegistersARecheck(t *testing.T) {
 		t.Fatalf("registered from the page: %+v", got)
 	}
 	_, page, _ := get(t, handler, "/tasks/"+id)
-	if !strings.Contains(page, `<option value="3h" selected>3時間ごと</option>`) || !strings.Contains(page, "3時間ごとに確認（2999-01-01 まで）") {
+	if !strings.Contains(page, `<option value="3h" selected>3時間ごと</option>`) || !strings.Contains(page, "3時間ごとに確認（2999-01-01まで）") {
 		t.Error("the page does not show what was registered")
 	}
 	if rec := post(handler, "/tasks/"+id+"/recheck", "", url.Values{"every": {"10m"}, "until": {"2999-01-01"}}); rec.Code != http.StatusBadRequest {

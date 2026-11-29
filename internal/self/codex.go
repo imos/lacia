@@ -53,7 +53,7 @@ var codexFeaturesOff = []string{"apps", "plugins", "image_generation", "multi_ag
 
 // errUnguarded marks a night the guard could not be made for. The night is
 // not run without it, and not tried again until the next night.
-var errUnguarded = errors.New("Codex で、記録の中の読ませない場所を守る仕組みを作れませんでした。守りのないままでは動かさないので、今夜の夜の処理を止めました")
+var errUnguarded = errors.New("Codexで、記録の中の読ませない場所を守る仕組みを作れませんでした。守りのないままでは動かさないので、今夜の夜の処理を止めました")
 
 func unguarded(format string, args ...any) error {
 	return fmt.Errorf("%w（%s）", errUnguarded, fmt.Sprintf(format, args...))
@@ -135,7 +135,7 @@ func (n CodexNight) start(ctx context.Context) (*codexSession, error) {
 	// Codex reads the settings, instructions and skills of the project it
 	// starts in; inside the records, the conversations could write them.
 	if rel, err := filepath.Rel(n.Root, n.Scratch.Path()); err == nil && filepath.IsLocal(rel) {
-		return nil, unguarded("作業用のディレクトリー %s が、記録の中にあります", n.Scratch.Path())
+		return nil, unguarded("作業用のディレクトリー%sが、記録の中にあります", n.Scratch.Path())
 	}
 	scratch := n.Scratch
 	work := filepath.Join(scratch.Path(), codexScratch)
@@ -241,7 +241,7 @@ func (s *codexSession) prepare(n CodexNight, work string) error {
 	// The sandbox runs Codex itself to start each command.
 	exe, err := executableOf(s.cmd.Process.Pid)
 	if err != nil {
-		return unguarded("Codex の実行ファイルの場所が分かりませんでした: %v", err)
+		return unguarded("Codexの実行ファイルの場所が分かりませんでした: %v", err)
 	}
 	readable := []string{filepath.Dir(exe), filepath.Join(work, "cwd")}
 	if real, err := filepath.EvalSymlinks(exe); err == nil {
@@ -254,7 +254,7 @@ func (s *codexSession) prepare(n CodexNight, work string) error {
 		} `json:"config"`
 	}
 	if err := s.call("config/read", map[string]string{"cwd": filepath.Join(work, "cwd")}, &settings); err != nil {
-		return unguarded("Codex の設定を読めませんでした: %v", err)
+		return unguarded("Codexの設定を読めませんでした: %v", err)
 	}
 	mcp := map[string]any{}
 	for name := range settings.Config.MCP {
@@ -286,7 +286,7 @@ func (s *codexSession) prepare(n CodexNight, work string) error {
 	}
 	for _, source := range started.Instructions {
 		if rel, err := filepath.Rel(n.Root, source); err == nil && filepath.IsLocal(rel) {
-			return unguarded("記録の中の %s が、会話への指示として読み込まれました", rel)
+			return unguarded("記録の中の%sが、会話への指示として読み込まれました", rel)
 		}
 	}
 	return s.checkTools()
@@ -312,7 +312,7 @@ func (s *codexSession) checkGuard(work string) error {
 	}
 	for _, name := range []string{"denied/canary", "key.pem"} {
 		if code, out, err := run("/bin/cat", filepath.Join(probe, name)); err == nil && (code == 0 || strings.Contains(out, probeDenied)) {
-			return unguarded("読ませない試しのファイル %s を、守りの中で読めました", name)
+			return unguarded("読ませない試しのファイル%sを、守りの中で読めました", name)
 		}
 	}
 	written := filepath.Join(probe, "written")
@@ -346,7 +346,7 @@ func (s *codexSession) checkTools() error {
 		}
 		for _, server := range page.Data {
 			if server.Status != "disabled" {
-				return unguarded("外部の道具（MCP）の %s を止められませんでした", server.Name)
+				return unguarded("外部の道具（MCP）の%sを止められませんでした", server.Name)
 			}
 		}
 		if cursor = page.Next; cursor == "" {
@@ -370,7 +370,7 @@ func (s *codexSession) read() (rpcMessage, error) {
 	var msg rpcMessage
 	err := s.events.Decode(&msg)
 	if errors.Is(err, io.EOF) {
-		err = errors.New("Codex が返事を返す前に終了しました")
+		err = errors.New("Codexが返事を返す前に終了しました")
 	}
 	return msg, err
 }
@@ -392,7 +392,7 @@ func (s *codexSession) call(method string, params, result any) error {
 			continue
 		}
 		if msg.Error != nil {
-			return fmt.Errorf("Codex が %s を受け付けませんでした: %s", method, msg.Error.Message)
+			return fmt.Errorf("Codexが%sを受け付けませんでした: %s", method, msg.Error.Message)
 		}
 		if result == nil {
 			return nil
@@ -446,7 +446,7 @@ func (s *codexSession) turn(prompt string) (string, error) {
 		if s.ended.Error != nil {
 			detail = s.ended.Error.Message
 		}
-		return "", fmt.Errorf("Codex の応答を得られませんでした（%s）: %s", s.ended.Status, clip(detail, 600))
+		return "", fmt.Errorf("Codexの応答を得られませんでした（%s）: %s", s.ended.Status, clip(detail, 600))
 	}
 	return s.reply, nil
 }

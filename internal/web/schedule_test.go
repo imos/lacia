@@ -36,7 +36,7 @@ func TestSchedulePage(t *testing.T) {
 		t.Errorf("troubles = %s", body)
 	}
 	status, body, _ := get(t, h, "/routines/github")
-	if status != http.StatusOK || !strings.Contains(body, "予約の設定に問題があります。形式2では schedules/ の定義は実行しません。") {
+	if status != http.StatusOK || !strings.Contains(body, "予約の設定に問題があります。形式2ではschedules/の定義は実行しません。") {
 		t.Errorf("page %d:\n%s", status, body)
 	}
 	if status, _, _ = get(t, h, "/routines/none"); status != http.StatusNotFound {

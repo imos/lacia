@@ -16,7 +16,7 @@ import (
 // conversation, to check that this machine's Codex speaks the protocol.
 func runCodexProbe(args []string) error {
 	fs := commandFlags("codex-probe")
-	command := fs.String("command", "codex", "Codex を起動するコマンド")
+	command := fs.String("command", "codex", "Codexを起動するコマンド")
 	workspace := fs.String("workspace", "", "作業ディレクトリー")
 	state := fs.String("state", "", "接続用のファイルを置くディレクトリー")
 	timeout := fs.Duration("timeout", 3*time.Minute, "待つ時間")
@@ -53,19 +53,19 @@ func runCodexProbe(args []string) error {
 // request starts them again with the current environment.
 func runCodexStop(args []string) error {
 	fs := commandFlags("codex-stop")
-	state := fs.String("state", "", "サーバーの --state と同じディレクトリー")
+	state := fs.String("state", "", "サーバーの--stateと同じディレクトリー")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *state == "" {
-		return errors.New("--state を指定してください")
+		return errors.New("--stateを指定してください")
 	}
 	for _, name := range []string{"codex", "codex-side"} {
 		if err := codex.StopServer(*state + "/" + name); err != nil {
 			fmt.Fprintf(os.Stderr, "%s: %v\n", name, err)
 			continue
 		}
-		fmt.Printf("%s の Codex を止めました。\n", name)
+		fmt.Printf("%sのCodexを止めました。\n", name)
 	}
 	return nil
 }

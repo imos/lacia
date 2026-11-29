@@ -434,11 +434,11 @@ func TestConfirmedDayExpansionAndInterpretedPoint(t *testing.T) {
 			detail = d
 		}
 	}
-	if detail.Time != "11月10日(火) 13:30" || detail.Duration != "" || len(detail.Flags) != 1 || detail.Flags[0].Text != "わたしの解釈" {
+	if detail.Time != "11月10日(火)13:30" || detail.Duration != "" || len(detail.Flags) != 1 || detail.Flags[0].Text != "わたしの解釈" {
 		t.Errorf("point detail = %+v", detail)
 	}
 	for _, d := range v.Details {
-		if d.EventID == "trip" && d.Time != "終日 11月11日(水) 〜 11月13日(金)" {
+		if d.EventID == "trip" && d.Time != "終日11月11日(水) 〜 11月13日(金)" {
 			t.Errorf("trip detail time = %q", d.Time)
 		}
 	}

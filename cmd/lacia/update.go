@@ -28,7 +28,7 @@ func runUpdate(args []string) error {
 	}
 	defer tools.Close()
 	src := filepath.Join(tools.Path(), "src")
-	if !fileExists(src) {
+	if !pathExists(src) {
 		if _, err := program.Curl().Output(ctx, "", "--proto", "=https", "--tlsv1.2", "-fsSL", "-o", filepath.Join(tools.Path(), "tmp", "install.sh"), "--create-dirs", installScript); err != nil {
 			return fmt.Errorf("導入のスクリプトを取得できませんでした: %w", err)
 		}
@@ -39,7 +39,7 @@ func runUpdate(args []string) error {
 	if changes, err := git.Output(ctx, src, "status", "--porcelain"); err != nil {
 		return err
 	} else if len(strings.TrimSpace(string(changes))) > 0 {
-		fmt.Printf("%s に手元の変更があるので、取得せずに、いまあるものをビルドします。\n", src)
+		fmt.Printf("%sに手元の変更があるので、取得せずに、いまあるものをビルドします。\n", src)
 	} else if _, err := git.Output(ctx, src, "rev-parse", "--abbrev-ref", "@{upstream}"); err == nil {
 		if err := attached(git.Command(ctx, "pull", "--ff-only"), src); err != nil {
 			return err
@@ -73,15 +73,15 @@ func runUninstall(args []string) error {
 	src := filepath.Join(dir, "src")
 	if info, err := os.Lstat(src); err == nil && info.IsDir() {
 		if changes, _ := program.Git().Output(ctx, src, "status", "--porcelain"); len(strings.TrimSpace(string(changes))) > 0 && !*yes {
-			return fmt.Errorf("%s に、コミットしていない変更があります。残すものを別の場所へ移してから実行するか、消してよければ --yes を付けてください", src)
+			return fmt.Errorf("%sに、コミットしていない変更があります。残すものを別の場所へ移してから実行するか、消してよろしければ--yesを付けてください", src)
 		}
 	}
-	fmt.Printf("次のものを消します。記録（%s）と、GitHub のリポジトリーは残します。\n  ログインのときにサーバーを起動する登録\n  %s\n  ~/.local/bin/lacia のリンク\n", orNone(root), dir)
+	fmt.Printf("次のものを消します。記録（%s）と、GitHubのリポジトリーは残します。\n  ログインのときにサーバーを起動する登録\n  %s\n  ~/.local/bin/lacia のリンク\n", orNone(root), dir)
 	if notifierInstalled() {
 		fmt.Println("  通知アプリと、その設定")
 	}
 	if !*yes {
-		answer, err := newAsker().ask("消してよければ、yes と入力してください。", "", "--yes")
+		answer, err := newAsker().ask("消してよろしければ、yesと入力してください。", "", "--yes")
 		if err != nil {
 			return err
 		}

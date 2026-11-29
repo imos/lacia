@@ -78,7 +78,7 @@ func TestTalkingToTheHomeMode(t *testing.T) {
 		t.Fatalf("tell from the page = %d %s", rec.Code, rec.Body.String())
 	}
 	told := sent.Recent(0, "", true)
-	if len(told) != 1 || told[0].Status != request.Queued || told[0].Source != "Web から家庭モードへ（返事は Discord にも）" {
+	if len(told) != 1 || told[0].Status != request.Queued || told[0].Source != "Webから家庭モードへ（返事はDiscordにも）" {
 		t.Fatalf("record on the task side = %+v", told)
 	}
 	got, ok := homeQueue.Get(inboxPrefix + told[0].ID)
@@ -109,7 +109,7 @@ func TestTalkingToTheHomeMode(t *testing.T) {
 	// With the labels of the settings, the wording is what it was when the
 	// labels were written in the code.
 	const marked = "仕事モードのレイシアが書いた伝言です。オーナーさん本人の言葉ではありません。" +
-		"あなたの返事は、オーナーさんの Web の画面（仕事モード）に表示されます。Discord には投稿されません。\n\n引き継いだ件は、来週になります。"
+		"あなたの返事は、オーナーさんのWebの画面（仕事モード）に表示されます。Discordには投稿されません。\n\n引き継いだ件は、来週になります。"
 	if notice.Text != marked || notice.Source != "仕事モード" {
 		t.Errorf("message wording changed: %q\n%s", notice.Source, notice.Text)
 	}

@@ -34,7 +34,7 @@ func (s *serveRun) startSelf() error {
 	keeper := &self.Keeper{Location: store.Location(), Records: store.Records(), Name: filepath.FromSlash(selfPath), State: state, Label: *c.str("label"), PeerLabel: s.peerLabel, ChatSide: s.answers, At: at, People: *c.str("people")}
 	// The nightly launcher owns the permission and workspace flags.
 	if len(strings.Fields(*c.str("self-claude"))) > 1 {
-		return errors.New("--self-claude には Claude Code の実行ファイルだけを指定してください。引数は付けられません")
+		return errors.New("--self-claudeにはClaude Codeの実行ファイルだけを指定してください。引数は付けられません")
 	}
 	night := nightAgentOf(c)
 	if err := night.checkChoice(); err != nil {
@@ -65,7 +65,7 @@ func (s *serveRun) startSelf() error {
 	if prompt := *c.str("self-tidy-prompt"); prompt != "" {
 		text, err := os.ReadFile(prompt)
 		if err != nil {
-			return fmt.Errorf("--self-tidy-prompt の文書を読めませんでした: %w", err)
+			return fmt.Errorf("--self-tidy-promptの文書を読めませんでした: %w", err)
 		}
 		keeper.TidyPrompt = string(text)
 	}

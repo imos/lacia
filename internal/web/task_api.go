@@ -96,7 +96,7 @@ func (s *Server) apiUpdate(w http.ResponseWriter, r *http.Request) {
 	changed := false
 	switch {
 	case in.Claim && !known:
-		err = errors.New("担当する会話を特定できませんでした。Codex か Claude の会話から実行してください")
+		err = errors.New("担当する会話を特定できませんでした。CodexかClaudeの会話から実行してください")
 	case in.Claim || (known && in.Status == string(task.Doing) && warning == ""):
 		var set task.Task
 		if set, changed, err = s.Store.Claim(id, task.Owner{Label: sess.Label(), Session: sess.Key}, actor, in.Note); err == nil && changed && before.Status != task.Doing {
@@ -137,7 +137,7 @@ func (s *Server) apiUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 		err, changed = s.Store.Log(id, note), true
 	default:
-		err = errors.New("更新する内容に合わせて、status、claim、field、log、recheck、rechecked のいずれかを指定してください")
+		err = errors.New("更新する内容に合わせて、status、claim、field、log、recheck、recheckedのいずれかを指定してください")
 	}
 	if errors.Is(err, task.ErrNotFound) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})

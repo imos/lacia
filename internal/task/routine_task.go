@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/imos/lacia/internal/builtin"
 )
 
 // A routine may keep a task of its own: task.md in the routine's directory
@@ -23,9 +25,9 @@ var RoutineStatuses = []Status{Doing, Waiting, Review}
 // RoutineStatusNames lists them the way messages name them.
 const RoutineStatusNames = "doing, waiting, review"
 
-var ErrRoutineStatus = errors.New("定期タスクのタスクの状態は、進行中（doing）、待機（waiting）、確認待ち（review）のどれかにしてください。定期タスクを止めるときは、routine.md の enabled を false にします")
+var ErrRoutineStatus = errors.New("定期タスクのタスクの状態は、進行中（doing）、待機（waiting）、確認待ち（review）のどれかにしてください。定期タスクを止めるときは、定義（routine.md。付属の定期タスクではroutine.local.md）のenabledをfalseにします")
 
-var ErrRoutineField = errors.New("定期タスクのタスクでは、冒頭の項目を変えられません。題名と止めるかどうかは routine.md の title と enabled で、状態は lacia task set で変えます")
+var ErrRoutineField = errors.New("定期タスクのタスクでは、冒頭の項目を変えられません。題名と止めるかどうかは定義（routine.md。付属の定期タスクで変えられるのは、routine.local.mdのenabledだけです）で、状態はlacia task setで変えます")
 
 // RoutineStatus reports whether a routine's task may have the status.
 func (s Status) RoutineStatus() bool {
@@ -44,15 +46,16 @@ func routineTaskDir(dir string) bool {
 	return len(parts) == 4 && parts[0] == "areas" && parts[2] == "routines" && ValidRoutineID(parts[3])
 }
 
-// routineTitle reads the title of the routine in dir from its routine.md.
-// The definition may hold fields a task does not, so only the title line of
-// the front matter is read. A routine without one is called by its ID.
+// routineTitle reads the title of the routine in dir from its routine.md, or
+// from the definition that comes with lacia. The definition may hold fields a
+// task does not, so only the title line of the front matter is read. A routine
+// without one is called by its ID.
 func routineTitle(root, dir, id string) string {
-	data, err := os.ReadFile(filepath.Join(root, dir, "routine.md"))
-	if err != nil {
-		return id
+	text := builtin.Text(id)
+	if data, err := os.ReadFile(filepath.Join(root, dir, RoutineFile)); err == nil {
+		text = string(data)
 	}
-	rest, ok := strings.CutPrefix(strings.ReplaceAll(string(data), "\r\n", "\n"), "---\n")
+	rest, ok := strings.CutPrefix(strings.ReplaceAll(text, "\r\n", "\n"), "---\n")
 	if !ok {
 		return id
 	}
@@ -75,13 +78,11 @@ func (s *Store) routineDirOf(id string) (area, dir string, ok bool) {
 	if !ValidRoutineID(id) {
 		return "", "", false
 	}
-	for _, a := range s.areas {
-		d := filepath.ToSlash(filepath.Join(RoutineBase(a), id))
-		if info, err := os.Stat(filepath.Join(s.root, d, "routine.md")); err == nil && info.Mode().IsRegular() {
-			return a, d, true
-		}
+	area, err := findRoutine(s.root, s.areas, id)
+	if err != nil {
+		return "", "", false
 	}
-	return "", "", false
+	return area, filepath.ToSlash(filepath.Join(RoutineBase(area), id)), true
 }
 
 // loadRoutineTask reads the task of a routine whose task.md appeared after
@@ -109,6 +110,18 @@ func (s *Store) loadRoutineTask(ref string) bool {
 	return true
 }
 
+// LogRoutine adds a line to the history of a routine, whether or not it has a
+// task.
+func (s *Store) LogRoutine(id string, e Event) error {
+	_, dir, ok := s.routineDirOf(id)
+	if !ok {
+		return fmt.Errorf("%w: %s", ErrNotFound, id)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.record(dir, s.now().In(s.Location()), e)
+}
+
 // createRoutineTask writes the first task.md of a routine: the front matter
 // the server keeps (id, created, and the status, which starts as waiting)
 // and the body given. A body that breaks the shape is refused before any
@@ -124,7 +137,7 @@ func (s *Store) createRoutineTask(id, content, actor string) (Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.tasks[id] != nil {
-		return Task{}, fmt.Errorf("%s は、すでに %s で使われています", id, s.tasks[id].Dir)
+		return Task{}, fmt.Errorf("%sは、すでに%sで使われています", id, s.tasks[id].Dir)
 	}
 	now := s.now().In(s.Location())
 	doc := Doc{Body: content}
@@ -141,7 +154,7 @@ func (s *Store) createRoutineTask(id, content, actor string) (Task, error) {
 	// CreateNew keeps a task.md that another writer made in the meantime.
 	name := filepath.Join(dir, TaskFile)
 	if err := s.records.CreateNew(name, []byte(doc.String()), 0o644); errors.Is(err, fs.ErrExist) {
-		return Task{}, fmt.Errorf("%s の task.md が、ほかの書き込みで先に作られました。lacia task show %s で読み直してから、もう1度保存してください", id, id)
+		return Task{}, fmt.Errorf("%sのtask.mdが、ほかの書き込みで先に作られました。lacia task show %sで読み直してから、もう1度保存してください", id, id)
 	} else if err != nil {
 		s.records.Remove(name)
 		return Task{}, err
@@ -151,7 +164,7 @@ func (s *Store) createRoutineTask(id, content, actor string) (Task, error) {
 		return Task{}, err
 	}
 	written := Event{Type: EventFile, By: actor, Action: "wrote", Path: TaskFile, Bytes: ptr(int64(len(content))), SHA256: docHash(content),
-		Text: fmt.Sprintf("%s を書き換えました（%s）。", TaskFile, HumanSize(int64(len(content))))}
+		Text: fmt.Sprintf("%sを書き換えました（%s）。", TaskFile, HumanSize(int64(len(content))))}
 	if err := s.record(dir, now, written); err != nil {
 		return Task{}, err
 	}

@@ -78,7 +78,7 @@ func (h Handover) Late(now time.Time) bool {
 	return (h.State == Queued || h.State == Delivered) && (!h.Ended.IsZero() || now.Sub(h.Created) >= Grace)
 }
 func (h Handover) Stale(now time.Time) bool { return h.Runnable() && now.Sub(h.Created) >= StartWithin }
-func (h Handover) Target() string           { return fmt.Sprintf("%s からの申し送り", h.From) }
+func (h Handover) Target() string           { return fmt.Sprintf("%sからの申し送り", h.From) }
 func (h Handover) Outcome() string          { return h.Then }
 
 // StatusText describes delivery without implying a change to the task.

@@ -29,13 +29,13 @@ func ParseDoc(src string) (Doc, error) {
 	src = strings.ReplaceAll(src, "\r\n", "\n")
 	rest, ok := strings.CutPrefix(src, "---\n")
 	if !ok {
-		return Doc{}, fmt.Errorf("1行目に --- がありません")
+		return Doc{}, fmt.Errorf("1行目に---がありません")
 	}
 	var d Doc
 	for {
 		line, after, found := strings.Cut(rest, "\n")
 		if !found && line == "" {
-			return Doc{}, fmt.Errorf("冒頭の項目が --- で閉じられていません")
+			return Doc{}, fmt.Errorf("冒頭の項目が---で閉じられていません")
 		}
 		rest = after
 		if line == "---" {
@@ -50,10 +50,10 @@ func ParseDoc(src string) (Doc, error) {
 		}
 		value, err := unquote(strings.TrimSpace(value))
 		if err != nil {
-			return Doc{}, fmt.Errorf("冒頭の項目 %s: %w", key, err)
+			return Doc{}, fmt.Errorf("冒頭の項目%s: %w", key, err)
 		}
 		if d.Has(key) {
-			return Doc{}, fmt.Errorf("冒頭に項目 %s が2回あります", key)
+			return Doc{}, fmt.Errorf("冒頭に項目%sが2回あります", key)
 		}
 		d.Fields = append(d.Fields, Field{key, value})
 	}
@@ -147,7 +147,7 @@ func unquote(v string) (string, error) {
 			}
 			i++
 			if i == len(inner) {
-				return "", fmt.Errorf("%s で、末尾のバックスラッシュに続く文字がありません", v)
+				return "", fmt.Errorf("%sで、末尾のバックスラッシュに続く文字がありません", v)
 			}
 			switch inner[i] {
 			case 'n':

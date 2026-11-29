@@ -28,10 +28,10 @@ func runAsk(args []string) error {
 		return err
 	}
 	if *resume != "" && (*taskID != "" || *area != "" || *keepStatus || len(fs.Args()) > 0) {
-		return errors.New("--resume と一緒に、依頼の文章、--task、--area、--keep-status は指定できません")
+		return errors.New("--resumeと一緒に、依頼の文章、--task、--area、--keep-statusは指定できません")
 	}
 	if *keepStatus && *taskID == "" {
-		return errors.New("--keep-status には --task で既存のタスクを指定してください")
+		return errors.New("--keep-statusには--taskで既存のタスクを指定してください")
 	}
 	text := strings.Join(fs.Args(), " ")
 	if *resume == "" && (text == "-" || text == "") {
@@ -55,11 +55,11 @@ func runAsk(args []string) error {
 	}
 	var saved request.Request
 	if err := apiCall("POST", "/api/requests", map[string]string{"id": *id, "text": text, "task": *taskID, "area": *area, "source": *source, "status_policy": policy, "resume": *resume}, &saved); err != nil {
-		return fmt.Errorf("%w\n届いたかどうか分からないときは、--id %s を付けて同じ内容を送り直してください。同じIDの依頼は1件として受け付けます", err, *id)
+		return fmt.Errorf("%w\n届いたかどうか分からないときは、--id %sを付けて同じ内容を送り直してください。同じIDの依頼は1件として受け付けます", err, *id)
 	}
-	receipt := fmt.Sprintf("依頼 %s を受け付けました。", saved.ID)
+	receipt := fmt.Sprintf("依頼%sを受け付けました。", saved.ID)
 	if saved.TaskID != "" {
-		receipt += fmt.Sprintf("タスクは %s です。", saved.TaskID)
+		receipt += fmt.Sprintf("タスクは%sです。", saved.TaskID)
 	}
 	fmt.Fprintln(os.Stderr, receipt)
 	if !*wait {

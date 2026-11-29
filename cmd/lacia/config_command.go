@@ -19,7 +19,7 @@ var release string
 // runVersion tells the version and the commit the binary was built from.
 func runVersion(args []string) error {
 	if len(args) > 0 {
-		return fmt.Errorf("lacia version は引数を取りません")
+		return fmt.Errorf("lacia versionは引数を取りません")
 	}
 	name := release
 	if name == "" {
@@ -60,7 +60,7 @@ func runConfig(args []string) error {
 		recordsFile += "（ありません）"
 	}
 	fmt.Printf("端末の設定: %s\n記録の設定: %s\n道具の置き場所: %s\n\n", machine, recordsFile, home.Dir(os.Getenv))
-	fmt.Printf("夜の処理\n  %s\n  これは、いまのシェルの PATH で Claude Code と Codex を探した結果です。サーバーは、サーバーの PATH で探します。\n", nightSummary(c))
+	fmt.Printf("会話の道具\n  %s\n\n夜の処理\n  %s\n  これは、いまのシェルのPATHでClaude CodeとCodexを探した結果です。サーバーは、サーバーのPATHで探します。\n", agentsSummary(c), nightSummary(c))
 	fmt.Print("\n値のあとのかっこは、その値を決めた場所です。かっこのない値は、既定のままです。\n")
 	group := ""
 	for _, s := range serveSettings {
@@ -112,7 +112,7 @@ func noticeOldPlaces(args []string, out io.Writer, terminal bool) {
 	if tools.CreateNew(filepath.Join("state", "old-places-told"), nil, 0o600) != nil {
 		return
 	}
-	fmt.Fprintln(out, oldPlacesText(moves)+"\n  この知らせは、1度だけ出します。lacia config でも読めます。")
+	fmt.Fprintln(out, oldPlacesText(moves)+"\n  この知らせは、1度だけ出します。lacia configでも読めます。")
 }
 
 func isTerminal(f *os.File) bool {

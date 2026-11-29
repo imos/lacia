@@ -98,7 +98,7 @@ func TestTidyWiringLogsTellsAndLetsGoOnlyAfterAnAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "\n## 19:00 Xさん（#lacia） <!-- message:1 -->\n\n> 木曜日の夕方は、迎えに行けません。\n" +
-		"\n## 23:59 夜の整理（その日の話題と、覚えておく候補） <!-- tidy:2026-11-16 -->\n\n> 話題: 木曜日のお迎え\n>\n> 覚えておく候補（提案です。元の記録を確かめ、必要な内容を memory/ に書きます）\n> - Xさんは、木曜日の夕方は迎えに行けないそうです。（11月16日 19:00、Xさん）\n" +
+		"\n## 23:59 夜の整理（その日の話題と、覚えておく候補） <!-- tidy:2026-11-16 -->\n\n> 話題: 木曜日のお迎え\n>\n> 覚えておく候補（提案です。元の記録を確かめ、必要な内容をmemory/に書きます）\n> - Xさんは、木曜日の夕方は迎えに行けないそうです。（11月16日 19:00、Xさん）\n" +
 		"\n（サーバーが夜の整理で書き足しました。その日の記録の末尾と分かるように、見出しの時刻を23:59にしています。）\n"
 	if !strings.HasSuffix(string(data), want) || saved != 2 {
 		t.Errorf("saves asked = %d, log =\n%s", saved, data)

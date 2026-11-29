@@ -122,19 +122,19 @@ func runSelf(args []string) error {
 			return errors.New("今回は「わたしのこと」の書き直しを見送りました。" + night.Reason)
 		}
 	}
-	return errors.New("夜の処理を65分待ちましたが、結果はまだ分かりません。Web の「レイシアのこと」で確かめてください")
+	return errors.New("夜の処理を65分待ちましたが、結果はまだ分かりません。Webの「レイシアのこと」で確かめてください")
 }
 
 // showTidyDay reads the archived topic and candidates from the current server.
 func showTidyDay(day string) error {
 	if parsed, err := time.Parse(time.DateOnly, day); err != nil || parsed.Format(time.DateOnly) != day {
-		return errors.New("日付は YYYY-MM-DD の形で指定してください")
+		return errors.New("日付はYYYY-MM-DDの形で指定してください")
 	}
 	var got self.TidyDay
 	if err := apiCall("GET", "/api/self/tidy/"+day, nil, &got); err != nil {
 		return err
 	}
-	fmt.Printf("# %s の夜の整理\n", got.Day)
+	fmt.Printf("# %sの夜の整理\n", got.Day)
 	if got.Topic != "" {
 		fmt.Printf("\n## 話題\n\n%s\n", got.Topic)
 	}
@@ -168,7 +168,7 @@ func runSelfImprove(args []string) error {
 			state := "タスクにするか、まだ決まっていません"
 			switch c.Outcome {
 			case self.ImproveTask:
-				state = "タスク " + c.Task + " になりました"
+				state = "タスク" + c.Task + "になりました"
 			case self.ImproveSkipped:
 				state = "見送りました。" + c.Note
 			}
@@ -201,9 +201,9 @@ func runSelfImprove(args []string) error {
 		return err
 	}
 	if got.Outcome == self.ImproveTask {
-		fmt.Fprintf(os.Stderr, "候補 %s の対応をタスク %s で進めることを記録しました。\n", got.ID, got.Task)
+		fmt.Fprintf(os.Stderr, "候補%sの対応をタスク%sで進めることを記録しました。\n", got.ID, got.Task)
 	} else {
-		fmt.Fprintf(os.Stderr, "候補 %s を見送ったことを記録しました。\n", got.ID)
+		fmt.Fprintf(os.Stderr, "候補%sを見送ったことを記録しました。\n", got.ID)
 	}
 	return nil
 }

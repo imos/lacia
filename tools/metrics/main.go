@@ -54,7 +54,7 @@ type snapshot struct {
 }
 
 func main() {
-	base := flag.String("base", "", "比べる版（Git のコミットやブランチ）。省くと、いまの数だけを出します")
+	base := flag.String("base", "", "比べる版（Gitのコミットやブランチ）。省くと、いまの数だけを出します")
 	flag.Parse()
 	if err := run(*base, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "metrics: "+err.Error())
@@ -72,7 +72,7 @@ func run(base string, out io.Writer) error {
 		if before, err = measureRevision(base); err != nil {
 			// A push that starts a branch has no usable base; the numbers
 			// of the head are still worth showing.
-			fmt.Fprintf(out, "比べる版 %s を読めなかったので、いまの数だけを出します（%v）。\n\n", base, err)
+			fmt.Fprintf(out, "比べる版%sを読めなかったので、いまの数だけを出します（%v）。\n\n", base, err)
 			before = nil
 		}
 	}
@@ -81,16 +81,16 @@ func run(base string, out io.Writer) error {
 	if summary := os.Getenv("GITHUB_STEP_SUMMARY"); summary != "" {
 		f, err := os.OpenFile(summary, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 		if err != nil {
-			return fmt.Errorf("検査の結果の要約 %s を開けませんでした: %w", summary, err)
+			return fmt.Errorf("検査の結果の要約%sを開けませんでした: %w", summary, err)
 		}
 		defer f.Close()
 		if _, err := io.WriteString(f, report); err != nil {
-			return fmt.Errorf("検査の結果の要約 %s に書けませんでした: %w", summary, err)
+			return fmt.Errorf("検査の結果の要約%sに書けませんでした: %w", summary, err)
 		}
 	}
 	if before != nil && os.Getenv("GITHUB_ACTIONS") == "true" {
 		for _, f := range newlyLong(head, before) {
-			fmt.Fprintf(out, "::warning file=%s,line=%d::%s が %d 行になりました。分けない理由を、変更の説明に書いてください。\n", f.File, f.Line, f.Key, f.Lines)
+			fmt.Fprintf(out, "::warning file=%s,line=%d::%sが%d行になりました。分けない理由を、変更の説明に書いてください。\n", f.File, f.Line, f.Key, f.Lines)
 		}
 	}
 	return nil
@@ -256,7 +256,7 @@ func newlyLong(head, before *snapshot) []function {
 
 func format(head, before *snapshot, base string) string {
 	var b strings.Builder
-	b.WriteString("## コードの数（テストを除く Go）\n\n")
+	b.WriteString("## コードの数（テストを除くGo）\n\n")
 	if before == nil {
 		b.WriteString("| 見るもの | いま |\n| --- | ---: |\n")
 		fmt.Fprintf(&b, "| 行数 | %d |\n", head.Lines)
@@ -264,7 +264,7 @@ func format(head, before *snapshot, base string) string {
 		fmt.Fprintf(&b, "| %d行以上の関数 | %d |\n", longFunction, len(head.Long))
 		fmt.Fprintf(&b, "| %d行以上のファイル | %d |\n", longFile, len(head.Files))
 	} else {
-		fmt.Fprintf(&b, "比べた版は `%s` です。\n\n", base)
+		fmt.Fprintf(&b, "比べた版は`%s`です。\n\n", base)
 		b.WriteString("| 見るもの | 前 | いま | 増減 |\n| --- | ---: | ---: | ---: |\n")
 		row := func(name string, was, now int) {
 			fmt.Fprintf(&b, "| %s | %d | %d | %+d |\n", name, was, now, now-was)

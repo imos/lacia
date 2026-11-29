@@ -94,14 +94,14 @@ func agendaPeriod(now time.Time, period, from, until string) (time.Time, time.Ti
 		}
 		begin, err := parseDate(from, now.Location())
 		if err != nil {
-			return zero, zero, errors.New("開始日は YYYY-MM-DD で指定してください")
+			return zero, zero, errors.New("開始日はYYYY-MM-DDで指定してください")
 		}
 		end := begin.AddDate(0, 0, 1)
 		if until != "" {
 			end, err = parseDate(until, now.Location())
 		}
 		if err != nil || !end.After(begin) || end.After(begin.AddDate(0, 0, 7)) {
-			return zero, zero, errors.New("終了日は開始日の翌日から7日後までを YYYY-MM-DD で指定してください")
+			return zero, zero, errors.New("終了日は開始日の翌日から7日後までをYYYY-MM-DDで指定してください")
 		}
 		return begin, end, nil
 	}
@@ -113,7 +113,7 @@ func agendaPeriod(now time.Time, period, from, until string) (time.Time, time.Ti
 	case "week":
 		return today, today.AddDate(0, 0, 7), nil
 	default:
-		return zero, zero, errors.New("period は today、tomorrow、week のいずれかを指定してください")
+		return zero, zero, errors.New("periodはtoday、tomorrow、weekのいずれかを指定してください")
 	}
 }
 

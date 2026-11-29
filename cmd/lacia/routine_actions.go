@@ -50,19 +50,19 @@ func (a routineActionRuntime) instruction(job schedule.Job) string {
 		return ""
 	}
 	const receipt = "\n\nサーバーが実行結果とその根拠を受付に保存します。受付に確認済みの印を付ける必要はありません。"
-	const resolved = "以前の用件が解決したら、結果の JSON の resolved に、その用件を matters に書いたときの key を指定できます。"
+	const resolved = "以前の用件が解決したら、結果のJSONのresolvedに、その用件をmattersに書いたときのkeyを指定できます。"
 	if !a.collects(job) {
-		return receipt + "対応が続く用件は、この定期タスクの task.md で追ってください。同じ用件をすでに追っているタスクがあれば、そちらへ引き継いでください。" + resolved
+		return receipt + "対応が続く用件は、この定期タスクのtask.mdで追ってください。同じ用件をすでに追っているタスクがあれば、そちらへ引き継いでください。" + resolved
 	}
-	where := fmt.Sprintf("サーバーが %s の task.md の「実行から分かった対応」にまとめます。", job.ID)
+	where := fmt.Sprintf("サーバーが%sのtask.mdの「実行から分かった対応」にまとめます。", job.ID)
 	if target := job.MattersTask; target != "" {
-		where = fmt.Sprintf("この定期タスクでは、定期タスク %s が用件の引き継ぎ先です。サーバーがその task.md の「実行から分かった対応」にまとめます。引き継ぎ先の定期タスクが取り上げた用件と同じなら、同じ key を使ってください。", target)
+		where = fmt.Sprintf("この定期タスクでは、定期タスク%sが用件の引き継ぎ先です。サーバーがそのtask.mdの「実行から分かった対応」にまとめます。引き継ぎ先の定期タスクが取り上げた用件と同じなら、同じkeyを使ってください。", target)
 		if _, err := a.tasks.Get(target); err == nil {
-			where += fmt.Sprintf("いま追っている用件は `lacia task show %s` で読めます。", target)
+			where += fmt.Sprintf("いま追っている用件は`lacia task show %s`で読めます。", target)
 		}
 	}
-	return receipt + "\n実行のあとも対応が必要な用件は、結果の JSON の matters に書いてください。" + where +
-		"\n通常のタスクを新しく作るのは、この定期タスクの「すること」で、どのタスクを作るか指定されているときだけです。そのタスクへ引き継ぐときや、同じ用件をすでに追っている通常のタスクへ引き継ぐときは、引き継ぎ先を結果の JSON の handoffs に書いてください。" + resolved
+	return receipt + "\n実行のあとも対応が必要な用件は、結果のJSONのmattersに書いてください。" + where +
+		"\n通常のタスクを新しく作るのは、この定期タスクの「すること」で、どのタスクを作るか指定されているときだけです。そのタスクへ引き継ぐときや、同じ用件をすでに追っている通常のタスクへ引き継ぐときは、引き継ぎ先を結果のJSONのhandoffsに書いてください。" + resolved
 }
 
 // mattersTask names the routine whose task collects the matters of id, when
@@ -213,7 +213,7 @@ func runActions(run schedule.Run, ref string) task.RoutineObservation {
 		observation.Resolved = append(observation.Resolved, "matter:"+handoff.Key)
 		observation.Actions = append(observation.Actions, task.RoutineAction{
 			Key: "handoff:" + handoff.Key, Revision: handoff.Revision,
-			Text: "引き継いだ用件は " + handoff.TaskID + " で追います。", Reference: "/tasks/" + handoff.TaskID,
+			Text: "引き継いだ用件は" + handoff.TaskID + "で追います。", Reference: "/tasks/" + handoff.TaskID,
 			LinkedTask: handoff.TaskID,
 		})
 	}
@@ -311,7 +311,7 @@ func (a routineActionRuntime) escalate(t task.Task) error {
 		if !item.Technical || item.Owner || item.Count < 2 {
 			continue
 		}
-		text := fmt.Sprintf("定期タスク「%s」（%s）で、同じ問題が続いています。\n\n%s\n\nこの定期タスクの task.md と実行の記録を読んで、原因を調べてください。本文には、だれが何をするのかと、どんな条件で次に確かめるのかを書いてください。%sの操作が必要だと分かったら、その操作を書き、この定期タスクを「確認待ち」にしてください。", t.Title, t.ID, item.Text, task.OwnerName)
+		text := fmt.Sprintf("定期タスク「%s」（%s）で、同じ問題が続いています。\n\n%s\n\nこの定期タスクのtask.mdと実行の記録を読んで、原因を調べてください。本文には、だれが何をするのかと、どんな条件で次に確かめるのかを書いてください。%sの操作が必要だと分かったら、その操作を書き、この定期タスクを「確認待ち」にしてください。", t.Title, t.ID, item.Text, task.OwnerName)
 		if _, _, err := a.queue.Add(request.Request{ID: routineEscalationID(t.ID, item), Kind: request.System, Source: "定期タスクの対応", Text: text}); err != nil {
 			return err
 		}
@@ -391,7 +391,7 @@ func (a routineActionRuntime) askTrouble(requestID, id string, trouble schedule.
 	if a.queue == nil {
 		return nil
 	}
-	text := fmt.Sprintf("タスク %s の定期実行で問題が起きています。%s\n\nタスクの本文で現状と実行の記録を確かめて、対応をお願いします。", id, trouble.Text)
+	text := fmt.Sprintf("タスク%sの定期実行で問題が起きています。%s\n\nタスクの本文で現状と実行の記録を確かめて、対応をお願いします。", id, trouble.Text)
 	_, _, err := a.queue.Add(request.Request{ID: requestID, Kind: request.System, Source: "定期タスクの対応", Text: text})
 	return err
 }

@@ -81,7 +81,7 @@ var stampPattern = regexp.MustCompile(`^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2
 func parseStamp(value string) (time.Time, float64, error) {
 	m := stampPattern.FindStringSubmatch(strings.ReplaceAll(value, "Z", "+00:00"))
 	if m == nil {
-		return time.Time{}, 0, fmt.Errorf("%q は日時として読めません。日付、時刻、UTCとの時差を指定してください", value)
+		return time.Time{}, 0, fmt.Errorf("%qは日時として読めません。日付、時刻、UTCとの時差を指定してください", value)
 	}
 	num := func(s string) int { n, _ := strconv.Atoi(s); return n }
 	micro := 0
@@ -95,7 +95,7 @@ func parseStamp(value string) (time.Time, float64, error) {
 	year, month, day, hour, minute, second := num(m[1]), num(m[2]), num(m[3]), num(m[4]), num(m[5]), num(m[6])
 	t := time.Date(year, time.Month(month), day, hour, minute, second, micro*1000, time.FixedZone("", offset))
 	if year < 1 || t.Year() != year || int(t.Month()) != month || t.Day() != day || hour > 23 || minute > 59 || second > 59 || num(m[9]) > 23 || num(m[10]) > 59 {
-		return time.Time{}, 0, fmt.Errorf("日時 %q の日付、時刻、UTCとの時差のどれかが範囲外です", value)
+		return time.Time{}, 0, fmt.Errorf("日時%qの日付、時刻、UTCとの時差のどれかが範囲外です", value)
 	}
 	return t, seconds(t), nil
 }

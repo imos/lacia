@@ -39,7 +39,7 @@ func ownedByOther(t task.Task, sess caller.Session, known bool) string {
 	if !known || t.Status != task.Doing || t.OwnerSession == "" || t.OwnerSession == sess.Key {
 		return ""
 	}
-	return fmt.Sprintf("%s は、いま %s が進めています。引き継ぐときは、lacia task claim %s を実行してください。", t.ID, t.Owner, t.ID)
+	return fmt.Sprintf("%sは、いま%sが進めています。引き継ぐときは、lacia task claim %sを実行してください。", t.ID, t.Owner, t.ID)
 }
 
 // SessionRow is one conversation with the tasks it is working on.
@@ -99,10 +99,10 @@ func sessionDetails(sess caller.Session) string {
 		parts = append(parts, "ログイン "+c.Agents[0].Login)
 	}
 	if len(c.Agents) > 0 && c.Agents[0].PID != 0 {
-		parts = append(parts, fmt.Sprintf("プロセス %d", c.Agents[0].PID))
+		parts = append(parts, fmt.Sprintf("プロセス%d", c.Agents[0].PID))
 	}
 	if via := c.Via(); len(via) > 0 {
-		parts = append(parts, strings.Join(via, "、")+" から呼ばれています")
+		parts = append(parts, strings.Join(via, "、")+"から呼ばれています")
 	}
 	return strings.Join(parts, "、")
 }

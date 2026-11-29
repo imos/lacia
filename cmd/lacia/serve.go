@@ -68,6 +68,7 @@ func runServe(args []string) error {
 		if s.queue, err = request.Open(requests); err != nil {
 			return err
 		}
+		s.queue.Location = s.store.Location()
 		agents, err := s.startAgents()
 		if err != nil {
 			return err
@@ -121,7 +122,7 @@ func (s *serveRun) serve(handler http.Handler) error {
 		}()
 	}
 	go restart.run(s.ctx, s.stop, s.restartBusy)
-	slog.Info("serving", "detail", "Web サーバーを起動しました。", "addr", addr, "root", s.dir, "tasks", len(s.store.List()), "version", s.server.Version)
+	slog.Info("serving", "detail", "Webサーバーを起動しました。", "addr", addr, "root", s.dir, "tasks", len(s.store.List()), "version", s.server.Version)
 	if err := srv.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
@@ -137,7 +138,7 @@ const calendarOverridesDefault = ".lacia/calendar-overrides.json"
 // in AGENTS.md. The instructions leave to the rules what the rules of the
 // binary say about these matters, and such a repository may say nothing of
 // them.
-const ownRulesNote = "この会話では、記録の `AGENTS.md` を決まりの本文として使います。「目的に合わせる」「わたしのこと」「ブラウザーで公開ページを読む」について、そこに決まりがなければ、`lacia rules` の該当する節を読んでください。別のプロファイルとのやり取りについても、決まりがなければ `lacia rules peers` を読んでください。内容が食い違うときは `AGENTS.md` に従ってください。\n"
+const ownRulesNote = "この会話では、記録の`AGENTS.md`を決まりの本文として使います。「目的に合わせる」「わたしのこと」「ブラウザーで公開ページを読む」について、そこに決まりがなければ、`lacia rules`の該当する節を読んでください。別のプロファイルとのやり取りについても、決まりがなければ`lacia rules peers`を読んでください。内容が食い違うときは`AGENTS.md`に従ってください。\n"
 
 // windowInstructions fits the instructions of a conversation the server
 // starts to the repository it works in. The text marks where the owner's
@@ -184,6 +185,13 @@ func announceServer(records *disk.Dir, addr net.Addr) func() {
 func fileExists(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && !info.IsDir()
+}
+
+// pathExists reports whether anything is at the path, a directory too:
+// the clone at ~/.lacia/src and the notifier's .app are directories.
+func pathExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 // exchangesSince returns what people said to Lacia after since and what she
@@ -261,7 +269,7 @@ func routeRunner(runners map[string]request.Runner, defaultKind string) request.
 		}
 		run := runners[kind]
 		if run == nil {
-			return "", "", fmt.Errorf("宛先の会話 %q を起動する設定がありません", kind)
+			return "", "", fmt.Errorf("宛先の会話%qを起動する設定がありません", kind)
 		}
 		return run(ctx, text)
 	}

@@ -27,7 +27,7 @@ WORK="$BASE/work"
 if [ -n "${LACIA_BROWSER_ENDPOINT+set}" ]; then
   ENDPOINT="$LACIA_BROWSER_ENDPOINT"
 elif [ -n "${KUBERNETES_SERVICE_HOST:-}" ]; then
-  echo "LACIA_BROWSER_ENDPOINT に、ブラウザーのサーバーのアドレス（例: ws://browser:3000/）を設定してください。" >&2
+  echo "LACIA_BROWSER_ENDPOINTに、ブラウザーのサーバーのアドレス（例：ws://browser:3000/）を設定してください。" >&2
   exit 2
 else
   ENDPOINT=""
@@ -95,9 +95,9 @@ opened() {
   LIMIT=""
   printf '%s\n' "$out" >&2
   if [ -n "$ENDPOINT" ]; then
-    echo "ページを開けませんでした。ブラウザーの Pod（$ENDPOINT）が止まっているか、開いているセッションが上限に達した可能性があります。lacia-browse list でセッションを確かめ、使い終えたものを lacia-browse close で閉じてから、もう1度試してください。" >&2
+    echo "ページを開けませんでした。ブラウザーのPod（$ENDPOINT）が止まっているか、開いているセッションが上限に達した可能性があります。lacia-browse listでセッションを確かめ、使い終えたものをlacia-browse closeで閉じてから、もう1度試してください。" >&2
   else
-    echo "ページを開けませんでした。この環境に Chrome が入っているかを確かめてください。" >&2
+    echo "ページを開けませんでした。この環境にChromeが入っているかを確かめてください。" >&2
   fi
   return 1
 }
@@ -105,7 +105,7 @@ opened() {
 case "${1:-}" in
   read)
     # One page, as text: open, wait for the scripts to settle, print, close.
-    url="${2:?読みたいページの URL を lacia-browse read <URL> の形で指定してください。}"
+    url="${2:?読みたいページのURLをlacia-browse read <URL>の形で指定してください。}"
     SESSION="read-$$"
     trap 'run close >/dev/null 2>&1 || true' EXIT
     opened "$url" || exit 1

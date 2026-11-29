@@ -14,7 +14,7 @@ func restoreScheduledExecution(queue *request.Queue, dispatch *schedule.Dispatch
 	if !ok {
 		return false, nil
 	}
-	if e.Status == "missed" {
+	if e.Status == schedule.Missed {
 		return true, runs.Skip(e.Job, now)
 	}
 	if e.Device == schedule.LocalDevice && !e.Result.Settled {

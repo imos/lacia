@@ -149,7 +149,7 @@ func TestRoutineActionInstructionNamesTheRoutineTask(t *testing.T) {
 	a.testMode(t, "tasks")
 	// The routine has no task.md, and the text must still say where matters go.
 	got := a.instruction(job)
-	for _, want := range []string{"結果の JSON の matters に書いてください", "S1013 の task.md の「実行から分かった対応」にまとめます", "通常のタスクを新しく作るのは",
+	for _, want := range []string{"結果のJSONのmattersに書いてください", "S1013のtask.mdの「実行から分かった対応」にまとめます", "通常のタスクを新しく作るのは",
 		"この定期タスクの「すること」で、どのタスクを作るか指定されているときだけ", "同じ用件をすでに追っている通常のタスクへ引き継ぐとき", "handoffs", "resolved"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in %s", want, got)
@@ -157,7 +157,7 @@ func TestRoutineActionInstructionNamesTheRoutineTask(t *testing.T) {
 	}
 	job.MattersTask = "S1014"
 	got = a.instruction(job)
-	if !strings.Contains(got, "定期タスク S1014 が用件の引き継ぎ先です") || strings.Contains(got, "lacia task show S1014") {
+	if !strings.Contains(got, "定期タスクS1014が用件の引き継ぎ先です") || strings.Contains(got, "lacia task show S1014") {
 		t.Errorf("another routine without a task yet: %s", got)
 	}
 	if _, err := a.tasks.MergeRoutineActions("S1014", task.RoutineObservation{At: time.Now(), Shared: true, Actions: []task.RoutineAction{{Key: "matter:x", Revision: "1", Text: "確かめます。", Owner: true}}}); err != nil {

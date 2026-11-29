@@ -36,7 +36,7 @@ func ParseDestination(value string) (Destination, error) {
 		place, kind = prefix, Claude
 	}
 	if !placeName.MatchString(place) {
-		return Destination{}, fmt.Errorf("宛先 %q は、場所か「場所-種類」の形で書いてください", value)
+		return Destination{}, fmt.Errorf("宛先%qは、場所か「場所-種類」の形で書いてください", value)
 	}
 	return Destination{Place: place, Kind: kind}, nil
 }

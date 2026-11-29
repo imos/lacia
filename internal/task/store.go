@@ -116,7 +116,7 @@ func (cfg Config) KeepsTasks() bool {
 
 // ErrNoTasks is what a repository that keeps no tasks answers to a request
 // to make a task or to move one.
-var ErrNoTasks = errors.New("この記録は、タスクを持たない使い方です（.lacia/config.json の tasks が false）。タスクは作れず、状態も変えられません。続きがあることの残し方は、lacia rules の「タスクを持たない記録」にあります")
+var ErrNoTasks = errors.New("この記録は、タスクを持たない使い方です（.lacia/config.jsonのtasksがfalse）。タスクは作れず、状態も変えられません。続きがあることの残し方は、lacia rulesの「タスクを持たない記録」にあります")
 
 // DefaultOwner is what Lacia calls the person she works for when nobody
 // has told her a name: `lacia init` asks for the real one.
@@ -164,19 +164,19 @@ func LoadConfig(root string) (Config, error) {
 	data, err := os.ReadFile(filepath.Join(root, ConfigFile))
 	if err == nil {
 		if err := json.Unmarshal(data, &cfg); err != nil {
-			return cfg, fmt.Errorf("%s を読めません: %w", ConfigFile, err)
+			return cfg, fmt.Errorf("%sを読めません: %w", ConfigFile, err)
 		}
 	} else if !os.IsNotExist(err) {
 		return cfg, err
 	}
 	if cfg.Format < 0 || cfg.Format > LatestFormat {
-		return cfg, fmt.Errorf("%s の format %d は、この lacia では扱えません。新しい lacia を入れてください", ConfigFile, cfg.Format)
+		return cfg, fmt.Errorf("%sのformat %dは、このlaciaでは扱えません。新しいlaciaを入れてください", ConfigFile, cfg.Format)
 	}
 	if cfg.Timezone == "" {
 		cfg.Timezone = JST.String()
 	}
 	if _, err := time.LoadLocation(cfg.Timezone); err != nil || cfg.Timezone == "Local" {
-		return cfg, fmt.Errorf("%s の timezone %q は IANA のタイムゾーン名で指定してください", ConfigFile, cfg.Timezone)
+		return cfg, fmt.Errorf("%sのtimezone %qはIANAのタイムゾーン名で指定してください", ConfigFile, cfg.Timezone)
 	}
 	if len(cfg.Areas) == 0 {
 		cfg.Areas = DefaultAreas
@@ -185,7 +185,7 @@ func LoadConfig(root string) (Config, error) {
 		cfg.IDPrefix = Prefix
 	}
 	if len(cfg.IDPrefix) != 1 || cfg.IDPrefix[0] < 'A' || cfg.IDPrefix[0] > 'Z' {
-		return cfg, fmt.Errorf("%s の id_prefix は英大文字1つにしてください", ConfigFile)
+		return cfg, fmt.Errorf("%sのid_prefixは英大文字1つにしてください", ConfigFile)
 	}
 	return cfg, nil
 }
@@ -194,7 +194,7 @@ func LoadConfig(root string) (Config, error) {
 // lacia doctor tells it instead of checking their shape.
 func (c Config) RequireCurrentFormat() error {
 	if c.Format < LatestFormat {
-		return fmt.Errorf("この記録は形式%dです。この lacia は形式%dの記録だけを扱います。形式%dへ移すには、lacia migrate が入っている 2026-11-28 より前の版を使ってください", c.Format, LatestFormat, LatestFormat)
+		return fmt.Errorf("この記録は形式%dです。このlaciaは形式%dの記録だけを扱います。形式%dへ移すには、lacia migrateが入っている2026-11-28より前の版を使ってください", c.Format, LatestFormat, LatestFormat)
 	}
 	return nil
 }
@@ -225,6 +225,9 @@ func Open(root string, areas ...string) (*Store, error) {
 func (s *Store) AreaLabel(area string) string {
 	if label := s.labels[area]; label != "" {
 		return label
+	}
+	if area == SystemArea {
+		return "システム"
 	}
 	return area
 }
@@ -282,10 +285,13 @@ func (s *Store) Areas() []string { return s.areas }
 func (s *Store) Reload() error {
 	tasks := map[string]*Task{}
 	var problems []Problem
-	for _, area := range s.areas {
-		paths, err := filepath.Glob(filepath.Join(s.root, filepath.FromSlash(s.AreaDir(area)), "tasks", "*", "*", "task.md"))
-		if err != nil {
-			return err
+	for _, area := range routineAreas(s.areas) {
+		var paths []string
+		var err error
+		if contains(s.areas, area) {
+			if paths, err = filepath.Glob(filepath.Join(s.root, filepath.FromSlash(s.AreaDir(area)), "tasks", "*", "*", "task.md")); err != nil {
+				return err
+			}
 		}
 		routines, err := filepath.Glob(filepath.Join(s.root, filepath.FromSlash(RoutineBase(area)), "*", "task.md"))
 		if err != nil {
@@ -299,7 +305,7 @@ func (s *Store) Reload() error {
 			case err != nil:
 				problems = append(problems, Problem{rel, err.Error()})
 			case tasks[t.ID] != nil:
-				problems = append(problems, Problem{rel, fmt.Sprintf("ID %s は %s でも使われています", t.ID, tasks[t.ID].Dir)})
+				problems = append(problems, Problem{rel, fmt.Sprintf("ID %sは%sでも使われています", t.ID, tasks[t.ID].Dir)})
 			default:
 				tasks[t.ID] = t
 			}
@@ -339,7 +345,7 @@ func (s *Store) read(area, dir string) (*Task, error) {
 	}
 	name := filepath.Base(dir)
 	if name != t.ID && !strings.HasPrefix(name, t.ID+"-") {
-		return nil, fmt.Errorf("ディレクトリー名 %s が ID %s で始まっていません", name, t.ID)
+		return nil, fmt.Errorf("ディレクトリー名%sがID %sで始まっていません", name, t.ID)
 	}
 	if info, err := os.Stat(path); err == nil {
 		t.ModTime = info.ModTime()
@@ -374,7 +380,7 @@ func (s *Store) Get(ref string) (Task, error) {
 	if !ok {
 		if routine := strings.ToUpper(strings.TrimSpace(ref)); ValidRoutineID(routine) {
 			if _, _, found := s.routineDirOf(routine); found {
-				return Task{}, fmt.Errorf("%w: %s（定期タスク %s には、まだタスクの本文がありません。lacia task write %s task.md <ファイル> で作れます）", ErrNotFound, ref, routine, routine)
+				return Task{}, fmt.Errorf("%w: %s（定期タスク%sには、まだタスクの本文がありません。lacia task write %s task.md <ファイル> で作れます）", ErrNotFound, ref, routine, routine)
 			}
 		}
 		return Task{}, fmt.Errorf("%w: %s", ErrNotFound, ref)
@@ -462,24 +468,26 @@ func (s *Store) Create(n NewTask) (Task, error) {
 	}
 	title := strings.TrimSpace(n.Title)
 	switch {
+	case n.Area == SystemArea && !contains(s.areas, n.Area):
+		return Task{}, fmt.Errorf("領域%qは、付属の定期タスクだけを置く場所なので、タスクを作れません。%sのどれかを指定してください", n.Area, strings.Join(s.areas, ", "))
 	case !contains(s.areas, n.Area):
-		return Task{}, fmt.Errorf("領域 %q はありません。%s のどれかを指定してください", n.Area, strings.Join(s.areas, ", "))
+		return Task{}, fmt.Errorf("領域%qはありません。%sのどれかを指定してください", n.Area, strings.Join(s.areas, ", "))
 	case title == "" || strings.ContainsAny(title, "\n\r"):
 		return Task{}, errors.New("題名を1行で指定してください")
 	case !n.Status.Valid():
-		return Task{}, fmt.Errorf("%q という状態はありません", n.Status)
+		return Task{}, fmt.Errorf("%qという状態はありません", n.Status)
 	case n.Status == Waiting:
-		return Task{}, fmt.Errorf("%w。タスクは外部待ち（waiting）の状態では作れません。作ったあとで、いつ、何がそろえば戻るのかを登録してから、lacia task set <ID> waiting を実行してください", ErrWaitingNeedsCondition)
+		return Task{}, fmt.Errorf("%w。タスクは外部待ち（waiting）の状態では作れません。作ったあとで、いつ、何がそろえば戻るのかを登録してから、lacia task set <ID> waitingを実行してください", ErrWaitingNeedsCondition)
 	case n.Slug != "" && !slugPattern.MatchString(n.Slug):
-		return Task{}, fmt.Errorf("slug %q には英小文字、数字、ハイフンだけを使えます", n.Slug)
+		return Task{}, fmt.Errorf("slug %qには英小文字、数字、ハイフンだけを使えます", n.Slug)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if n.Parent != "" && s.tasks[n.Parent] == nil {
-		return Task{}, fmt.Errorf("親のタスク %s がありません", n.Parent)
+		return Task{}, fmt.Errorf("親のタスク%sがありません", n.Parent)
 	}
 	if n.Parent != "" && s.tasks[n.Parent].Routine {
-		return Task{}, fmt.Errorf("%s は定期タスクです。親には通常のタスクを指定してください", n.Parent)
+		return Task{}, fmt.Errorf("%sは定期タスクです。親には通常のタスクを指定してください", n.Parent)
 	}
 	next := FirstNumber
 	for id := range s.tasks {
@@ -529,7 +537,7 @@ func (s *Store) SetStatus(ref string, status Status, actor, note string) (Task, 
 		return Task{}, false, ErrNoTasks
 	}
 	if !status.Valid() {
-		return Task{}, false, fmt.Errorf("%q という状態はありません。%s のどれかを指定してください", status, StatusNames)
+		return Task{}, false, fmt.Errorf("%qという状態はありません。%sのどれかを指定してください", status, StatusNames)
 	}
 	current, err := s.Get(ref)
 	if err == nil && current.Routine && !status.RoutineStatus() {
@@ -615,13 +623,13 @@ func (s *Store) Claim(ref string, owner Owner, actor, note string) (Task, bool, 
 		switch {
 		case old != Doing:
 			e.Type, e.From, e.To = EventStatus, string(old), string(Doing)
-			e.Text = fmt.Sprintf("状態を「%s」から「%s」に変えました。担当は %s です。", old.Label(), Doing.Label(), owner.Label)
+			e.Text = fmt.Sprintf("状態を「%s」から「%s」に変えました。担当は%sです。", old.Label(), Doing.Label(), owner.Label)
 		case before == "":
 			e.Type = EventClaimed
-			e.Text = fmt.Sprintf("担当を %s にしました。", owner.Label)
+			e.Text = fmt.Sprintf("担当を%sにしました。", owner.Label)
 		default:
 			e.Type, e.Previous = EventClaimed, before
-			e.Text = fmt.Sprintf("担当を %s から %s に替えました。", before, owner.Label)
+			e.Text = fmt.Sprintf("担当を%sから%sに替えました。", before, owner.Label)
 		}
 		return e, nil
 	})
@@ -642,7 +650,7 @@ func (s *Store) SetField(ref, key, value, actor string) (Task, bool, error) {
 	case "parent":
 		if value != "" {
 			if parent, err := s.Get(value); err == nil && parent.Routine {
-				return Task{}, false, fmt.Errorf("%s は定期タスクです。親には通常のタスクを指定してください", value)
+				return Task{}, false, fmt.Errorf("%sは定期タスクです。親には通常のタスクを指定してください", value)
 			}
 		}
 	case "due", "priority", "project":
@@ -650,20 +658,20 @@ func (s *Store) SetField(ref, key, value, actor string) (Task, bool, error) {
 		ids := ParseIDs(value)
 		for _, id := range ids {
 			if !ValidID(id) {
-				return Task{}, false, fmt.Errorf("%q がタスクのIDの形になっていません。X58, X61 のように書いてください", id)
+				return Task{}, false, fmt.Errorf("%qがタスクのIDの形になっていません。X58, X61のように書いてください", id)
 			}
 			if resolved, ok := s.Resolve(id); !ok {
-				return Task{}, false, fmt.Errorf("%s というタスクはありません", id)
+				return Task{}, false, fmt.Errorf("%sというタスクはありません", id)
 			} else if self, _ := s.Resolve(ref); resolved == self {
-				return Task{}, false, errors.New("after にこのタスク自身のIDは指定できません")
+				return Task{}, false, errors.New("afterにこのタスク自身のIDは指定できません")
 			} else if dep, _ := s.Get(resolved); dep.Routine {
-				return Task{}, false, fmt.Errorf("%s は定期タスクで、完了しません。定期タスクの次の実行を待つときは after_run を使ってください", id)
+				return Task{}, false, fmt.Errorf("%sは定期タスクで、完了しません。定期タスクの次の実行を待つときはafter_runを使ってください", id)
 			}
 		}
 		value = strings.Join(ids, ", ")
 	case "after_run":
 		if value != "" && !validAfterRun(value) {
-			return Task{}, false, errors.New("after_run には定期タスクのID（例 S1001）か従来の名前を指定してください")
+			return Task{}, false, errors.New("after_runには定期タスクのID（例S1001）か従来の名前を指定してください")
 		}
 	case "resume_on", "review_at":
 		if value != "" {
@@ -678,7 +686,7 @@ func (s *Store) SetField(ref, key, value, actor string) (Task, bool, error) {
 			return Task{}, false, err
 		}
 	default:
-		return Task{}, false, fmt.Errorf("項目 %q はここでは変えられません。title, due, parent, priority, project, after, after_run, resume_on, review_at, on_ready のどれかを指定してください", key)
+		return Task{}, false, fmt.Errorf("項目%qはここでは変えられません。title, due, parent, priority, project, after, after_run, resume_on, review_at, on_readyのどれかを指定してください", key)
 	}
 	live := value == "" && contains(conditionKeys, key) && s.hasLiveCondition(ref)
 	return s.update(ref, func(doc *Doc, at time.Time) (Event, error) {
@@ -696,11 +704,11 @@ func (s *Store) SetField(ref, key, value, actor string) (Task, bool, error) {
 			id := doc.Get("id")
 			switch {
 			case key == "resume_on" && value == "":
-				return Event{}, fmt.Errorf("%s は、外部の変化を繰り返し確かめながら待っています。次の確認の日時は消せません。確認をやめるときは、lacia task set %s doing や lacia task set %s review で状態を変えてください", id, id, id)
+				return Event{}, fmt.Errorf("%sは、外部の変化を繰り返し確かめながら待っています。次の確認の日時は消せません。確認をやめるときは、lacia task set %s doingやlacia task set %s reviewで状態を変えてください", id, id, id)
 			case key == "resume_on":
 				next, _ := parseWhenIn(value, s.Location())
 				if limit, err := parseWhenIn(doc.Get("recheck_until"), s.Location()); err == nil && next.After(limit) {
-					return Event{}, fmt.Errorf("次の確認の日時 %s が、期限（%s）より後になります。期限を変えるときは、lacia task recheck %s --every %s --until 日時 で登録し直してください", value, doc.Get("recheck_until"), id, doc.Get("recheck_every"))
+					return Event{}, fmt.Errorf("次の確認の日時%sが、期限（%s）より後になります。期限を変えるときは、lacia task recheck %s --every %s --until 日時で登録し直してください", value, doc.Get("recheck_until"), id, doc.Get("recheck_every"))
 				}
 			case value != "" && (key == "after" || key == "after_run" || key == "review_at" || key == "on_ready"):
 				return Event{}, recheckConflict(id, key)
@@ -723,9 +731,9 @@ func (s *Store) SetField(ref, key, value, actor string) (Task, bool, error) {
 		}
 		e := Event{Type: EventField, By: actor, Key: key, Value: ptr(value)}
 		if value == "" {
-			e.Text = fmt.Sprintf("%s を消しました。", key)
+			e.Text = fmt.Sprintf("%sを消しました。", key)
 		} else {
-			e.Text = fmt.Sprintf("%s を「%s」にしました。", key, value)
+			e.Text = fmt.Sprintf("%sを「%s」にしました。", key, value)
 		}
 		return e, nil
 	})
@@ -815,7 +823,7 @@ func (s *Store) WakeWithRuns(now time.Time, find func(name string, since time.Ti
 				why = append(why, strings.Join(dropped, "、")+" は取りやめになりました")
 			}
 			if run.ID != "" {
-				why = append(why, fmt.Sprintf("定期タスク %s の実行（%s）が終了しました", t.AfterRun, run.ID))
+				why = append(why, fmt.Sprintf("定期タスク%sの実行（%s）が終了しました", t.AfterRun, run.ID))
 				if run.Outcome != "" {
 					why = append(why, fmt.Sprintf("実行の結果は「%s」です", run.Outcome))
 				}
@@ -949,7 +957,7 @@ func (s *Store) DependencyProblems() []string {
 			return false
 		}
 		if visit(id) {
-			out = append(out, fmt.Sprintf("%s: after に指定したタスクをたどると、このタスクに戻ります。互いの完了を待っているので、このままでは着手できません。", id))
+			out = append(out, fmt.Sprintf("%s: afterに指定したタスクをたどると、このタスクに戻ります。互いの完了を待っているので、このままでは着手できません。", id))
 		}
 	}
 	sort.Strings(out)

@@ -1,5 +1,5 @@
 // Package web serves the Lacia pages. Every page is rendered on the server
-// from the files on disk; there is no client-side data loading.
+// from the files on disk. Only the chat fetches what is new by itself.
 package web
 
 import (
@@ -141,6 +141,7 @@ type page struct {
 	Title    string
 	Version  string
 	Notice   string
+	HasChat  bool // requests are taken here
 	HasPeer  bool // the link to the chat side is set up
 	HasSelf  bool // the page of her own view is set up
 	Tasks    bool // the repository keeps tasks; without them, their links go
@@ -156,7 +157,7 @@ func (s *Server) routineActions() bool {
 }
 
 func (s *Server) render(w http.ResponseWriter, status int, name, title string, data any) {
-	p := page{Title: title, Version: s.Version, HasPeer: s.Peer != nil, HasSelf: s.Self != nil, Tasks: s.Store.KeepsTasks(), Problems: s.Store.Problems(), Data: data}
+	p := page{Title: title, Version: s.Version, HasChat: s.Requests != nil, HasPeer: s.Peer != nil, HasSelf: s.Self != nil, Tasks: s.Store.KeepsTasks(), Problems: s.Store.Problems(), Data: data}
 	if s.Notice != nil {
 		p.Notice = s.Notice()
 	}

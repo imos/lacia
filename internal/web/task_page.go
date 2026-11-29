@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/imos/lacia/internal/handover"
 	"github.com/imos/lacia/internal/project"
@@ -47,6 +49,7 @@ type taskData struct {
 	Conditions  Row
 	RoutineJobs []schedule.Job
 	Owner       *ownerInfo // the conversation working on the task, if known
+	LastNote    *lastNote  // the newest line a conversation wrote to the history
 	Body        template.HTML
 	ReviewSince string
 	// CanTellPeer shows the form that passes a message on to the chat side.
@@ -70,7 +73,7 @@ type taskData struct {
 	ExpiresOn     string
 	Flash         string
 	CanAsk        bool
-	Requests      []request.Request
+	Requests      []request.Exchange
 	Warnings      []task.Warning // shape and wording problems, for whoever edits the task next
 	Handovers     []handover.Handover
 	Waits         []wait.Wait // what the task waits for outside a conversation
@@ -105,7 +108,7 @@ func (s *Server) task(w http.ResponseWriter, r *http.Request) {
 	}
 	data.Plan, data.Entry, data.Position = s.placeInProject(t)
 	if s.Requests != nil {
-		data.CanAsk, data.Requests = true, s.Requests.Recent(5, t.ID, false)
+		data.CanAsk, data.Requests = true, s.Requests.Exchanges(s.Requests.Recent(5, t.ID, false))
 	}
 	if s.Peer != nil && t.Area == s.Store.HandoffArea() {
 		data.CanTellPeer, data.Told = true, s.told(5, t.ID)
@@ -118,6 +121,7 @@ func (s *Server) task(w http.ResponseWriter, r *http.Request) {
 	}
 	data.StoredSum = task.HumanSize(sum)
 	lines := taskEvents(s.Store.Root(), t)
+	data.LastNote = latestNote(lines)
 	data.ReviewSince = s.taskReviewSince(t, lines)
 	data.PastMaterials = pastMaterials(t, lines, s.Store.Location())
 	data.History = groupedHistory(lines, t.Dir, s.Store.Location())
@@ -201,4 +205,47 @@ func (s *Server) addMaterialInfo(data *taskData, lines []task.Line) {
 	data.StoredInfo = artifactInfos(s.Store.Root(), t, storedPaths, lines, s.Store.Location())
 	setMaterialURLs(data.ArtifactInfo, "/tasks/"+t.ID)
 	setMaterialURLs(data.StoredInfo, "/tasks/"+t.ID)
+}
+
+// lastNote is the first sentence of the newest note a conversation wrote
+// with lacia task note. The rules ask for one sentence each time a step of
+// the work ends, saying what ended and what comes next, so the line under
+// the state tells what the task is at without opening the history. Its time
+// also shows when a conversation stopped writing.
+type lastNote struct {
+	At   time.Time
+	Text string
+}
+
+// maxLastNote is how many characters of the sentence the page shows.
+const maxLastNote = 160
+
+func latestNote(lines []task.Line) *lastNote {
+	for i := len(lines) - 1; i >= 0; i-- {
+		e := lines[i].Event
+		// Notes moved from log.md carry their writer and are older than any
+		// note written since.
+		if !lines[i].OK || e.Type != task.EventNote || e.Imported {
+			continue
+		}
+		at, err := time.Parse(time.RFC3339, e.At)
+		text := noteSentence(e.Text)
+		if err != nil || text == "" {
+			continue
+		}
+		return &lastNote{At: at, Text: text}
+	}
+	return nil
+}
+
+// noteSentence keeps the first line of text up to its first 。.
+func noteSentence(text string) string {
+	text, _, _ = strings.Cut(strings.TrimSpace(text), "\n")
+	if i := strings.Index(text, "。"); i >= 0 {
+		text = text[:i+len("。")]
+	}
+	if utf8.RuneCountInString(text) > maxLastNote {
+		text = string([]rune(text)[:maxLastNote]) + "…"
+	}
+	return strings.TrimSpace(text)
 }

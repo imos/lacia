@@ -20,15 +20,25 @@ func (c *taskCommand) createTask() error {
 		if err := c.api.call("POST", "/api/tasks", map[string]string{"area": *c.area, "title": *c.title, "status": *c.status, "parent": *c.parent, "slug": *c.slug, "actor": c.actor}, &t); err != nil {
 			return err
 		}
-		fmt.Printf("%s を作りました: %s/task.md\n", t.ID, t.Dir)
+		fmt.Printf("%sを作りました: %s/task.md\n", t.ID, t.Dir)
+		printTitleAdvice(t.ID, *c.title)
 		return nil
 	}
 	t, err := c.store.Create(task.NewTask{Area: *c.area, Title: *c.title, Status: task.Status(*c.status), Parent: *c.parent, Slug: *c.slug, Actor: c.actor})
 	if err != nil {
 		return err
 	}
-	fmt.Printf("%s を作りました: %s/task.md\n", t.ID, t.Dir)
+	fmt.Printf("%sを作りました: %s/task.md\n", t.ID, t.Dir)
+	printTitleAdvice(t.ID, t.Title)
 	return nil
+}
+
+// printTitleAdvice warns, right after a task is made, when its title names a
+// stage of the work. The title is easiest to change while nothing links to it.
+func printTitleAdvice(id, title string) {
+	if advice := task.TitleAdvice(title); advice != "" {
+		fmt.Printf("%s: %s\n", id, advice)
+	}
 }
 
 func (c *taskCommand) setStatus() error {
@@ -72,11 +82,11 @@ func (c *taskCommand) setStatus() error {
 		printWaitingGuidance(t.ID, waitingWarning)
 	}
 	if !changed {
-		fmt.Printf("%s はすでに「%s」です。\n", t.ID, t.Status.Label())
+		fmt.Printf("%sはすでに「%s」です。\n", t.ID, t.Status.Label())
 		return nil
 	}
-	fmt.Printf("%s を「%s」にしました。\n", t.ID, t.Status.Label())
-	if line := closingReminder(t); line != "" {
+	fmt.Printf("%sを「%s」にしました。\n", t.ID, t.Status.Label())
+	if line := reviewStatusReminder(t); line != "" {
 		fmt.Println(line)
 	}
 	return nil
@@ -97,17 +107,17 @@ func (c *taskCommand) claimTask() error {
 	} else {
 		var err error
 		if c.owner.Session == "" {
-			return errors.New("担当にする会話が分かりません。Codex か Claude の中から実行してください")
+			return errors.New("担当にする会話が分かりません。CodexかClaudeの中から実行してください")
 		}
 		if t, changed, err = c.store.Claim(c.positional[0], c.owner, c.actor, *c.note); err != nil {
 			return err
 		}
 	}
 	if !changed {
-		fmt.Printf("%s は、すでにこの会話（%s）が進めています。\n", t.ID, t.Owner)
+		fmt.Printf("%sは、すでにこの会話（%s）が進めています。\n", t.ID, t.Owner)
 		return nil
 	}
-	fmt.Printf("%s の担当を、この会話（%s）にしました。\n", t.ID, t.Owner)
+	fmt.Printf("%sの担当を、この会話（%s）にしました。\n", t.ID, t.Owner)
 	return nil
 }
 
@@ -134,7 +144,7 @@ func (c *taskCommand) setField() error {
 			return err
 		}
 	}
-	fmt.Printf("%s の %s を更新しました。\n", strings.ToUpper(c.positional[0]), c.positional[1])
+	fmt.Printf("%sの%sを更新しました。\n", strings.ToUpper(c.positional[0]), c.positional[1])
 	return nil
 }
 
@@ -160,17 +170,17 @@ func (c *taskCommand) setRecheck() error {
 		}
 	}
 	if !changed {
-		fmt.Printf("%s には、同じ確認がすでに登録されています。\n", t.ID)
+		fmt.Printf("%sには、同じ確認がすでに登録されています。\n", t.ID)
 		return nil
 	}
-	fmt.Printf("%s を外部待ちにしました。確認の予定は「%s」です。最初の確認は %s です。\n", t.ID, t.RecheckLabel(), t.ResumeOn)
+	fmt.Printf("%sを外部待ちにしました。確認の予定は「%s」です。最初の確認は%sです。\n", t.ID, t.RecheckLabel(), t.ResumeOn)
 	fmt.Println("「次にすること」に、何を確かめるのかと、何が起きたらお知らせするのかを書いてください。確認を担当する会話は、その記述をもとに確かめます。")
 	return nil
 }
 
 func (c *taskCommand) recordRecheck() error {
 	// Records what one look at a waiting task found.
-	if err := c.need(3, "ID、結果（same、changed、unknown のどれか）、何を確かめてどうだったのか"); err != nil {
+	if err := c.need(3, "ID、結果（same、changed、unknownのどれか）、何を確かめてどうだったのか"); err != nil {
 		return err
 	}
 	text := strings.Join(c.positional[2:], " ")
@@ -190,11 +200,11 @@ func (c *taskCommand) recordRecheck() error {
 	}
 	switch c.positional[1] {
 	case task.RecheckChanged:
-		fmt.Printf("%s の結果を「変化あり」と記録して、確認待ちにしました。繰り返しの確認は止まりました。\n", t.ID)
+		fmt.Printf("%sの結果を「変化あり」と記録して、確認待ちにしました。繰り返しの確認は止まりました。\n", t.ID)
 	case task.RecheckUnknown:
-		fmt.Printf("%s の結果を「確かめられなかった」と記録しました。外部待ちを続けます。\n%s\n", t.ID, t.RecheckState())
+		fmt.Printf("%sの結果を「確かめられなかった」と記録しました。外部待ちを続けます。\n%s\n", t.ID, t.RecheckState())
 	default:
-		fmt.Printf("%s の結果を「変化なし」と記録しました。外部待ちを続けます。\n%s\n", t.ID, t.RecheckState())
+		fmt.Printf("%sの結果を「変化なし」と記録しました。外部待ちを続けます。\n%s\n", t.ID, t.RecheckState())
 	}
 	return nil
 }
@@ -250,7 +260,7 @@ func (c *taskCommand) attachFiles() error {
 		if err != nil {
 			return err
 		}
-		fmt.Printf("%s/%s を置きました。\n", *c.to, it.name)
+		fmt.Printf("%s/%sを置きました。\n", *c.to, it.name)
 	}
 	remindToResume(c.api, c.store, c.positional[0])
 	return nil
@@ -279,7 +289,7 @@ func (c *taskCommand) writeDoc() error {
 	// Replaces the body of task.md, or notes.md, with a file or with the
 	// standard input. On a read-only copy this is how text is saved: the
 	// server writes it, and no conversation has to type it in.
-	if err := c.need(2, "タスクのIDと保存先のファイル名（task.md か notes.md）"); err != nil {
+	if err := c.need(2, "タスクのIDと保存先のファイル名（task.mdかnotes.md）"); err != nil {
 		return err
 	}
 	var content []byte
@@ -322,7 +332,7 @@ func (c *taskCommand) writeDoc() error {
 			advice = append(advice, w.String())
 		}
 	}
-	fmt.Printf("%s の %s を保存しました。\n", t.ID, c.positional[1])
+	fmt.Printf("%sの%sを保存しました。\n", t.ID, c.positional[1])
 	for _, line := range advice {
 		fmt.Printf("%s: %s\n", t.ID, line)
 	}

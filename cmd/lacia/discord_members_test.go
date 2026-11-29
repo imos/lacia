@@ -43,7 +43,7 @@ func TestReceiveDiscordTellsWhoAndStopsAFlood(t *testing.T) {
 	}
 	r, _ := q.Get("discord-000001")
 	prompt := request.Prompt(r)
-	for _, want := range []string{"Yさん（お子さん。DiscordのID 7）からの依頼です。", "Discord での表示名は「さとう」です。\n小学生\nこの方の発言は", "きょう3件目", "続けて届いた3件の発言"} {
+	for _, want := range []string{"Yさん（お子さん。DiscordのID 7）からの依頼です。", "Discordでの表示名は「さとう」です。\n小学生\nこの方の発言は", "きょう3件目", "続けて届いた3件の発言"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("prompt lacks %q:\n%s", want, prompt)
 		}

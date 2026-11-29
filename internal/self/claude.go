@@ -161,7 +161,7 @@ func (s *claudeStream) turn(prompt string) (string, error) {
 		}
 		if err := s.events.Decode(&event); err != nil {
 			if errors.Is(err, io.EOF) {
-				return "", errors.New("Claude Code が返事を返す前に終了しました")
+				return "", errors.New("Claude Codeが返事を返す前に終了しました")
 			}
 			return "", err
 		}
@@ -173,7 +173,7 @@ func (s *claudeStream) turn(prompt string) (string, error) {
 			if detail == "" {
 				detail = strings.TrimSpace(event.Result)
 			}
-			return "", fmt.Errorf("Claude Code の応答を得られませんでした（%s）: %s", event.Subtype, clip(detail, 600))
+			return "", fmt.Errorf("Claude Codeの応答を得られませんでした（%s）: %s", event.Subtype, clip(detail, 600))
 		}
 		return event.Result, nil
 	}

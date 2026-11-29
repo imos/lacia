@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"time"
@@ -19,7 +20,7 @@ import (
 func commandFlags(name string) *flag.FlagSet {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), "lacia %s のオプション\n", name)
+		fmt.Fprintf(fs.Output(), "lacia %sのオプション\n", name)
 		fs.PrintDefaults()
 	}
 	return fs
@@ -51,7 +52,7 @@ func run(args []string) error {
 	if c, ok := findCommand(args[0]); ok {
 		return c.run(args[1:])
 	}
-	return fmt.Errorf("%q というコマンドはありません。lacia help で一覧を見られます", args[0])
+	return fmt.Errorf("%qというコマンドはありません。lacia helpで一覧を見られます", args[0])
 }
 
 // findRoot locates the task repository: an explicit path wins, then the
@@ -78,7 +79,7 @@ func findRoot(explicit string) (string, error) {
 	if root != "" {
 		return filepath.Abs(root)
 	}
-	return "", fmt.Errorf("記録のリポジトリーが見つかりません。記録の中で実行するか、--root か LACIA_TASKS で指定してください。端末の設定（%s）に「root = 記録の場所」と書くと、記録の外でも使えます", home.Settings(os.Getenv).New)
+	return "", fmt.Errorf("記録のリポジトリーが見つかりません。記録の中で実行するか、--rootかLACIA_TASKSで指定してください。端末の設定（%s）に「root = 記録の場所」と書くと、記録の外でも使えます", home.Settings(os.Getenv).New)
 }
 
 func enclosingRecords(dir string) (string, bool) {
@@ -157,6 +158,9 @@ func runSchedules(args []string) error {
 	if err != nil {
 		return err
 	}
+	if fs.NArg() > 0 {
+		return showSchedule(dir, fs.Arg(0), *root == "")
+	}
 	broken := 0
 	for _, job := range schedule.Load(dir) {
 		lane := "窓口"
@@ -166,15 +170,45 @@ func runSchedules(args []string) error {
 		switch {
 		case job.Err != "":
 			broken++
-			fmt.Printf("%-28s 定義に問題があります: %s\n", job.Name, job.Err)
+			fmt.Printf("%-28s定義に問題があります: %s\n", job.Name, job.Err)
 		case !job.Enabled:
-			fmt.Printf("%-28s 止めてあります\n", job.Name)
+			fmt.Printf("%-28s止めてあります\n", job.Name)
 		default:
 			fmt.Printf("%-28s %s（%s）%s\n", job.Name, job.When(), lane, job.Title)
 		}
 	}
+	for _, note := range schedule.Notes(dir) {
+		fmt.Println("お知らせ: " + note.Text)
+	}
 	if broken > 0 {
 		return fmt.Errorf("%d件の定義に問題があります", broken)
 	}
+	return nil
+}
+
+// showSchedule prints one definition as the server runs it, and as this binary
+// reads it when the server cannot be asked.
+func showSchedule(dir, name string, ask bool) error {
+	if server := apiForRoot(dir); ask && server != "" {
+		var got struct{ Text string }
+		err := server.readTask("/api/routines/"+url.PathEscape(name)+"/definition", &got)
+		if err == nil {
+			fmt.Print(got.Text)
+			return nil
+		}
+		fmt.Printf("%v\n\n", err)
+	}
+	if ask {
+		fmt.Print("サーバーに尋ねられなかったので、この端末のlaciaと手元の記録から読みました。サーバーが動かす定義とは、版が違うかもしれません。\n\n")
+	}
+	cfg, err := task.LoadConfig(dir)
+	if err != nil {
+		return err
+	}
+	definition, ok := schedule.Define(dir, name, cfg.Location())
+	if !ok {
+		return fmt.Errorf("%qという定期タスクは見つかりません。lacia schedulesで一覧を見られます", name)
+	}
+	fmt.Print(definition.Text(version(), time.Now()))
 	return nil
 }

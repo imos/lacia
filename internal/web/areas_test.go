@@ -40,13 +40,13 @@ func TestAreaPages(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, page, _ := get(t, h, "/tasks/"+ids[0])
-	for _, want := range []string{`href="/tasks/` + ids[0] + `/log"`, `log.jsonl?view=source`, "タスクを作りました。状態は「未着手」です。（Web）", "2件のうち 1番目", "試しのプロジェクト"} {
+	for _, want := range []string{`href="/tasks/` + ids[0] + `/log"`, `log.jsonl?view=source`, "タスクを作りました。状態は「未着手」です。（Web）", "2件のうち1番目", "試しのプロジェクト"} {
 		if code != 200 || !strings.Contains(page, want) {
 			t.Errorf("task page (%d) lacks %q", code, want)
 		}
 	}
 	code, page, _ = get(t, h, "/tasks/"+ids[0]+"/log")
-	if code != 200 || !strings.Contains(page, "タスクを作りました。状態は「未着手」です。（Web）") || !strings.Contains(page, "project を「alpha」にしました。") {
+	if code != 200 || !strings.Contains(page, "タスクを作りました。状態は「未着手」です。（Web）") || !strings.Contains(page, "projectを「alpha」にしました。") {
 		t.Errorf("history page (%d):\n%s", code, page)
 	}
 	if code, page, _ = get(t, h, "/tasks/"+ids[0]+"/files/log.jsonl"); code != 200 || !strings.Contains(page, `&#34;type&#34;:&#34;created&#34;`) {
@@ -63,7 +63,7 @@ func TestAreaPages(t *testing.T) {
 		t.Fatalf("move: %d", rec.Code)
 	}
 	data, _ := os.ReadFile(filepath.Join(dir, task.HistoryFile))
-	if !strings.Contains(string(data), `"type":"order","by":"Web","task":"`+ids[1]+`","direction":"up","text":"`+ids[1]+` を1つ前に移しました。"`) {
+	if !strings.Contains(string(data), `"type":"order","by":"Web","task":"`+ids[1]+`","direction":"up","text":"`+ids[1]+`を1つ前に移しました。"`) {
 		t.Errorf("project history:\n%s", data)
 	}
 	if _, err := os.Stat(filepath.Join(dir, task.LogFile)); !os.IsNotExist(err) {

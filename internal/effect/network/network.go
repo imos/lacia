@@ -57,7 +57,7 @@ func check(u *url.URL) error {
 	}) {
 		return nil
 	}
-	return fmt.Errorf("%s は、lacia が通信してよい先の一覧（internal/effect/network/hosts.go）にありません", host)
+	return fmt.Errorf("%sは、laciaが通信してよい先の一覧（internal/effect/network/hosts.go）にありません", host)
 }
 
 // Server returns a client for a lacia server the owner named in the

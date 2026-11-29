@@ -21,11 +21,14 @@ func at(s string) time.Time {
 
 func TestWhenPreservesSeconds(t *testing.T) {
 	for _, c := range []struct{ interval, want string }{
-		{"90s", "90秒ごと"},
-		{"84.375s", "84.375秒ごと"},
+		{"every: 90s", "90秒ごと"},
+		{"every: 84.375s", "84.375秒ごと"},
+		// Weekdays are named, so that a weekly routine does not read as daily.
+		{"daily: \"08:00\"\nweekdays: Sat", "毎週土曜日08:00"},
+		{"every: 30m\nweekdays: Wed, Mon", "毎週月、水曜日30分ごと"},
 	} {
 		var j Job
-		if err := parse("---\nevery: "+c.interval+"\n---\n\n確認します。\n", &j); err != nil {
+		if err := parse("---\n"+c.interval+"\n---\n\n確認します。\n", &j); err != nil {
 			t.Fatal(err)
 		}
 		if got := j.When(); got != c.want {
@@ -92,7 +95,7 @@ func TestTick(t *testing.T) {
 	if s := step("2026-11-13 14:10"); s != "sched-calendar-2026-11-13-1400 sched-github-2026-11-13-0900" {
 		t.Errorf("after an outage: %s", s)
 	}
-	if late["sched-github-2026-11-13-0900"] != "" && !strings.Contains(late["sched-github-2026-11-13-0900"], "11月13日 09:00") {
+	if late["sched-github-2026-11-13-0900"] != "" && !strings.Contains(late["sched-github-2026-11-13-0900"], "11月13日09:00") {
 		t.Errorf("late note = %q", late["sched-github-2026-11-13-0900"])
 	}
 	// The server slept through the time: the job runs when it is back,
@@ -100,14 +103,14 @@ func TestTick(t *testing.T) {
 	if s := step("2026-11-14 16:00"); s != "sched-calendar-2026-11-14-1600 sched-github-2026-11-14-0900" {
 		t.Errorf("a daily job slept through: %s", s)
 	}
-	if n := late["sched-github-2026-11-14-0900"]; !strings.Contains(n, "11月14日 09:00") || strings.Contains(n, "回分") {
+	if n := late["sched-github-2026-11-14-0900"]; !strings.Contains(n, "11月14日09:00") || strings.Contains(n, "回分") {
 		t.Errorf("late note = %q", n)
 	}
 	// Three days asleep, back before today's time: one run stands for all.
 	if s := step("2026-11-17 07:00"); s != "sched-calendar-2026-11-17-0700 sched-github-2026-11-16-0900" {
 		t.Errorf("after three days: %s", s)
 	}
-	if n := late["sched-github-2026-11-16-0900"]; !strings.Contains(n, "11月16日 09:00") || !strings.Contains(n, "11月17日 07:00") ||
+	if n := late["sched-github-2026-11-16-0900"]; !strings.Contains(n, "11月16日09:00") || !strings.Contains(n, "11月17日07:00") ||
 		!strings.Contains(n, "1回分は今回にまとめ、個別にはやり直しません。") || !strings.Contains(n, "いまから行っても役に立たない回は見送り") {
 		t.Errorf("late note = %q", n)
 	}
@@ -158,7 +161,7 @@ func TestSituation(t *testing.T) {
 	root := t.TempDir()
 	now := time.Date(2026, 11, 15, 6, 0, 0, 0, task.JST)
 	got := Situation(root, "memory/now.md", now)
-	if !strings.Contains(got, "きょうは 2026-11-15（日）です。") || !strings.Contains(got, "ここに添えられる記録はありません") {
+	if !strings.Contains(got, "きょうは2026-11-15（日）です。") || !strings.Contains(got, "ここに添えられる記録はありません") {
 		t.Fatalf("missing file: %q", got)
 	}
 	if err := os.MkdirAll(filepath.Join(root, "memory"), 0o755); err != nil {

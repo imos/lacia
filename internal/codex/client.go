@@ -128,10 +128,10 @@ func (c *client) call(ctx context.Context, method string, params, out any) error
 		return ctx.Err()
 	case resp, ok := <-ch:
 		if !ok {
-			return fmt.Errorf("%s の処理中に、Codexとの接続が切れました", method)
+			return fmt.Errorf("%sの処理中に、Codexとの接続が切れました", method)
 		}
 		if resp.Error != nil {
-			return fmt.Errorf("Codexが %s の処理でエラーを返しました: %s", method, resp.Error.Message)
+			return fmt.Errorf("Codexが%sの処理でエラーを返しました: %s", method, resp.Error.Message)
 		}
 		if out != nil {
 			return json.Unmarshal(resp.Result, out)

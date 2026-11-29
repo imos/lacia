@@ -16,6 +16,7 @@ import (
 
 	"github.com/imos/lacia/internal/caller"
 	"github.com/imos/lacia/internal/claudecode"
+	"github.com/imos/lacia/internal/codex"
 	"github.com/imos/lacia/internal/effect/disk"
 	"github.com/imos/lacia/internal/effect/program"
 	"github.com/imos/lacia/internal/login"
@@ -94,14 +95,14 @@ func (r scheduleConversations) run(ctx context.Context, execution schedule.Execu
 		reply, _, err := claudecode.New(config).Run(ctx, prompt)
 		return reply[:min(len(reply), scheduleReplyLimit)], err
 	}
-	return r.codex(ctx, dir, command, env, instructions, prompt, execution.Job.Side)
+	return r.codex(ctx, dir, command, env, instructions, prompt, execution.Job.Side, codex.Home(r.logins.Logins[name].CodexHome, os.Getenv))
 }
 
 const scheduleReplyLimit = 1 << 20
 
 var scheduleThreadID = regexp.MustCompile(`^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$`)
 
-func (r scheduleConversations) codex(ctx context.Context, dir *disk.Dir, command, env []string, instructions, prompt string, side bool) (string, error) {
+func (r scheduleConversations) codex(ctx context.Context, dir *disk.Dir, command, env []string, instructions, prompt string, side bool, codexHome string) (string, error) {
 	var threadID string
 	if !side {
 		data, err := dir.ReadFile("thread")
@@ -132,7 +133,9 @@ func (r scheduleConversations) codex(ctx context.Context, dir *disk.Dir, command
 		args = append(args, threadID)
 	}
 	args = append(args, "-")
-	argv := append(append([]string{}, command[1:]...), launchArgs(caller.Codex, instructions, r.root, r.root, args, false)...)
+	argv := append([]string{}, command[1:]...)
+	argv = append(argv, codex.NetworkArgs(codexHome, argv)...)
+	argv = append(argv, launchArgs(caller.Codex, instructions, r.root, r.root, args, false)...)
 	cmd := program.Codex(command[0]).Command(ctx, argv...)
 	cmd.Dir = r.root
 	cmd.Env = append(os.Environ(), env...)

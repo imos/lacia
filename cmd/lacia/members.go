@@ -16,8 +16,8 @@ func runDiscord(args []string) error {
 	}
 	if len(args) > 0 && args[0] == "attach" {
 		fs := commandFlags("discord attach")
-		requestID := fs.String("request", "", "PDF を添付して返す元の Discord の依頼ID")
-		path := fs.String("file", "", "添付する PDF のパス（サーバーの記録の local/ からの相対パス）")
+		requestID := fs.String("request", "", "PDFを添付して返す元のDiscordの依頼ID")
+		path := fs.String("file", "", "添付するPDFのパス（サーバーの記録のlocal/からの相対パス）")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
@@ -29,9 +29,9 @@ func runDiscord(args []string) error {
 			return err
 		}
 		if result.Status != "sent" {
-			return errors.New("添付が届いたか分かりません。重ねて送るのを避けるため、Discord で元の依頼のチャンネルを確かめてください")
+			return errors.New("添付が届いたか分かりません。重ねて送るのを避けるため、Discordで元の依頼のチャンネルを確かめてください")
 		}
-		fmt.Printf("Discord が添付ファイル %s を受け付けました（メッセージID %s）。このコマンドで送るのは添付ファイルだけです。\n", result.Filename, result.MessageID)
+		fmt.Printf("Discordが添付ファイル%sを受け付けました（メッセージID %s）。このコマンドで送るのは添付ファイルだけです。\n", result.Filename, result.MessageID)
 		return nil
 	}
 	switch {
@@ -51,9 +51,9 @@ func runDiscord(args []string) error {
 				id = "ID " + id
 			}
 			if m.PausedUntil != nil {
-				paused = "　" + m.PausedUntil.In(commandLocation()).Format("1月2日 15:04") + " まで受け付けを止めています"
+				paused = "　" + m.PausedUntil.In(commandLocation()).Format("1月2日15:04") + "まで受け付けを止めています"
 			}
-			fmt.Printf("%s　%s　Discord の%s%s\n", m.Name, role, id, paused)
+			fmt.Printf("%s　%s　Discordの%s%s\n", m.Name, role, id, paused)
 		}
 		return nil
 	case args[0] == "pause" && len(args) == 3:
@@ -65,7 +65,7 @@ func runDiscord(args []string) error {
 		if err := apiCall("POST", "/api/discord/pause", map[string]any{"who": args[1], "minutes": minutes}, &got); err != nil {
 			return err
 		}
-		fmt.Printf("%sからの発言の受け付けを %s まで止めました。\n", got.Name, got.PausedUntil.In(commandLocation()).Format("1月2日 15:04"))
+		fmt.Printf("%sからの発言の受け付けを%sまで止めました。\n", got.Name, got.PausedUntil.In(commandLocation()).Format("1月2日15:04"))
 		return nil
 	case args[0] == "resume" && len(args) == 2:
 		var got discord.MemberStatus

@@ -130,7 +130,7 @@ func (g *gateway) connect(ctx context.Context, s *session) error {
 		Interval int `json:"heartbeat_interval"`
 	}
 	if hello.Op != 10 || json.Unmarshal(hello.D, &h) != nil || h.Interval <= 0 {
-		return errors.New("discord: hello が届きませんでした")
+		return errors.New("discord: helloが届きませんでした")
 	}
 	var mu sync.Mutex
 	acked := true

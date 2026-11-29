@@ -13,6 +13,7 @@ import (
 
 	"github.com/imos/lacia/internal/effect/program"
 	"github.com/imos/lacia/internal/handover"
+	"github.com/imos/lacia/internal/request"
 	"github.com/imos/lacia/internal/task"
 	"github.com/imos/lacia/internal/wait"
 )
@@ -25,9 +26,9 @@ const waitUsage = `使い方:
   lacia wait ack <待ちか申し送りのID>       続きを受け取ったことを知らせます。会話を特定できたときは、その会話がタスクの担当になります。
   lacia wait cancel <待ちか申し送りのID>
 
-期限は、いまから待つ時間（6h、90m など）か、日時（2026-11-19 06:00 など）で指定します。
---file では、処理が最後に書くファイルを終了の印にします。先頭の空白や改行を除いて fail で始まると、英字の大小を問わず失敗と判断します。
---next を省くと、登録した会話と同じ場所、同じ種類の会話に続きを届けます。登録した会話を特定できなければ、続きの会話は始めず、終了待ちの結果が出た時点で外部待ちのタスクを「確認待ち」にします。--next none を指定したときも同じです。`
+期限は、いまから待つ時間（6h、90mなど）か、日時（2026-11-19 06:00など）で指定します。
+--fileでは、処理が最後に書くファイルを終了の印にします。先頭の空白や改行を除いてfailで始まると、英字の大小を問わず失敗と判断します。
+--nextを省くと、登録した会話と同じ場所、同じ種類の会話に続きを届けます。登録した会話を特定できなければ、続きの会話は始めず、終了待ちの結果が出た時点で外部待ちのタスクを「確認待ち」にします。--next noneを指定したときも同じです。`
 
 // waitFlags are shared by `wait add` and `job run`.
 type waitFlags struct {
@@ -37,8 +38,8 @@ type waitFlags struct {
 func addWaitFlags(fs *flag.FlagSet) waitFlags {
 	return waitFlags{
 		task: fs.String("task", "", "終了待ちを登録するタスクのID"),
-		by:   fs.String("by", "", "処理の終了を待つ期限（6h、2026-11-19 06:00 など）"),
-		next: fs.String("next", "", "続きを届ける宛先（例: local-codex）。owner を指定すると、登録した会話と同じ場所、同じ種類の会話に届けます。続きの会話を始めないときは none を指定します"),
+		by:   fs.String("by", "", "処理の終了を待つ期限（6h、2026-11-19 06:00など）"),
+		next: fs.String("next", "", "続きを届ける宛先（例: local-codex）。ownerを指定すると、登録した会話と同じ場所、同じ種類の会話に届けます。続きの会話を始めないときはnoneを指定します"),
 	}
 }
 
@@ -68,13 +69,13 @@ func registerWait(in map[string]string) error {
 		fmt.Printf("同じ対象の終了待ち（%s）がすでにあります。\n", w.ID)
 		return nil
 	}
-	fmt.Printf("%s の終了を待ちます。待ちのIDは %s、期限は %s です。\n", w.Target(), w.ID, task.FormatWhenIn(w.By, commandLocation()))
-	fmt.Printf("タスク %s は「外部待ち」です。この会話で待ち続ける必要はありません。\n", w.TaskID)
+	fmt.Printf("%sの終了を待ちます。待ちのIDは%s、期限は%sです。\n", w.Target(), w.ID, task.FormatWhenIn(w.By, commandLocation()))
+	fmt.Printf("タスク%sは「外部待ち」です。この会話で待ち続ける必要はありません。\n", w.TaskID)
 	switch w.Next {
 	case wait.NextNone:
-		fmt.Printf("処理の終了を確かめたとき、対象が見つからなくなったとき、期限を過ぎたときは、外部待ちのタスク %s を「確認待ち」にします。続きの会話は始めません。\n", w.TaskID)
+		fmt.Printf("処理の終了を確かめたとき、対象が見つからなくなったとき、期限を過ぎたときは、外部待ちのタスク%sを「確認待ち」にします。続きの会話は始めません。\n", w.TaskID)
 	default:
-		fmt.Printf("処理の終了を確かめたら、%s の会話に続きを依頼します。対象が見つからなくなったとき、期限までに終了を確かめられなかったとき、宛先から受け取りの知らせがないときは、外部待ちのタスク %s を「確認待ち」にします。\n", w.Next, w.TaskID)
+		fmt.Printf("処理の終了を確かめたら、%sの会話に続きを依頼します。対象が見つからなくなったとき、期限までに終了を確かめられなかったとき、宛先から受け取りの知らせがないときは、外部待ちのタスク%sを「確認待ち」にします。\n", w.Next, w.TaskID)
 	}
 	return nil
 }
@@ -90,7 +91,7 @@ func runWait(args []string) error {
 	case "add":
 		fs := commandFlags("wait add")
 		common := addWaitFlags(fs)
-		job := fs.String("job", "", "待つ Job（<context>/<名前空間>/<Job名>）")
+		job := fs.String("job", "", "待つJob（<context>/<名前空間>/<Job名>）")
 		file := fs.String("file", "", "処理の終了を知らせるファイル（<context>/<名前空間>/<Pod>:<パス>）")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
@@ -102,18 +103,18 @@ func runWait(args []string) error {
 		in := map[string]string{"task": *common.task, "by": *common.by, "next": *common.next, "then": then}
 		switch {
 		case (*job == "") == (*file == ""):
-			return errors.New("--job と --file のどちらか1つを指定してください")
+			return errors.New("--jobと--fileのどちらか1つを指定してください")
 		case *job != "":
 			parts := strings.SplitN(*job, "/", 3)
 			if len(parts) != 3 {
-				return errors.New("--job は、<context>/<名前空間>/<Job名> の形で書いてください")
+				return errors.New("--jobは、<context>/<名前空間>/<Job名> の形で書いてください")
 			}
 			in["kind"], in["context"], in["namespace"], in["name"] = wait.Job, parts[0], parts[1], parts[2]
 		default:
 			target, path, ok := strings.Cut(*file, ":")
 			parts := strings.SplitN(target, "/", 3)
 			if !ok || len(parts) != 3 {
-				return errors.New("--file は、<context>/<名前空間>/<Pod>:<パス> の形で書いてください。Pod は deploy/<名前> でも書けます")
+				return errors.New("--fileは、<context>/<名前空間>/<Pod>:<パス> の形で書いてください。Podはdeploy/<名前> でも書けます")
 			}
 			in["kind"], in["context"], in["namespace"], in["name"], in["path"] = wait.File, parts[0], parts[1], parts[2], path
 		}
@@ -202,11 +203,11 @@ func runWait(args []string) error {
 		switch args[0] {
 		case "ack":
 			if h.Acked.IsZero() {
-				return fmt.Errorf("%s は、まだ受け取れないか、取り消されています", args[1])
+				return fmt.Errorf("%sは、まだ受け取れないか、取り消されています", args[1])
 			}
-			fmt.Printf("申し送り %s の受け取りを記録しました。\n", h.ID)
+			fmt.Printf("申し送り%sの受け取りを記録しました。\n", h.ID)
 		case "cancel":
-			fmt.Printf("%s を取り消しました。タスクの状態は変えていません。\n", args[1])
+			fmt.Printf("%sを取り消しました。タスクの状態は変えていません。\n", args[1])
 		}
 		if args[0] != "cancel" {
 			printHandover(h, true)
@@ -223,7 +224,7 @@ func printWait(w wait.Wait, full bool) {
 		if !w.SeenAt.IsZero() {
 			line += "（" + w.SeenAt.In(commandLocation()).Format("01-02 15:04") + " 時点）"
 		}
-		line += "。期限は " + task.FormatWhenIn(w.By, commandLocation()) + " です。"
+		line += "。期限は" + task.FormatWhenIn(w.By, commandLocation()) + "です。"
 	} else {
 		line += w.OutcomeIn(commandLocation())
 	}
@@ -261,14 +262,20 @@ func printHandover(h handover.Handover, full bool) {
 
 const tellUsage = `使い方:
   lacia tell --task ID [--to <宛先>] [--owner-action <必要な操作>] <依頼の文章|->
+  lacia tell --request <チャットの依頼ID> --to <宛先> [--profile <実行プロファイル>] <頼むこと|->
 
---to には local-claude のように、宛先の場所と会話の種類を指定します。
-登録済みの端末の Codex に送るときは、動いている会話があればそこへ届けます。
+--toにはlocal-claudeのように、宛先の場所と会話の種類を指定します。
+登録済みの端末のCodexに送るときは、動いている会話があればそこへ届けます。
 サーバーを宛先にすると、サーバーが指定した種類の会話を起動します。
---to を省くと、Claude Code からは Codex に、Codex からは Claude Code に送ります。
-相手は lacia wait ack で受け取りを知らせます。サーバーがその会話を特定できれば、タスクの担当が替わります。
+--toを省くと、Claude CodeからはCodexに、CodexからはClaude Codeに送ります。
+相手はlacia wait ackで受け取りを知らせます。サーバーがその会話を特定できれば、タスクの担当が替わります。
 20分たっても知らせがなければ、受け取りの遅れを記録します。
-受け取りが遅れたとき、ご本人にお願いしたい操作があれば、--owner-action にその操作を書いてください。`
+受け取りが遅れたとき、ご本人にお願いしたい操作があれば、--owner-actionにその操作を書いてください。
+
+--requestは、Webのチャットの発言から、登録済みの端末に頼むときに使います。
+サーバーが、発言の原文と直前のやり取りを添えて、端末で新しい会話を始めます。
+返事は、窓口へのお知らせとして届きます。24時間たっても始まらなければ見送ります。
+端末に登録した実行プロファイルを使うときは、--profileにその名前を指定します。`
 
 // runTell hands a request to the named conversation.
 // The task's record stays the only thing the two conversations share: the
@@ -279,7 +286,10 @@ func runTell(args []string) error {
 	}
 	fs := commandFlags("tell")
 	taskID := fs.String("task", "", "依頼の対象のタスクのID")
-	to := fs.String("to", "", "届ける宛先（例: local-claude）。省くと、Claude Code の会話からは Codex、Codex の会話からは Claude Code を選びます")
+	to := fs.String("to", "", "届ける宛先（例: local-claude）。省くと、Claude Codeの会話からはCodex、Codexの会話からはClaude Codeを選びます")
+	requestID := fs.String("request", "", "Webのチャットの依頼ID。登録済みの端末に頼むときに指定します")
+	profile := fs.String("profile", "", "端末に登録した実行プロファイル（--requestのとき）")
+	id := fs.String("id", "", "送り直すときに、前と同じものを指定します（--requestのとき）")
 	ownerAction := fs.String("owner-action", "", "受け取りが遅れたとき、ご本人にお願いしたい操作")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -292,6 +302,15 @@ func runTell(args []string) error {
 	if err != nil {
 		return err
 	}
+	if *requestID != "" {
+		if *to == "" || *taskID != "" || *ownerAction != "" {
+			return errors.New("--requestには--toで宛先を指定してください。--taskと--owner-actionは一緒に使えません")
+		}
+		return tellDevice(*id, *requestID, *to, *profile, text)
+	}
+	if *profile != "" || *id != "" {
+		return errors.New("--profileと--idは、--requestと一緒に使ってください")
+	}
 	var out struct {
 		Handover handover.Handover `json:"handover"`
 	}
@@ -299,9 +318,33 @@ func runTell(args []string) error {
 		return err
 	}
 	w := out.Handover
-	fmt.Printf("依頼 %s を預かりました。宛先は %s です。\n", w.ID, w.Next)
-	fmt.Printf("lacia wait show %s で、申し送りの状況と、だれが受け取りを知らせたかを確かめられます。サーバーが受け手の会話を特定できれば、その会話がタスクを引き継ぎます。\n", w.ID)
+	fmt.Printf("依頼%sを預かりました。宛先は%sです。\n", w.ID, w.Next)
+	fmt.Printf("lacia wait show %sで、申し送りの状況と、だれが受け取りを知らせたかを確かめられます。サーバーが受け手の会話を特定できれば、その会話がタスクを引き継ぎます。\n", w.ID)
 	fmt.Println("20分たっても受け取りの知らせがなければ、遅れを記録します。")
+	return nil
+}
+
+// tellDevice hands a request from the chat on to a registered device. The id
+// is made before the first attempt, as for lacia ask.
+func tellDevice(id, requestID, to, profile, text string) error {
+	if id == "" {
+		id = "tell-" + request.NewToken()
+	}
+	var out struct {
+		ID, To    string
+		Connected bool
+	}
+	if err := apiCall("POST", "/api/chat/tells", map[string]string{"id": id, "request": requestID, "to": to, "profile": profile, "text": text}, &out); err != nil {
+		var status *apiStatusError
+		if errors.As(err, &status) {
+			return err
+		}
+		return fmt.Errorf("%w\n届いたかどうか分からないときは、--id %sを付けて同じ内容を送り直してください。同じIDの依頼は1件として受け付けます", err, id)
+	}
+	fmt.Printf("%sに頼みました（%s）。結果は、この依頼の続きのお知らせとして届きます。待たずに、頼んだことを伝えてください。\n", out.To, out.ID)
+	if !out.Connected {
+		fmt.Println("端末はいまつながっていないか、認証を待っています。つながりしだい始めます。24時間たっても始まらなければ見送って、お知らせします。")
+	}
 	return nil
 }
 
@@ -309,7 +352,7 @@ const jobUsage = `使い方:
   lacia job run --task ID --context <context> [-n <名前空間>] -f <Job の YAML>
                 --by <期限> [--next <宛先|owner|none>] <終わったらすること>
 
-kubectl apply で Job を投入して、その終了待ちを登録します。YAML には、Job を1つだけ書きます。`
+kubectl applyでJobを投入して、その終了待ちを登録します。YAMLには、Jobを1つだけ書きます。`
 
 // runJob submits a Job and registers the wait for it in one step, so that
 // a job is never running without anybody set to notice its end.
@@ -322,12 +365,12 @@ func runJob(args []string) error {
 	}
 	fs := commandFlags("job run")
 	common := addWaitFlags(fs)
-	kubeContext := fs.String("context", "", "kubectl のコンテキスト")
+	kubeContext := fs.String("context", "", "kubectlのコンテキスト")
 	var namespace, file string
-	fs.StringVar(&namespace, "n", "", "Job の名前空間（省くと YAML の指定、それもなければコンテキストの既定値を使います）")
+	fs.StringVar(&namespace, "n", "", "Jobの名前空間（省くとYAMLの指定、それもなければコンテキストの既定値を使います）")
 	fs.StringVar(&namespace, "namespace", "", "名前空間")
-	fs.StringVar(&file, "f", "", "Job の YAML")
-	kubectl := fs.String("kubectl", "kubectl", "kubectl のコマンド")
+	fs.StringVar(&file, "f", "", "JobのYAML")
+	kubectl := fs.String("kubectl", "kubectl", "kubectlのコマンド")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -347,7 +390,7 @@ func runJob(args []string) error {
 		return err
 	}
 	if t.Status.Closed() {
-		return fmt.Errorf("タスク %s はすでに完了したか、取りやめになっています", t.ID)
+		return fmt.Errorf("タスク%sはすでに完了したか、取りやめになっています", t.ID)
 	}
 	var destination struct{ Next string }
 	if err := apiCall("GET", "/api/wait-destination?next="+url.QueryEscape(*common.next), nil, &destination); err != nil {
@@ -363,20 +406,20 @@ func runJob(args []string) error {
 		return err
 	}
 	if len(jobs) != 1 {
-		return fmt.Errorf("%s には、Job が %d 個あります。Job を1つだけ書いた YAML を指定するか、kubectl で投入してから lacia wait add で登録してください", file, len(jobs))
+		return fmt.Errorf("%sには、Jobが%d個あります。Jobを1つだけ書いたYAMLを指定するか、kubectlで投入してからlacia wait addで登録してください", file, len(jobs))
 	}
 	jobs, err = kubectlJobs(*kubectl, append(base, "apply", "-f", file, "-o", "json"))
 	if err != nil {
 		return err
 	}
 	if len(jobs) != 1 || jobs[0].Namespace == "" {
-		return fmt.Errorf("投入はしましたが、Job の名前を読み取れませんでした。lacia wait add --task %s --job ... で、終了待ちを登録してください", t.ID)
+		return fmt.Errorf("投入はしましたが、Jobの名前を読み取れませんでした。lacia wait add --task %s --job ...で、終了待ちを登録してください", t.ID)
 	}
 	job := jobs[0]
-	fmt.Printf("%s の %s に、Job %s を投入しました。\n", *kubeContext, job.Namespace, job.Name)
+	fmt.Printf("%sの%sに、Job %sを投入しました。\n", *kubeContext, job.Namespace, job.Name)
 	err = registerWait(map[string]string{"task": t.ID, "kind": wait.Job, "context": *kubeContext, "namespace": job.Namespace, "name": job.Name, "by": *common.by, "next": destination.Next, "then": then})
 	if err != nil {
-		return fmt.Errorf("Job は投入しましたが、終了待ちを登録できませんでした: %w\nlacia wait add --task %s --job %s/%s/%s ... で登録し直してください", err, t.ID, *kubeContext, job.Namespace, job.Name)
+		return fmt.Errorf("Jobは投入しましたが、終了待ちを登録できませんでした: %w\nlacia wait add --task %s --job %s/%s/%s ...で登録し直してください", err, t.ID, *kubeContext, job.Namespace, job.Name)
 	}
 	return nil
 }
@@ -388,7 +431,7 @@ func kubectlJobs(kubectl string, args []string) ([]jobRef, error) {
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("kubectl %s が失敗しました: %s", strings.Join(args, " "), strings.TrimSpace(errOut.String()))
+		return nil, fmt.Errorf("kubectl %sが失敗しました: %s", strings.Join(args, " "), strings.TrimSpace(errOut.String()))
 	}
 	type object struct {
 		Kind     string `json:"kind"`
@@ -403,7 +446,7 @@ func kubectlJobs(kubectl string, args []string) ([]jobRef, error) {
 	visit = func(raw []byte) error {
 		var o object
 		if err := json.Unmarshal(raw, &o); err != nil {
-			return errors.New("kubectl の出力を読めませんでした")
+			return errors.New("kubectlの出力を読めませんでした")
 		}
 		if o.Kind == "Job" {
 			refs = append(refs, jobRef{o.Metadata.Name, o.Metadata.Namespace})
@@ -420,7 +463,7 @@ func kubectlJobs(kubectl string, args []string) ([]jobRef, error) {
 	for dec.More() {
 		var raw json.RawMessage
 		if err := dec.Decode(&raw); err != nil {
-			return nil, errors.New("kubectl の出力を読めませんでした")
+			return nil, errors.New("kubectlの出力を読めませんでした")
 		}
 		if err := visit(raw); err != nil {
 			return nil, err

@@ -54,7 +54,7 @@ func TestHomeListsClosingBelowReviewWithAButtonToClose(t *testing.T) {
 	section := home[closing:ongoing]
 	for _, want := range []string{
 		"完了確認待ち <span class=\"count\">1</span>",
-		"作業は終わっています。成果を見て、よければ完了にしてください。",
+		"作業は終わっています。成果を見て、よろしければ完了にしてください。",
 		"終わったタスク",
 		`<p class="next">` + closingNext + `</p>`,
 		`<form method="post" action="/tasks/T1003/status" class="start"><input type="hidden" name="back" value="home"><input type="hidden" name="status" value="done"><button class="primary">完了にする</button></form>`,
@@ -68,7 +68,7 @@ func TestHomeListsClosingBelowReviewWithAButtonToClose(t *testing.T) {
 	}
 	// The task in review looks as before: no button to close it from the row.
 	asked := home[review:closing]
-	if !strings.Contains(asked, "確認してほしいタスク") || !strings.Contains(asked, "佐藤さんが結果を確認します。") || strings.Contains(asked, "完了にする") || strings.Contains(asked, "T1003") {
+	if !strings.Contains(asked, "に結果を読んでいただくか、判断、回答、操作をしていただくのを待っています。") || !strings.Contains(asked, "確認してほしいタスク") || !strings.Contains(asked, "佐藤さんが結果を確認します。") || strings.Contains(asked, "完了にする") || strings.Contains(asked, "T1003") {
 		t.Errorf("the review section changed:\n%s", asked)
 	}
 	if strings.Contains(home, "取り消す") {
@@ -135,7 +135,7 @@ func TestTaskPageOfAClosingTask(t *testing.T) {
 	}
 	for _, want := range []string{
 		`<span class="status closing">完了確認待ち</span>`,
-		"完了確認待ちになった日時 ",
+		"完了確認待ちになった日時",
 		`<button name="status" value="done" class="primary">完了にする</button>`,
 		`<button name="status" value="doing" >進行中へ戻す</button>`,
 		`<button name="status" value="cancelled" >取りやめる</button>`,
@@ -149,7 +149,7 @@ func TestTaskPageOfAClosingTask(t *testing.T) {
 	}
 	// The page of a task in review keeps its wording.
 	_, asked, _ := get(t, h, "/tasks/T1002")
-	if !strings.Contains(asked, "確認待ちになった日時 ") || !strings.Contains(asked, `<span class="status review">確認待ち</span>`) || strings.Contains(asked, "完了確認待ち") {
+	if !strings.Contains(asked, "確認待ちになった日時") || !strings.Contains(asked, `<span class="status review">確認待ち</span>`) || strings.Contains(asked, "完了確認待ち") {
 		t.Errorf("the page of a task in review changed")
 	}
 	// The list of all tasks can be narrowed to the new status.

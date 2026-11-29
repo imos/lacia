@@ -163,13 +163,7 @@ func (s *Store) read(id string) (Snapshot, error) {
 			}
 			if e.RoutineID != id && previousID == "" {
 				// A renamed routine keeps its earlier events byte-for-byte.
-				if raw, readErr := os.ReadFile(filepath.Join(dir, "routine.md")); readErr == nil {
-					if doc, parseErr := task.ParseDoc(string(raw)); parseErr == nil {
-						if alias := doc.Get("legacy_name"); task.ValidRoutineID(alias) {
-							previousID = alias
-						}
-					}
-				}
+				previousID = task.RoutineAlias(s.Root, id)
 			}
 			if e.RoutineID != id && (previousID == "" || e.RoutineID != previousID) {
 				err = errors.New("履歴の定期タスクIDが一致しません")

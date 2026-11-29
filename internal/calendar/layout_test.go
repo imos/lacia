@@ -258,7 +258,7 @@ func TestViewPlacesBlocksChipsAndDetails(t *testing.T) {
 	if want := template.CSS("top:16.67%;height:8.33%;left:0%;width:50%;--calendar-color:#1a73e8;--calendar-shift:0"); same.Style != want {
 		t.Errorf("style = %q", same.Style)
 	}
-	if len(today.Overlaps) != 1 || today.Overlaps[0].Text != "10:30〜11:00 に2件の予定が重なっています。" || !today.Overlaps[0].ShowCount {
+	if len(today.Overlaps) != 1 || today.Overlaps[0].Text != "10:30〜11:00に2件の予定が重なっています。" || !today.Overlaps[0].ShowCount {
 		t.Errorf("overlaps = %+v", today.Overlaps)
 	}
 
@@ -306,32 +306,32 @@ func TestViewPlacesBlocksChipsAndDetails(t *testing.T) {
 	for _, d := range v.Details {
 		details[d.EventID+"|"+d.Time] = d
 	}
-	d := details["same|11月10日(火) 10:00 〜 11:00"]
+	d := details["same|11月10日(火)10:00 〜 11:00"]
 	if d.URL != "https://www.google.com/calendar/event?eid=fixture" || d.Duration != "1時間" || d.Number != 1 ||
 		len(d.Flags) != 1 || d.Flags[0].Text != "重要" || d.Flags[0].Warn {
 		t.Errorf("detail = %+v", d)
 	}
-	if d := details["night|11月10日(火) 23:30 〜 11月11日(水) 00:30"]; d.ID == "" || d.Duration != "1時間" {
+	if d := details["night|11月10日(火)23:30 〜 11月11日(水)00:30"]; d.ID == "" || d.Duration != "1時間" {
 		t.Errorf("overnight detail missing: %+v", details)
 	}
-	if d := details["multi|終日 11月9日(月) 〜 11月11日(水)"]; d.ID == "" {
+	if d := details["multi|終日11月9日(月) 〜 11月11日(水)"]; d.ID == "" {
 		t.Errorf("multi-day detail missing")
 	}
-	if d := details["short|11月10日(火) 15:00 〜 15:05"]; d.Duration != "5分" {
+	if d := details["short|11月10日(火)15:00 〜 15:05"]; d.Duration != "5分" {
 		t.Errorf("short detail = %+v", d)
 	}
-	if d := details["javascript|11月11日(水) 09:00 〜 10:00"]; d.ID == "" || d.URL != "" {
+	if d := details["javascript|11月11日(水)09:00 〜 10:00"]; d.ID == "" || d.URL != "" {
 		t.Errorf("unsafe link must be dropped: %+v", d)
 	}
 	// The overnight event is one selectable event on both days.
 	if today.Late[1].For != tomorrow.Early[0].For {
 		t.Error("an event crossing midnight must keep one detail entry")
 	}
-	if got := today.Blocks[0].Label; got != "1番、11月10日(火) 10:00 〜 11:00、打ち合わせ<b>、テスト、重要" {
+	if got := today.Blocks[0].Label; got != "1番、11月10日(火)10:00 〜 11:00、打ち合わせ<b>、テスト、重要" {
 		t.Errorf("label = %q", got)
 	}
 
-	if !v.Now.Visible || !v.Now.Inside || v.Now.Label != "現在 14:00" || v.Now.Pct != 50 || v.Now.Day != "2026-11-10" {
+	if !v.Now.Visible || !v.Now.Inside || v.Now.Label != "現在14:00" || v.Now.Pct != 50 || v.Now.Day != "2026-11-10" {
 		t.Errorf("now = %+v", v.Now)
 	}
 }
@@ -346,7 +346,7 @@ func TestNowMarkerEdges(t *testing.T) {
 	}{{"07:59", false, 0, " · 08:00より前"}, {"08:00", true, 0, ""}, {"14:00", true, 50, ""},
 		{"20:00", true, 100, ""}, {"20:01", false, 0, " · 20:00より後"}} {
 		m := nowMarker(today, jst(t, layoutDate+"T"+c.clock))
-		if !m.Visible || m.Inside != c.inside || m.Pct != c.pct || m.Label != "現在 "+c.clock+c.suffix {
+		if !m.Visible || m.Inside != c.inside || m.Pct != c.pct || m.Label != "現在"+c.clock+c.suffix {
 			t.Errorf("%s: %+v", c.clock, m)
 		}
 	}
@@ -379,19 +379,19 @@ func TestTemplateRendersTheView(t *testing.T) {
 		`data-calendar-day="2026-11-10"`,
 		`style="top:16.67%;height:8.33%;left:0%;width:50%;--calendar-color:#1a73e8;--calendar-shift:0"`,
 		`<span class="calendar-key" style="--calendar-color:#1a73e8">テスト · 取得済み</span>`,
-		`aria-label="1番、11月10日(火) 10:00 〜 11:00、打ち合わせ&lt;b&gt;、テスト、重要"`,
-		`aria-label="2番、11月10日(火) 10:30 〜 11:00、打ち合わせ&lt;b&gt;、テスト"`,
+		`aria-label="1番、11月10日(火)10:00 〜 11:00、打ち合わせ&lt;b&gt;、テスト、重要"`,
+		`aria-label="2番、11月10日(火)10:30 〜 11:00、打ち合わせ&lt;b&gt;、テスト"`,
 		`<a class="calendar-title" href="https://www.google.com/calendar/event?eid=fixture" target="_blank" rel="noopener noreferrer">`,
 		`<div class="calendar-rail">8時より前</div>`, `<div class="calendar-rail">20時より後</div>`,
 		`<div class="calendar-rail">終日</div>`, `<div class="calendar-rail">時刻</div>`,
 		`aria-label="きょうの予定 08:00〜20:00"`, `aria-label="あしたの予定 08:00〜20:00"`,
-		`<span class="calendar-now-status" role="timer" aria-live="off">現在 14:00</span>`,
+		`<span class="calendar-now-status" role="timer" aria-live="off">現在14:00</span>`,
 		`<div class="calendar-now-line" aria-hidden="true" style="top:50%"></div>`,
 		`<i class="calendar-band-now" style="left:50%"></i>`,
 		`<p class="calendar-week-date">11/16(月)</p>`,
 		`題名が非表示の条件に合う予定と、重要でないと指定した予定は省きます。重要度を指定していない定期予定は、繰り返す間隔が7日以内か、間隔が分からない場合に省きます。`,
 		`<span class="calendar-flag">わたしの解釈</span>`,
-		`<p class="calendar-detail-time">11月10日(火) 15:00 〜 15:05（5分）</p>`,
+		`<p class="calendar-detail-time">11月10日(火)15:00 〜 15:05（5分）</p>`,
 		`予定を選ぶと、その内容を見られます。`,
 		`色は、どのカレンダーの予定かを表します。`,
 	} {
@@ -424,7 +424,7 @@ func TestTemplateRendersTheView(t *testing.T) {
 	// Outside the axis hours the line is hidden but the badge says why.
 	early := render(t, view(t, displaySnapshot(), "2026-11-10T07:30:00+09:00"))
 	if !strings.Contains(early, `<div class="calendar-now-line" aria-hidden="true" style="" hidden></div>`) ||
-		!strings.Contains(early, "現在 07:30 · 08:00より前") {
+		!strings.Contains(early, "現在07:30 · 08:00より前") {
 		t.Error("before 08:00 the line is hidden and the badge explains")
 	}
 

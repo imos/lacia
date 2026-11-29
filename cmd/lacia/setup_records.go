@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/imos/lacia/internal/effect/disk"
 	"github.com/imos/lacia/internal/effect/program"
@@ -16,8 +17,8 @@ import (
 	"github.com/imos/lacia/internal/task"
 )
 
-const reachHelp = `リポジトリー %s を読めませんでした。URL と、この端末から GitHub へつなぐ設定を確かめてください。
-GitHub へつなぐ設定がまだなら、次の2つを実行してから、HTTPS の URL（https://github.com/<名前>/<リポジトリー>.git）でやり直してください。
+const reachHelp = `リポジトリー%sを読めませんでした。URLと、この端末からGitHubへつなぐ設定を確かめてください。
+GitHubへつなぐ設定がまだなら、次の2つを実行してから、HTTPSのURL（https://github.com/<名前>/<リポジトリー>.git）でやり直してください。
   gh auth login
   gh auth setup-git
 %w`
@@ -29,7 +30,7 @@ GitHub へつなぐ設定がまだなら、次の2つを実行してから、HTT
 func setupRecords(ctx context.Context, o *setupOptions, a *asker) (string, error) {
 	var err error
 	if o.repo == "" {
-		if o.repo, err = a.ask("記録を置く GitHub のリポジトリーの URL を入力してください。空の、非公開のリポジトリーです（例: https://github.com/tanaka/tanaka-lacia.git）", "", "--repo"); err != nil {
+		if o.repo, err = a.ask("記録を保存するGitHubのリポジトリーのURLを貼り付けて、Enterを押してください。GitHubで作った、空の非公開（Private）のリポジトリーです。ブラウザーでそのリポジトリーを開いたときのアドレス（例: https://github.com/tanaka/tanaka-lacia）でも、最後に .gitの付いたURLでもかまいません。", "", "--repo"); err != nil {
 			return "", err
 		}
 	}
@@ -38,11 +39,11 @@ func setupRecords(ctx context.Context, o *setupOptions, a *asker) (string, error
 		return "", fmt.Errorf(reachHelp, o.repo, err)
 	}
 	if public(ctx, o.repo) {
-		return "", fmt.Errorf("リポジトリー %s は、だれでも読める公開のリポジトリーです。記録には個人の情報が入るので、非公開にしてからやり直してください", o.repo)
+		return "", fmt.Errorf("リポジトリー%sは、だれでも読める公開のリポジトリーです。記録には個人の情報が入るので、非公開にしてからやり直してください", o.repo)
 	}
 	if o.dir == "" {
 		def := filepath.Join(os.Getenv("HOME"), repoName(o.repo))
-		if o.dir, err = a.ask("記録を置く場所を入力してください。", def, "--dir"); err != nil {
+		if o.dir, err = a.ask("このパソコンで記録を置くフォルダーを入力してください。ふつうは、何も入力せずにEnterを押せば足ります。そのときは、ホームのフォルダー（Finderの「移動」メニューの「ホーム」で開く場所）の中に、「"+repoName(o.repo)+"」というフォルダーを作ります。", def, "--dir"); err != nil {
 			return "", err
 		}
 	}
@@ -65,7 +66,7 @@ func setupRecords(ctx context.Context, o *setupOptions, a *asker) (string, error
 	if _, err := program.Git().Output(ctx, "", "clone", "--quiet", "--", o.repo, dir); err != nil {
 		return "", err
 	}
-	fmt.Printf("リポジトリーを %s にクローンしました。\n", dir)
+	fmt.Printf("GitHubのリポジトリーの写しを、このパソコンの%sに作りました（クローン）。\n", dir)
 	if empty {
 		return dir, firstRecords(ctx, dir, o, a)
 	}
@@ -107,11 +108,11 @@ func public(ctx context.Context, repo string) bool {
 func allowedPlace(dir string) error {
 	h := os.Getenv("HOME")
 	if dir == h || within(home.Dir(os.Getenv), dir) {
-		return fmt.Errorf("%s には、記録を置けません。ホームの下に、記録のためのフォルダーを指定してください", dir)
+		return fmt.Errorf("%sには、記録を置けません。ホームの下に、記録のためのフォルダーを指定してください", dir)
 	}
 	for _, guarded := range []string{"Documents", "Desktop", "Downloads", "Library/Mobile Documents"} {
 		if within(filepath.Join(h, guarded), dir) {
-			return fmt.Errorf("%s の下には、記録を置けません。macOS が許可を求め直す場所か、iCloud が同期する場所だからです。ホームの直下などを指定してください", filepath.Join(h, guarded))
+			return fmt.Errorf("%sの下には、記録を置けません。macOSが許可を求め直す場所か、iCloudが同期する場所だからです。ホームの直下などを指定してください", filepath.Join(h, guarded))
 		}
 	}
 	return nil
@@ -130,10 +131,10 @@ func sameClone(ctx context.Context, dir, repo string) (bool, error) {
 	}
 	origin, err := program.Git().Output(ctx, dir, "remote", "get-url", "origin")
 	if err == nil && strings.TrimSuffix(strings.TrimSpace(string(origin)), ".git") == strings.TrimSuffix(repo, ".git") {
-		fmt.Printf("%s にある、同じリポジトリーのクローンを使います。\n", dir)
+		fmt.Printf("%sにある、同じリポジトリーのクローンを使います。\n", dir)
 		return true, nil
 	}
-	return false, fmt.Errorf("%s には、別のものがあります。空のフォルダーか、まだない場所を --dir で指定してください", dir)
+	return false, fmt.Errorf("%sには、別のものがあります。空のフォルダーか、まだない場所を--dirで指定してください", dir)
 }
 
 // requireRecords looks into a repository that is not empty, through a
@@ -154,7 +155,7 @@ func requireRecords(ctx context.Context, repo string) error {
 		return err
 	}
 	if _, err := program.Git().Output(ctx, dir, "cat-file", "-e", "HEAD:"+task.ConfigFile); err != nil {
-		return fmt.Errorf("リポジトリー %s には、レイシアの記録ではないものが入っています。新しく作った、空のリポジトリーを指定してください", repo)
+		return fmt.Errorf("リポジトリー%sには、レイシアの記録ではないものが入っています。新しく作った、空のリポジトリーを指定してください", repo)
 	}
 	fmt.Println("リポジトリーにあるレイシアの記録を、そのまま使います。")
 	return nil
@@ -163,21 +164,26 @@ func requireRecords(ctx context.Context, repo string) error {
 // firstRecords writes the first content into the clone of an empty
 // repository and pushes it.
 func firstRecords(ctx context.Context, dir string, o *setupOptions, a *asker) error {
+	var err error
 	if o.name == "" {
-		var err error
-		if o.name, err = a.ask("わたしに呼んでほしい名前を入力してください（例: 田中さん）。", "", "--name"); err != nil {
+		if o.name, err = a.ask("わたしがお呼びする名前を入力してください（例：田中さん）。", "", "--name"); err != nil {
 			return err
 		}
 	}
 	if strings.ContainsAny(o.name, "\n\r\t{}\"\\") || len([]rune(o.name)) > 40 {
 		return errors.New("呼び名は40字以内で、改行、タブ、波かっこ、引用符を含めずに書いてください")
 	}
+	// The first task names the agent of the conversations, so the agents
+	// are chosen before it is written.
+	if o.agents, err = chooseAgents(a, o.agents); err != nil {
+		return err
+	}
 	records, err := disk.OpenRecords(dir)
 	if err != nil {
 		return err
 	}
 	defer records.Close()
-	if err := starter.Write(records, o.name); err != nil {
+	if err := starter.Write(records, o.name, conversationAgent(o.agents), time.Now().In(localZone(os.Getenv("TZ"), "/etc/localtime"))); err != nil {
 		return err
 	}
 	git := func(args ...string) error {
@@ -196,13 +202,28 @@ func firstRecords(ctx context.Context, dir string, o *setupOptions, a *asker) er
 		if err := git("config", "user.email", "lacia@localhost"); err != nil {
 			return err
 		}
-		fmt.Println("Git に名前とメールアドレスが設定されていなかったので、この記録のコミットには「Lacia <lacia@localhost>」を使います。")
+		fmt.Println("Git（記録の変わったところを保存する道具）に、名前とメールアドレスが設定されていませんでした。この記録の変更は、「Lacia <lacia@localhost>」の名前で保存します。")
 	}
 	for _, args := range [][]string{{"add", "--all"}, {"commit", "--quiet", "-m", "記録を始める"}, {"push", "--quiet", "-u", "origin", "main"}} {
 		if err := git(args...); err != nil {
 			return err
 		}
 	}
-	fmt.Println("記録の初期の中身を置いて、プッシュしました。")
+	fmt.Println("記録のフォルダーに、わたしが使う最初のファイル（決まり、最初のタスクなど）を置いて、GitHubのリポジトリーへも送りました（プッシュ）。")
+	o.welcome = true
 	return nil
+}
+
+// localZone is the time zone of this machine, by the name the records
+// keep: TZ, or where the link at localtime points under zoneinfo, as on
+// macOS and most Linux. With neither, it is the default of the records.
+func localZone(tz, localtime string) *time.Location {
+	link, _ := os.Readlink(localtime)
+	_, linked, _ := strings.Cut(link, "zoneinfo/")
+	for _, name := range []string{tz, linked} {
+		if loc, err := time.LoadLocation(name); err == nil && name != "" && name != "Local" {
+			return loc
+		}
+	}
+	return task.JST
 }

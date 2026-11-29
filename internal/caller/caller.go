@@ -270,7 +270,7 @@ func (c Caller) Describe() string {
 		part := c.name(a)
 		var details []string
 		if a.PID != 0 {
-			details = append(details, fmt.Sprintf("プロセス %d", a.PID))
+			details = append(details, fmt.Sprintf("プロセス%d", a.PID))
 		}
 		if a.Login != "" {
 			details = append(details, "ログイン "+a.Login)

@@ -26,9 +26,38 @@ func TestCleanRepository(t *testing.T) {
 	write(t, root, "areas/work/tasks/2026-11/T1001/task.md", taskMD)
 	write(t, root, "areas/work/tasks/2026-11/T1001/log.jsonl", `{"at":"2026-11-24T09:00:00+09:00","type":"created","text":"作りました。"}`+"\n")
 	write(t, root, "areas/work/projects/alpha/project.md", "---\ntitle: アルファ\n---\n")
+	write(t, root, "areas/system/routines/S0002/routine.local.md", "---\nid: S0002\n---\n")
+	write(t, root, "areas/system/routines/S0003/routine.local.md", "---\nid: S0003\nenabled: false\n---\n")
 	r := Check(root, true)
 	if len(r.Errors) != 0 || len(r.Notes) != 0 {
 		t.Errorf("report = %+v", r)
+	}
+}
+
+// The system's area is there without the settings, and holds routines alone.
+func TestSystemArea(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, ".lacia/config.json", `{"format": 2, "areas": ["work"]}`)
+	write(t, root, "areas/work/tasks/.gitkeep", "")
+	write(t, root, "areas/system/routines/S0002/routine.local.md", "---\nid: S0002\n---\n")
+	write(t, root, "areas/system/routines/S0003/routine.md", "---\nid: S0003\ntitle: 自分の振り返り\ndaily: 08:00\n---\n\n振り返ります。\n")
+	write(t, root, "areas/system/routines/S0003/routine.local.md", "---\nid: S0003\n---\n")
+	write(t, root, "areas/system/knowledge/note.md", "読まれません。\n")
+	write(t, root, "areas/work/routines/S0002/routine.md", "---\nid: S0002\ndaily: 08:00\n---\n\n点検します。\n")
+	write(t, root, "areas/work/routines/S1001/routine.local.md", "---\nid: S1001\n---\n")
+	r := Check(root, false)
+	if errors := strings.Join(r.Errors, "\n"); len(r.Errors) != 1 || !strings.Contains(errors, "areas/work/routines/S1001にroutine.mdのある") {
+		t.Errorf("errors = %s", errors)
+	}
+	notes := strings.Join(r.Notes, "\n")
+	for _, want := range []string{"areas/system/knowledgeは、読まれません", "areas/system/routines/S0003/routine.local.mdは使われていません", "S0003は、areas/system/routines/S0003/routine.mdの定義で動いています", "areas/work/routines/S0002の定期タスクは、動きません"} {
+		if !strings.Contains(notes, want) {
+			t.Errorf("no note containing %q in:\n%s", want, notes)
+		}
+	}
+	write(t, root, ".lacia/config.json", `{"format": 2, "areas": ["work", "system"]}`)
+	if notes := strings.Join(Check(root, false).Notes, "\n"); !strings.Contains(notes, "別の名前に変えてください") {
+		t.Errorf("notes = %s", notes)
 	}
 }
 
@@ -60,23 +89,23 @@ func TestProblems(t *testing.T) {
 	r := Check(root, true)
 	text := strings.Join(r.Errors, "\n")
 	for _, want := range []string{
-		"領域の名前 memory は",
-		"最上位に、領域と同じ名前のディレクトリー work",
-		"areas/gone がありません",
-		"areas/extra は、設定の areas にない領域",
-		"T1001/log.md が残っています",
-		"T1001/memo.txt は",
-		"log.jsonl の2行目を、JSON として読めません",
-		"log.jsonl の3行目に、at か type がありません",
-		"areas/work/projects/old には project.md がありません",
-		"予約 broken の定義を読めません",
+		"領域の名前memoryは",
+		"最上位に、領域と同じ名前のディレクトリーwork",
+		"areas/goneがありません",
+		"areas/extraは、設定のareasにない領域",
+		"T1001/log.mdが残っています",
+		"T1001/memo.txtは",
+		"log.jsonlの2行目を、JSONとして読めません",
+		"log.jsonlの3行目に、atかtypeがありません",
+		"areas/work/projects/oldにはproject.mdがありません",
+		"予約brokenの定義を読めません",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("no error containing %q in:\n%s", want, text)
 		}
 	}
 	notes := strings.Join(r.Notes, "\n")
-	for _, want := range []string{"scripts", ".gitignore に、次の行がありません: /local/、/.lacia/source/、/areas/*/tasks/*/*/files/", "rules/local.md:1 missing.md"} {
+	for _, want := range []string{"scripts", ".gitignoreに、次の行がありません: /local/、/.lacia/source/、/areas/*/tasks/*/*/files/", "rules/local.md:1 missing.md"} {
 		if !strings.Contains(notes, want) {
 			t.Errorf("no note containing %q in:\n%s", want, notes)
 		}
@@ -109,6 +138,8 @@ func TestAreaRoutineDocument(t *testing.T) {
 	write(t, root, routine+"/procedure.md", "この定期タスクで使う手順です。\n")
 	write(t, root, "areas/work/memo.md", "あとで調べることです。\n")
 	write(t, root, "scripts/shared.sh", "")
+	write(t, root, "areas/system/routines/S0002/routine.local.md", "---\nid: S0002\n---\n")
+	write(t, root, "areas/system/routines/S0003/routine.local.md", "---\nid: S0003\n---\n")
 	r := Check(root, false)
 	if len(r.Errors) != 0 || len(r.Notes) != 2 {
 		t.Fatalf("report = %+v", r)
@@ -118,5 +149,21 @@ func TestAreaRoutineDocument(t *testing.T) {
 		if !strings.Contains(notes, want) {
 			t.Errorf("no note containing %q in:\n%s", want, notes)
 		}
+	}
+}
+
+// Records copied from the template are told which of its tools are left,
+// and records whose owner keeps a Makefile of their own are not.
+func TestTemplateTools(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, ".lacia/config.json", `{"format": 2}`)
+	write(t, root, "Makefile", "all:\n")
+	if notes := strings.Join(Check(root, false).Notes, "\n"); strings.Contains(notes, "ひな形") {
+		t.Errorf("an own Makefile was taken for the template:\n%s", notes)
+	}
+	write(t, root, "LACIA_SOURCE", "https://github.com/imos/lacia.git\n")
+	write(t, root, "tools/autostart.sh", "")
+	if notes := strings.Join(Check(root, false).Notes, "\n"); !strings.Contains(notes, "以前のひな形の道具が残っています: LACIA_SOURCE、Makefile、tools。") {
+		t.Errorf("notes:\n%s", notes)
 	}
 }

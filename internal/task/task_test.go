@@ -175,7 +175,7 @@ func TestLint(t *testing.T) {
 			t.Errorf("no warning about %s in:\n%s", want, text)
 		}
 	}
-	good := "## いまの状況\n\nローカル環境での移行は終わり、ブラウザーの接続も戻りました。収集は11/13(金)で、[openai/codexのIssue](https://example.com/a/b)とgo/assignを見ました。\n結果は [移行の結果](artifacts/result.md) にまとめました。`work/tasks` も確認しました。\n\n```\na/b/c・d・e の検証。\n```\n"
+	good := "## いまの状況\n\nローカル環境での移行は終わり、ブラウザーの接続も戻りました。収集は11/13(金)で、[openai/codexのIssue](https://example.com/a/b)とgo/assignを見ました。\n結果は[移行の結果](artifacts/result.md)にまとめました。`work/tasks`も確認しました。\n\n```\na/b/c・d・e の検証。\n```\n"
 	if got := Lint(good); len(got) != 0 {
 		t.Errorf("good text got warnings: %v", got)
 	}
@@ -387,7 +387,7 @@ func TestClaimRecordsTheOwner(t *testing.T) {
 		t.Fatalf("takeover = %+v, %v, %v", got, changed, err)
 	}
 	log, _ := readTestHistory(t, filepath.Join(store.Root(), got.Dir))
-	for _, want := range []string{"担当は local-claude です。（local-claude）", "担当を local-claude から work-codex に替えました。（work-codex）"} {
+	for _, want := range []string{"担当はlocal-claudeです。（local-claude）", "担当をlocal-claudeからwork-codexに替えました。（work-codex）"} {
 		if !strings.Contains(string(log), want) {
 			t.Errorf("log lacks %q:\n%s", want, log)
 		}

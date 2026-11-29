@@ -96,12 +96,12 @@ func loaded(ctx context.Context, label string) bool {
 func keepServing(ctx context.Context, c *serveConfig, bin string, autostart, replaced bool) error {
 	label := serveLabel()
 	if runtime.GOOS != "darwin" {
-		fmt.Printf("ログインのときにサーバーを起動する登録は、macOS でだけ行います。この端末では、%s serve でサーバーを起動してください。\n", bin)
+		fmt.Printf("ログインのときにサーバーを起動する登録は、macOSでだけ行います。この端末では、%s serveでサーバーを起動してください。\n", bin)
 		return nil
 	}
 	existing, ok := ours(label)
 	if !ok {
-		return fmt.Errorf("%s は、別のものが置いたファイルのようです。そのままにしました", launchAgentPath(label))
+		return fmt.Errorf("%sは、別のものが置いたファイルのようです。そのままにしました", launchAgentPath(label))
 	}
 	if !autostart {
 		return stopServing(ctx, label)
@@ -121,11 +121,11 @@ func keepServing(ctx context.Context, c *serveConfig, bin string, autostart, rep
 			if err := disk.InstallLaunchAgent(label, plist); err != nil {
 				return err
 			}
-			fmt.Println("ログインのときにサーバーを起動する定義を、いまの PATH で書き直しました。新しい定義は、次にログインしたときから使います。")
+			fmt.Println("ログインのときにサーバーを起動する定義を、いまのPATHで書き直しました。新しい定義は、次にログインしたときから使います。")
 		}
 		if replaced {
 			if err := apiClient("http://"+addr).call(http.MethodPost, "/api/restart", nil, nil); err != nil {
-				return fmt.Errorf("動いているサーバーに、新しい版で起動し直すよう頼めませんでした。処理が空いているときに lacia restart --when-idle を実行してください: %w", err)
+				return fmt.Errorf("動いているサーバーに、新しい版で起動し直すよう頼めませんでした。処理が空いているときにlacia restart --when-idleを実行してください: %w", err)
 			}
 			fmt.Println("動いているサーバーに、処理が終わったら新しい版で起動し直すよう頼みました。")
 		}
@@ -137,7 +137,7 @@ func keepServing(ctx context.Context, c *serveConfig, bin string, autostart, rep
 	if _, err := program.Launchctl().Output(ctx, "", "bootstrap", launchTarget(), launchAgentPath(label)); err != nil {
 		return err
 	}
-	fmt.Println("ログインのときに、サーバーが自動で起動するようにしました。いまも起動しています。")
+	fmt.Println("わたしのサーバーを起動しました。サーバーは、このパソコンの中で動く、わたしの本体のプログラムです。ホームの画面を出し、そこに書いていただいた依頼を受け取ります。このMacにログインするたびに、自動で起動します。")
 	return waitServing(addr)
 }
 

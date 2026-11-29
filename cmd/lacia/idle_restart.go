@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/imos/lacia/internal/effect/disk"
+	"github.com/imos/lacia/internal/web"
 )
 
 const restartRequestFile = "restart-when-idle"
@@ -23,7 +24,7 @@ func runIdleRestart(args []string) error {
 		return err
 	}
 	if !*whenIdle || fs.NArg() != 0 {
-		return errors.New("lacia restart --when-idle の形で指定してください")
+		return errors.New("lacia restart --when-idleの形で指定してください")
 	}
 	if err := askIdleRestart(); err != nil {
 		return err
@@ -98,7 +99,11 @@ func (r *idleRestart) handler(next http.Handler) http.Handler {
 		defer func() {
 			r.mu.Lock()
 			r.active--
-			r.last = time.Now()
+			// An open page asks for new replies every few seconds; that
+			// alone must not keep the server from restarting.
+			if req.URL.Path != web.ChatFeedPath {
+				r.last = time.Now()
+			}
 			r.mu.Unlock()
 		}()
 		next.ServeHTTP(w, req)

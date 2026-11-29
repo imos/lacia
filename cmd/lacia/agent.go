@@ -55,14 +55,14 @@ type agentConfig struct {
 // It is started by that app and stops when the app goes away.
 func runAgent(args []string) error {
 	fs := commandFlags("agent")
-	configPath := fs.String("config", "", "設定ファイル（config.json）。接続先を省くと、手元で動いている lacia serve へつなぎます")
+	configPath := fs.String("config", "", "設定ファイル（config.json）。接続先を省くと、手元で動いているlacia serveへつなぎます")
 	stateDir := fs.String("state", "", "端末の状態を記録するディレクトリー")
-	parentPID := fs.Int("parent-pid", 0, "この番号のプロセスが親でなくなったら、lacia agent を終了します")
+	parentPID := fs.Int("parent-pid", 0, "この番号のプロセスが親でなくなったら、lacia agentを終了します")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *configPath == "" || *stateDir == "" {
-		return errors.New("--config と --state を指定してください")
+		return errors.New("--configと--stateを指定してください")
 	}
 	files, err := disk.OpenNotifierState(*stateDir)
 	if err != nil {
@@ -86,7 +86,7 @@ func runAgent(args []string) error {
 	}
 	t := cfg.Transport
 	if (t.Kubectl != "" || t.Context != "") && (t.Target == "" || t.RemotePort == 0) {
-		return errors.New("設定の transport に、つなぐ先（target）とそのポート（remote_port）を書いてください")
+		return errors.New("設定のtransportに、つなぐ先（target）とそのポート（remote_port）を書いてください")
 	}
 	direct := strings.TrimRight(t.URL, "/")
 	if direct == "" && t.Kubectl == "" && t.Context == "" {
@@ -153,7 +153,7 @@ func runAgent(args []string) error {
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
-			return nil, "", fmt.Errorf("%s が %d を返しました", path, resp.StatusCode)
+			return nil, "", fmt.Errorf("%sが%dを返しました", path, resp.StatusCode)
 		}
 		data, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 		return data, resp.Header.Get(task.RevisionHeader), err
@@ -264,7 +264,7 @@ func runAgent(args []string) error {
 				if err == nil {
 					response.Body.Close()
 					if response.StatusCode != http.StatusOK {
-						err = fmt.Errorf("予定の更新先が HTTP %d を返しました", response.StatusCode)
+						err = fmt.Errorf("予定の更新先がHTTP %dを返しました", response.StatusCode)
 					}
 				}
 			}

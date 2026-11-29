@@ -124,7 +124,7 @@ func read(root, name string) (text string, own bool, err error) {
 	}
 	data, err := docs.ReadFile("docs/" + name + ".md")
 	if err != nil {
-		return "", false, fmt.Errorf("「%s」という決まりの文書はありません。lacia rules list で一覧を見られます", name)
+		return "", false, fmt.Errorf("「%s」という決まりの文書はありません。lacia rules listで一覧を見られます", name)
 	}
 	return string(data), false, nil
 }

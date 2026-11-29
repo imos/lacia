@@ -90,7 +90,7 @@ func TestWorkerRecordsProfileAndRejectsUnknownWithoutLaunching(t *testing.T) {
 			},
 			RunConversation: func(context.Context, Execution, string) (string, error) { count++; return "done", nil },
 		}
-		if err := w.Tick(context.Background()); err != nil {
+		if err := w.settle(context.Background()); err != nil {
 			t.Fatal(err)
 		}
 		e, _ := d.Get("run")

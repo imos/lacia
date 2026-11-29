@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-//go:embed docs/design/*.md README.md AGENTS.md LICENSE
+//go:embed docs/design/*.md docs/install-guide.md docs/server.md docs/commands.md docs/development.md AGENTS.md LICENSE
 var referenceFiles embed.FS
 
 const DesignRoot = "/design/"
@@ -27,9 +27,15 @@ func designSource(name string) string {
 	case "":
 		return "docs/design/README.md"
 	case "setup":
-		return "README.md"
+		return "docs/install-guide.md"
 	case "development":
 		return "AGENTS.md"
+	case "development-guide":
+		return "docs/development.md"
+	case "commands":
+		return "docs/commands.md"
+	case "server":
+		return "docs/server.md"
 	case "license":
 		return "LICENSE"
 	default:
@@ -51,10 +57,16 @@ func DesignURL(source string) (string, bool) {
 	switch source {
 	case "docs/design/README.md":
 		return DesignRoot, true
-	case "README.md":
+	case "docs/install-guide.md":
 		return DesignRoot + "setup", true
 	case "AGENTS.md":
 		return DesignRoot + "development", true
+	case "docs/development.md":
+		return DesignRoot + "development-guide", true
+	case "docs/commands.md":
+		return DesignRoot + "commands", true
+	case "docs/server.md":
+		return DesignRoot + "server", true
 	case "LICENSE":
 		return DesignRoot + "license", true
 	}

@@ -47,10 +47,57 @@ func setupAreaRoutine(t *testing.T) (*Server, http.Handler) {
 
 const routineTaskBody = "## ひとことで\n\nクラスタ操作コマンドの認証を毎朝確かめる定期タスクです。3つのクラスタとも、11月26日から確かめられていません。\n\n## 次にすること\n\nオーナーさんに、cluster-bの認証をやり直していただきます。済んだら、次の実行でわたしが確かめます。\n\n## いまの資料\n\n- [認証の手順](artifacts/steps.md)\n- [受付3](/routines/S1011/receipts/3)\n"
 
+// A routine that comes with lacia shows which parts are the records'.
+func TestRoutinePageShowsWhereTheDefinitionComesFrom(t *testing.T) {
+	s, h := setupAreaRoutine(t)
+	s.Version = "abc"
+	dir := filepath.Join(s.Store.Root(), "areas", "system", "routines", "S0002")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, task.RoutineLocalFile), []byte("---\nid: S0002\ndaily: 11:30\n---\n\n足した本文です。\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, body, _ := get(t, h, "/routines/S0002")
+	for _, want := range []string{"本体（コミットabc）に、areas/system/routines/S0002/routine.local.mdを重ねています", "<td><code>daily</code></td><td>11:30</td><td>記録</td>", "<td><code>conversation</code></td><td>side</td><td>本体</td>", "この記録で足すこと", "足した本文です。"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+	if _, body, _ := get(t, h, "/routines"); !strings.Contains(body, "<td>システム</td>") {
+		t.Error("the list does not name the area")
+	}
+	if code, body, _ := get(t, h, "/api/routines/s0002/definition"); code != 200 || !strings.Contains(body, "足した本文です。") {
+		t.Errorf("definition = %d %s", code, body)
+	}
+	if code, _, _ := get(t, h, "/api/routines/S0999/definition"); code != 404 {
+		t.Errorf("S0999 = %d", code)
+	}
+	// The area takes no task and is not offered.
+	if _, err := s.Store.Create(task.NewTask{Area: task.SystemArea, Title: "用件"}); err == nil || !strings.Contains(err.Error(), "付属の定期タスクだけ") {
+		t.Errorf("a task in the system's area: %v", err)
+	}
+	for _, page := range []string{"/", "/tasks"} {
+		if _, body, _ := get(t, h, page); strings.Contains(body, `<option value="system"`) {
+			t.Errorf("%s offers the system's area", page)
+		}
+	}
+	// The routine keeps a task of its own, as the others do.
+	if _, err := s.Store.WriteDoc("S0002", task.TaskFile, "## ひとことで\n\n点検の用件です。\n\n## 次にすること\n\nわたしが確かめます。\n", "テスト"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Store.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Store.Get("S0002"); err != nil || got.Title != "local/ の作業用ファイルの点検と片づけ" || got.Dir != "areas/system/routines/S0002" {
+		t.Errorf("task = %+v, %v", got, err)
+	}
+}
+
 func TestRoutineTaskThroughTheAPI(t *testing.T) {
 	s, h := setupAreaRoutine(t)
 	claude := caller.Caller{Place: "local", Host: "mac", Agents: []caller.Agent{{Kind: caller.Claude, PID: 20, Session: "s-1"}}}
-	if code, out := putDoc(h, claude, "/api/tasks/S1011/doc?name=notes.md", "# S1011 の補足\n"); code != 400 || !strings.Contains(out["error"].(string), "先に lacia task write") {
+	if code, out := putDoc(h, claude, "/api/tasks/S1011/doc?name=notes.md", "# S1011 の補足\n"); code != 400 || !strings.Contains(out["error"].(string), "先にlacia task write") {
 		t.Fatalf("notes first: %d %v", code, out)
 	}
 	code, out := putDoc(h, claude, "/api/tasks/S1011/doc?name=task.md", routineTaskBody)

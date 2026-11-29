@@ -74,7 +74,7 @@ func SyncMirror(ctx context.Context, dir, revision string) (MirrorResult, error)
 		return MirrorResult{}, err
 	}
 	if _, err := g.run("fetch", "--quiet", "--no-tags", "origin", "+refs/heads/main:refs/remotes/origin/main"); err != nil {
-		return MirrorResult{}, fmt.Errorf("サーバーの main を取得できませんでした: %w", err)
+		return MirrorResult{}, fmt.Errorf("サーバーのmainを取得できませんでした: %w", err)
 	}
 	target, err := g.commit("refs/remotes/origin/main")
 	if err != nil {
@@ -172,7 +172,7 @@ func openMirror(ctx context.Context, dir string) (mirrorGit, func(), error) {
 	gitInfo, err := root.Lstat(".git")
 	if err != nil || !gitInfo.IsDir() {
 		root.Close()
-		return g, nil, errors.New("手元の読み取り専用のコピーの Git ディレクトリーを確かめられません。")
+		return g, nil, errors.New("手元の読み取り専用のコピーのGitディレクトリーを確かめられません。")
 	}
 	marker, err := g.run("config", "--local", "--get-all", "remote.origin.pushurl")
 	if err != nil || strings.TrimSpace(string(marker)) != "disabled://lacia-local-readonly" {
@@ -217,14 +217,14 @@ func (g mirrorGit) run(args ...string) ([]byte, error) {
 func (g mirrorGit) checkWorktree() error {
 	branch, err := g.run("symbolic-ref", "--quiet", "HEAD")
 	if err != nil || strings.TrimSpace(string(branch)) != "refs/heads/main" {
-		return errors.New("読み取り専用のコピーで main が選ばれていません。")
+		return errors.New("読み取り専用のコピーでmainが選ばれていません。")
 	}
 	for _, path := range []string{
 		"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_START", "sequencer",
 		"rebase-apply", "rebase-merge", "index.lock", "HEAD.lock", "refs/heads/main.lock",
 	} {
 		if _, err := g.root.Lstat(".git/" + path); !errors.Is(err, os.ErrNotExist) {
-			return errors.New("読み取り専用のコピーで別の Git 操作が進行中のため、同期を停止しました。")
+			return errors.New("読み取り専用のコピーで別のGit操作が進行中のため、同期を停止しました。")
 		}
 	}
 	return nil
@@ -237,7 +237,7 @@ func (g mirrorGit) commit(rev string) (string, error) {
 	}
 	id := strings.TrimSpace(string(out))
 	if !mirrorOID(id) {
-		return "", errors.New("Git のコミットIDを確かめられません。")
+		return "", errors.New("GitのコミットIDを確かめられません。")
 	}
 	return id, nil
 }
@@ -281,7 +281,7 @@ func (g mirrorGit) plan(head, target string) (*mirrorJournal, error) {
 			}
 			entry, err := g.inspectFile(path, tracked, head, target)
 			if err != nil {
-				return nil, fmt.Errorf("%s の退避を準備できませんでした: %w", path, err)
+				return nil, fmt.Errorf("%sの退避を準備できませんでした: %w", path, err)
 			}
 			j.Entries = append(j.Entries, entry)
 		}
@@ -356,7 +356,7 @@ func (g mirrorGit) treeFile(rev, path string) (mirrorTreeFile, error) {
 	info, name, found := strings.Cut(strings.TrimSuffix(string(out), "\x00"), "\t")
 	fields := strings.Fields(info)
 	if !found || name != path || len(fields) != 3 {
-		return mirrorTreeFile{}, errors.New("Git に記録されたファイルの情報を照合できません。")
+		return mirrorTreeFile{}, errors.New("Gitに記録されたファイルの情報を照合できません。")
 	}
 	mode, kind, oid := fields[0], fields[1], fields[2]
 	if kind == "tree" {
@@ -419,14 +419,14 @@ func (g mirrorGit) checkLocalTree(revision string) error {
 	if err != nil || slices.ContainsFunc(mirrorNames(out), func(path string) bool {
 		return strings.EqualFold(path, "local")
 	}) {
-		return errors.New("local/ が Git の管理外にあることを確かめられません。")
+		return errors.New("local/がGitの管理外にあることを確かめられません。")
 	}
 	return nil
 }
 
 func (g mirrorGit) saveBackup(j *mirrorJournal) error {
 	if _, err := g.run("check-ignore", "--quiet", "--", mirrorPending); err != nil {
-		return errors.New("退避先が Git の管理から除外されていることを確かめられません。")
+		return errors.New("退避先がGitの管理から除外されていることを確かめられません。")
 	}
 	if err := g.checkPath(mirrorPending); err != nil {
 		return err
@@ -444,7 +444,7 @@ func (g mirrorGit) saveBackup(j *mirrorJournal) error {
 		}
 		got, data, err := g.workFile(e.Path)
 		if err != nil || got != e.Work {
-			return fmt.Errorf("退避中に %s の状態が変わりました。", e.Path)
+			return fmt.Errorf("退避中に%sの状態が変わりました。", e.Path)
 		}
 		if got.Present {
 			e.Saved = fmt.Sprintf("work-%d", i)
@@ -573,11 +573,11 @@ func (g mirrorGit) apply(head string, j *mirrorJournal) (MirrorResult, error) {
 		}
 		work, _, err := g.workFile(e.Path)
 		if err != nil || (work != e.Work && work != e.BaseWork) {
-			return MirrorResult{}, fmt.Errorf("退避後に %s が変わりました。", e.Path)
+			return MirrorResult{}, fmt.Errorf("退避後に%sが変わりました。", e.Path)
 		}
 		index, err := g.run("ls-files", "--stage", "-z", "--", e.Path)
 		if err != nil || (string(index) != e.Index && string(index) != e.BaseIndex) {
-			return MirrorResult{}, fmt.Errorf("退避後に Git に記録された %s の状態が変わりました。", e.Path)
+			return MirrorResult{}, fmt.Errorf("退避後にGitに記録された%sの状態が変わりました。", e.Path)
 		}
 		if e.Tracked {
 			if work != e.BaseWork || string(index) != e.BaseIndex {

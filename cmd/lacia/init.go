@@ -18,18 +18,18 @@ import (
 const calendarsFile = ".lacia/calendars.json"
 
 // profileName is the line of memory/profile.md that carries the name, as
-// the template leaves it.
+// the first content leaves it.
 const profileName = "- 呼び名："
 
-// runInit writes the name Lacia calls her owner by into a task repository
-// copied from the template: the settings, and the profile when its line is
-// still empty. It also offers to name the Google account whose calendar is
-// read. It changes nothing else, and may be run again.
+// runInit writes the name Lacia calls her owner by into the records: the
+// settings, and the profile when its line is still empty. It also offers to
+// name the Google account whose calendar is read. It changes nothing else,
+// and may be run again.
 func runInit(args []string) error {
 	fs := commandFlags("init")
 	rootFlag := fs.String("root", "", "記録のリポジトリー（省略すると、いまのディレクトリーから探します）")
-	user := fs.String("user", "", "わたしに呼んでほしい名前（例: 田中さん）。省くと、このコマンドの実行中に尋ねます")
-	account := fs.String("calendar", "", "予定を読む Google アカウントのメールアドレス。カレンダーが未設定で --user と --calendar の両方を省いたときは、呼び名に続いて尋ねます")
+	user := fs.String("user", "", "わたしに呼んでほしい名前（例：田中さん）。省くと、このコマンドの実行中に尋ねます")
+	account := fs.String("calendar", "", "予定を読むGoogleアカウントのメールアドレス。カレンダーが未設定で--userと--calendarの両方を省いたときは、呼び名に続いて尋ねます")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -41,7 +41,7 @@ func runInit(args []string) error {
 		return err
 	}
 	if readOnlyCopy(root) {
-		return errors.New("ここは記録の読み取り専用のコピーです。lacia serve が記録を書き込むリポジトリーで lacia init を実行してください")
+		return errors.New("ここは記録の読み取り専用のコピーです。lacia serveが記録を書き込むリポジトリーでlacia initを実行してください")
 	}
 	if err := requireCurrentRecords(root); err != nil {
 		return err
@@ -55,7 +55,7 @@ func runInit(args []string) error {
 	settings := map[string]json.RawMessage{}
 	if data, err := os.ReadFile(path); err == nil {
 		if err := json.Unmarshal(data, &settings); err != nil {
-			return fmt.Errorf("%s を読めません: %w", task.ConfigFile, err)
+			return fmt.Errorf("%sを読めません: %w", task.ConfigFile, err)
 		}
 	} else if !os.IsNotExist(err) {
 		return err
@@ -67,9 +67,9 @@ func runInit(args []string) error {
 	if name == "" {
 		hint := ""
 		if current != "" {
-			hint = "いまの呼び名は「" + current + "」です。そのまま使うときは、何も入力せずに Enter を押してください。"
+			hint = "いまの呼び名は「" + current + "」です。そのまま使うときは、何も入力せずにEnterを押してください。"
 		}
-		fmt.Fprintf(os.Stderr, "わたしに呼んでほしい名前を入力してください（例: 田中さん）。%s\n> ", hint)
+		fmt.Fprintf(os.Stderr, "わたしに呼んでほしい名前を入力してください（例：田中さん）。%s\n> ", hint)
 		line, err := stdin.ReadString('\n')
 		if name = strings.TrimSpace(line); name == "" {
 			if err != nil && current == "" {
@@ -94,13 +94,13 @@ func runInit(args []string) error {
 		if err := records.WriteFileNoSync(task.ConfigFile, append(data, '\n'), 0o644); err != nil {
 			return err
 		}
-		fmt.Printf("%s の user を「%s」にしました。\n", task.ConfigFile, name)
+		fmt.Printf("%sのuserを「%s」にしました。\n", task.ConfigFile, name)
 	} else {
 		fmt.Printf("呼び名は「%s」のままです。\n", name)
 	}
 
 	// The profile is the owner's and Lacia's to write: only the empty line
-	// the template leaves is filled in.
+	// the first content leaves is filled in.
 	profile := filepath.Join("memory", "profile.md")
 	if data, err := records.ReadFile(profile); err == nil {
 		lines := strings.Split(string(data), "\n")
@@ -110,7 +110,7 @@ func runInit(args []string) error {
 				if err := records.WriteFileNoSync(profile, []byte(strings.Join(lines, "\n")), 0o644); err != nil {
 					return err
 				}
-				fmt.Println("memory/profile.md に呼び名を書きました。")
+				fmt.Println("memory/profile.mdに呼び名を書きました。")
 				break
 			}
 		}
@@ -118,7 +118,7 @@ func runInit(args []string) error {
 	if err := initCalendar(records, strings.TrimSpace(*account), ask, stdin); err != nil {
 		return err
 	}
-	fmt.Println("lacia codex か lacia claude で、わたしと会話を始められます。")
+	fmt.Println("lacia codexかlacia claudeで、わたしと会話を始められます。")
 	return nil
 }
 
@@ -127,12 +127,12 @@ func runInit(args []string) error {
 func initCalendar(records *disk.Dir, account string, ask bool, stdin *bufio.Reader) error {
 	if fileExists(filepath.Join(records.Path(), calendarsFile)) {
 		if account != "" {
-			return fmt.Errorf("%s が、すでにあります。読むカレンダーを変えるときは、このファイルを直してください", calendarsFile)
+			return fmt.Errorf("%sが、すでにあります。読むカレンダーを変えるときは、このファイルを直してください", calendarsFile)
 		}
 		return nil
 	}
 	if account == "" && ask {
-		fmt.Fprint(os.Stderr, "予定を読む Google アカウントのメールアドレスを入力してください。予定を読まないときは、何も入力せずに Enter を押してください。\n> ")
+		fmt.Fprint(os.Stderr, "予定を読むGoogleアカウントのメールアドレスを入力してください。予定を読まないときは、何も入力せずにEnterを押してください。\n> ")
 		line, _ := stdin.ReadString('\n')
 		account = strings.TrimSpace(line)
 	}
@@ -150,7 +150,7 @@ func initCalendar(records *disk.Dir, account string, ask bool, stdin *bufio.Read
 	if err := records.WriteFileNoSync(calendarsFile, append(data, '\n'), 0o644); err != nil {
 		return err
 	}
-	fmt.Printf("%s に、%s の予定を読む設定を書きました。\n", calendarsFile, account)
-	fmt.Println("Google との連携を設定した lacia serve を起動してください。すでに動いているときは起動し直します。そのあと Web の「予定の連携」で、Google アカウントとの連携を許可してください。")
+	fmt.Printf("%sに、%sの予定を読む設定を書きました。\n", calendarsFile, account)
+	fmt.Println("サーバーが動いているときは、lacia restart --when-idleで起動し直してください。設定は、起動したときに読みます。そのあと、ホームの画面の「予定の連携」で、Googleアカウントとの連携を許可してください。")
 	return nil
 }

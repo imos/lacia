@@ -38,7 +38,7 @@ func (f *Forward) Start(ctx context.Context) error {
 	// Refuse to talk to whatever else may already be listening on the port.
 	probe, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(f.LocalPort))
 	if err != nil {
-		return fmt.Errorf("ポート %d はすでに使われています", f.LocalPort)
+		return fmt.Errorf("ポート%dはすでに使われています", f.LocalPort)
 	}
 	probe.Close()
 	cmd := program.Kubectl(f.Kubectl).Command(context.Background(), "--context", f.Context, "-n", f.Namespace, "port-forward", "--address", "127.0.0.1",
@@ -79,12 +79,12 @@ func (f *Forward) Start(ctx context.Context) error {
 	case ok := <-ready:
 		if !ok {
 			f.Stop()
-			return errors.New("kubectl port-forward を始められませんでした: " + f.Last())
+			return errors.New("kubectl port-forwardを始められませんでした: " + f.Last())
 		}
 		return nil
 	case <-time.After(20 * time.Second):
 		f.Stop()
-		return errors.New("kubectl port-forward が20秒たっても始まりませんでした")
+		return errors.New("kubectl port-forwardが20秒たっても始まりませんでした")
 	case <-ctx.Done():
 		f.Stop()
 		return ctx.Err()

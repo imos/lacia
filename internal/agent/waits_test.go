@@ -50,7 +50,7 @@ func TestLookReadsTheStateOfAJob(t *testing.T) {
 		{"complete", kubectl{out: `{"status":{"succeeded":1,"conditions":[{"type":"SuccessCriteriaMet","status":"True"},{"type":"Complete","status":"True"}]}}`}, wait.Succeeded, ""},
 		{"failed", kubectl{out: `{"status":{"failed":3,"conditions":[{"type":"Failed","status":"True","reason":"BackoffLimitExceeded","message":"Job has reached the specified backoff limit"}]}}`}, wait.Failed, "BackoffLimitExceeded"},
 		{"running", kubectl{out: `{"status":{"active":1}}`}, wait.Running, ""},
-		{"retrying", kubectl{out: `{"status":{"active":1,"failed":2}}`}, wait.Running, "失敗した Pod は2個"},
+		{"retrying", kubectl{out: `{"status":{"active":1,"failed":2}}`}, wait.Running, "失敗したPodは2個"},
 		{"held by the queue", kubectl{out: `{"spec":{"suspend":true},"status":{"conditions":[{"type":"Suspended","status":"True"}]}}`}, wait.Pending, "Suspended"},
 		{"just created", kubectl{out: `{"status":{}}`}, wait.Pending, ""},
 		{"deleted", kubectl{code: 1, errOut: `Error from server (NotFound): jobs.batch "score-1" not found`}, wait.Gone, ""},
@@ -193,10 +193,10 @@ func TestTheWatcherReportsTheEndAndStartsTheContinuation(t *testing.T) {
 	// The server records the end in the handover before it writes the
 	// task's log, so the log may lag the handover a little.
 	var data []byte
-	for data, _ = readTestHistory(t, filepath.Join(store.Root(), store.List()[0].Dir)); !strings.Contains(string(data), "終了コード 3 で終わりました") && time.Now().Before(deadline); data, _ = readTestHistory(t, filepath.Join(store.Root(), store.List()[0].Dir)) {
+	for data, _ = readTestHistory(t, filepath.Join(store.Root(), store.List()[0].Dir)); !strings.Contains(string(data), "終了コード3で終わりました") && time.Now().Before(deadline); data, _ = readTestHistory(t, filepath.Join(store.Root(), store.List()[0].Dir)) {
 		time.Sleep(20 * time.Millisecond)
 	}
-	for _, want := range []string{"申し送り " + hid + " の届け方を記録しました。\nmac で Claude の新しい会話を起動します", "終了コード 3 で終わりました"} {
+	for _, want := range []string{"申し送り " + hid + "の届け方を記録しました。\nmacでClaudeの新しい会話を起動します", "終了コード3で終わりました"} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("the task's log lacks %q:\n%s", want, data)
 		}
@@ -291,7 +291,7 @@ func TestTheContinuationGoesToTheCodexConversationThatIsRunning(t *testing.T) {
 			heard(t, srv, id, dir, "thread-p", "personal", 11)
 			return ""
 		}, map[int]bool{11: true}, map[string][]string{"codex-personal": {"thread-p"}},
-			[]string{"codex-personal queue --thread thread-p"}, "Codex の会話 local-codex（個人用）へ届けました", ""},
+			[]string{"codex-personal queue --thread thread-p"}, "Codexの会話local-codex（個人用）へ届けました", ""},
 		{"an older conversation does not say which it is", func(t *testing.T, srv *httptest.Server, id, dir string) string {
 			heard(t, srv, id, dir, "thread-p", "", 11)
 			return ""
@@ -307,7 +307,7 @@ func TestTheContinuationGoesToTheCodexConversationThatIsRunning(t *testing.T) {
 			heardFrom(t, srv, id, dir, caller.Agent{Kind: caller.Codex, PID: 21, Started: 7, Session: "thread-p", Home: homes["personal"], Above: []caller.Proc{{PID: 20, Started: 5}}})
 			return ""
 		}, map[int]bool{20: true}, map[string][]string{"codex-personal": {"thread-p"}},
-			[]string{"codex-personal queue --thread thread-p"}, "Codex の会話 local-codex（個人用）へ届けました", ""},
+			[]string{"codex-personal queue --thread thread-p"}, "Codexの会話local-codex（個人用）へ届けました", ""},
 		{"the most recently active conversation is preferred", func(t *testing.T, srv *httptest.Server, id, dir string) string {
 			// Shared process age does not tell which conversation is active.
 			heardFrom(t, srv, id, dir, caller.Agent{Kind: caller.Codex, PID: 31, Started: 100, Session: "thread-old", Home: homes["personal"]})
@@ -495,4 +495,17 @@ func testDir(t *testing.T, dir string) *disk.Dir {
 	}
 	t.Cleanup(func() { d.Close() })
 	return d
+}
+
+// A new continuation may reach the server on this machine, unless it runs
+// without a sandbox anyway.
+func TestNewCodexContinuationOpensTheNetwork(t *testing.T) {
+	sandboxed := strings.Join(Login{Command: []string{"codex"}, Home: t.TempDir()}.exec(), " ")
+	if !strings.Contains(sandboxed, "-c sandbox_workspace_write.network_access=true exec") {
+		t.Errorf("sandboxed: %s", sandboxed)
+	}
+	unattended := strings.Join(Login{Command: []string{"codex"}, Home: t.TempDir(), Unattended: true}.exec(), " ")
+	if strings.Contains(unattended, "network_access") {
+		t.Errorf("unattended: %s", unattended)
+	}
 }

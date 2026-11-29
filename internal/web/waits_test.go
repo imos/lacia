@@ -77,7 +77,7 @@ func TestAWaitSetsTheTaskAsideAndTheContinuationTakesItBack(t *testing.T) {
 	if got.Status != task.Waiting {
 		t.Fatalf("status after add = %s", got.Status)
 	}
-	if log := logOf(t, store, "T1001"); !strings.Contains(log, "待ち "+id+" を登録しました") || !strings.Contains(log, "期限は 2026-11-19 06:00") || !strings.Contains(log, "Codex の側のレイシアに続きを頼みます") {
+	if log := logOf(t, store, "T1001"); !strings.Contains(log, "待ち"+id+"を登録しました") || !strings.Contains(log, "期限は2026-11-19 06:00") || !strings.Contains(log, "Codexの側のレイシアに続きを頼みます") {
 		t.Fatalf("log = %s", log)
 	}
 	// The task's page shows it.
@@ -96,7 +96,7 @@ func TestAWaitSetsTheTaskAsideAndTheContinuationTakesItBack(t *testing.T) {
 	}
 	item, _ := s.Waits.Get(id)
 	message, err := s.Handovers.Get(item.HandoverID)
-	want := "待っていたのは cluster-a の ns にある Job score-1 です。正常に終わりました。\noutput/table.csv\n\n結果を回収して、表を作ります。"
+	want := "待っていたのはcluster-aのnsにあるJob score-1です。正常に終わりました。\noutput/table.csv\n\n結果を回収して、表を作ります。"
 	if err != nil || !item.Closed() || message.Then != want {
 		t.Fatalf("wait = %+v, handover = %+v, error = %v", item, message, err)
 	}
@@ -115,7 +115,7 @@ func TestAWaitSetsTheTaskAsideAndTheContinuationTakesItBack(t *testing.T) {
 	if _, body, _ := get(t, h, "/tasks/T1001"); strings.Contains(body, "いま待っているもの") {
 		t.Fatal("the page still shows the wait that is over")
 	}
-	if _, body, _ := get(t, h, "/tasks/T1001/log"); !strings.Contains(body, "待ち "+id+" を登録しました") {
+	if _, body, _ := get(t, h, "/tasks/T1001/log"); !strings.Contains(body, "待ち"+id+"を登録しました") {
 		t.Fatal("the full history lost the wait")
 	}
 	// Nothing more happens, however long it takes.
@@ -279,13 +279,13 @@ func TestARequestToTheOtherSideIsDeliveredAndTakenOnce(t *testing.T) {
 	if got, _ := store.Get("T1001"); got.Status != task.Doing || got.Owner != "local-claude" {
 		t.Fatalf("after tell = %s, %q", got.Status, got.Owner)
 	}
-	if log := logOf(t, store, "T1001"); !strings.Contains(log, "local-claude から Codex の側のレイシア への申し送り "+id+" を預かりました") {
+	if log := logOf(t, store, "T1001"); !strings.Contains(log, "local-claudeからCodexの側のレイシアへの申し送り"+id+"を預かりました") {
 		t.Fatalf("log = %s", log)
 	}
 	// It can be delivered although the sender is still at the task.
 	as(t, h, caller.Caller{}, "POST", "/api/handovers/"+id, `{"start":"mac"}`)
 	as(t, h, caller.Caller{}, "POST", "/api/handovers/"+id, `{"via":"mac で動いている Codex の会話 local-codex（個人用）へ届けました"}`)
-	if log := logOf(t, store, "T1001"); !strings.Contains(log, "申し送り "+id+" の届け方を記録しました。\nmac で動いている Codex の会話 local-codex（個人用）へ届けました") {
+	if log := logOf(t, store, "T1001"); !strings.Contains(log, "申し送り "+id+"の届け方を記録しました。\nmac で動いている Codex の会話 local-codex（個人用）へ届けました") {
 		t.Fatalf("log = %s", log)
 	}
 	// The receiver takes the task; a second conversation is told to stop.
@@ -299,7 +299,7 @@ func TestARequestToTheOtherSideIsDeliveredAndTakenOnce(t *testing.T) {
 	req.Header.Set(caller.Header, other.Encode())
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "すでに local-codex が受け取りました") {
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "すでにlocal-codexが受け取りました") {
 		t.Fatalf("second ack = %d %s", rec.Code, rec.Body)
 	}
 

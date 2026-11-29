@@ -58,7 +58,7 @@ func TestCommandTable(t *testing.T) {
 var documentedCommand = regexp.MustCompile("`lacia ([a-z][a-z0-9-]*)(?: ([a-z][a-z-]*))?")
 
 // The documents name only commands the table has, with the words that may
-// follow them, and the README lists every command lacia help lists.
+// follow them, and the command reference lists every command lacia help lists.
 func TestDocumentsNameTheCommands(t *testing.T) {
 	err := filepath.WalkDir("../..", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".md") {
@@ -85,15 +85,15 @@ func TestDocumentsNameTheCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	readme, err := os.ReadFile("../../README.md")
+	reference, err := os.ReadFile("../../docs/commands.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, section, _ := strings.Cut(string(readme), "\n## コマンド\n")
+	_, section, _ := strings.Cut(string(reference), "\n## コマンド\n")
 	section, _, _ = strings.Cut(section, "\n## ")
 	for _, c := range commandTable() {
 		if c.group != "" && !strings.Contains(section, "`lacia "+c.name) && !strings.Contains(section, "`"+c.name+"`") {
-			t.Errorf("the commands of README.md lack %s", c.name)
+			t.Errorf("docs/commands.md does not list %s", c.name)
 		}
 	}
 }

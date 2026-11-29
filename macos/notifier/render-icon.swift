@@ -30,6 +30,6 @@ context.imageInterpolation = .high
 image.draw(in: outline, from: .zero, operation: .sourceOver, fraction: 1)
 NSGraphicsContext.restoreGraphicsState()
 guard let png = bitmap.representation(using: .png, properties: [:]) else {
-    fatalError("アイコンを PNG 形式に変換できませんでした。")
+    fatalError("アイコンをPNG形式に変換できませんでした。")
 }
 try png.write(to: destination)

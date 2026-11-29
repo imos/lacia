@@ -89,11 +89,11 @@ type Wait struct {
 
 // Target describes what is waited for, for people.
 func (w Wait) Target() string {
-	where := w.Context + " の " + w.Namespace
+	where := w.Context + "の" + w.Namespace
 	if w.Kind == File {
-		return fmt.Sprintf("%s にある %s の処理（終了の印は %s）", where, w.Name, w.Path)
+		return fmt.Sprintf("%sにある%sの処理（終了の印は%s）", where, w.Name, w.Path)
 	}
-	return fmt.Sprintf("%s にある Job %s", where, w.Name)
+	return fmt.Sprintf("%sにあるJob %s", where, w.Name)
 }
 
 // Outcome says how the wait ended, as a sentence.
@@ -162,23 +162,23 @@ func (w Wait) Validate(now time.Time) error {
 
 	switch {
 	case w.TaskID == "":
-		return errors.New("どのタスクの待ちなのかを、--task で指定してください")
+		return errors.New("どのタスクの待ちなのかを、--taskで指定してください")
 	case w.Kind != Job && w.Kind != File:
-		return errors.New("待つものを、--job か --file で指定してください")
+		return errors.New("待つものを、--jobか--fileで指定してください")
 	case !namePattern.MatchString(w.Context) || !namePattern.MatchString(w.Namespace):
 		return errors.New("対象は、<kubectl の context>/<名前空間>/<名前> の形で書いてください")
 	case w.Kind == Job && !namePattern.MatchString(w.Name):
-		return fmt.Errorf("Job の名前 %q を読めません", w.Name)
+		return fmt.Errorf("Jobの名前%qを読めません", w.Name)
 	case w.Kind == File && !podPattern.MatchString(w.Name):
-		return fmt.Errorf("ファイルを探す場所 %q を読めません。Pod の名前か、deploy/<名前> の形で書いてください", w.Name)
+		return fmt.Errorf("ファイルを探す場所%qを読めません。Podの名前か、deploy/<名前> の形で書いてください", w.Name)
 	case w.Kind == File && !strings.HasPrefix(w.Path, "/"):
-		return errors.New("ファイルは、/ で始まるパスで書いてください")
+		return errors.New("ファイルは、/で始まるパスで書いてください")
 	case w.By.IsZero():
-		return errors.New("いつまでに終わる見込みかを、--by で指定してください（6h や 2026-11-19 06:00）")
+		return errors.New("いつまでに終わる見込みかを、--byで指定してください（6hや2026-11-19 06:00）")
 	case !w.By.After(now):
-		return errors.New("--by の日時が、もう過ぎています")
+		return errors.New("--byの日時が、もう過ぎています")
 	case w.Next != NextNone && !conversationNext(w.Next):
-		return errors.New("--next は「場所-種類」、codex、claude、owner、none のいずれかを指定してください")
+		return errors.New("--nextは「場所-種類」、codex、claude、owner、noneのいずれかを指定してください")
 	case w.Next != NextNone && strings.TrimSpace(w.Then) == "":
 		return errors.New("終わったら何をするのかを、最後に文章で書いてください")
 	}
@@ -222,7 +222,7 @@ func Open(dir *disk.Dir) (*Store, error) {
 			json.Unmarshal(data, &legacy)
 			closed := w.State == Cancelled || !legacy.Acked.IsZero() || legacy.Skipped != "" || (!w.Told.IsZero() && (!w.Continues() || !legacy.Started.IsZero()))
 			if w.State == Waiting || !closed {
-				return nil, fmt.Errorf("旧形式の待ち %s がまだ開いています。以前の版で受け取りを知らせるか、待ちを取り消してから更新してください", w.ID)
+				return nil, fmt.Errorf("旧形式の待ち%sがまだ開いています。以前の版で受け取りを知らせるか、待ちを取り消してから更新してください", w.ID)
 			}
 		}
 	}

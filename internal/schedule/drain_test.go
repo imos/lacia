@@ -88,7 +88,7 @@ func TestWorkerRetriesFinishedResultAcrossDrain(t *testing.T) {
 		return "保存した結果です。", nil
 	}
 	w := &Worker{Config: config, State: stateFile(t, state), RunConversation: execute}
-	if err := w.Tick(context.Background()); err == nil {
+	if err := w.settle(context.Background()); err == nil {
 		t.Fatal("paused finish was accepted")
 	}
 	if executed != 1 || w.data.Runs["run"].Phase != "finished" {
@@ -101,7 +101,7 @@ func TestWorkerRetriesFinishedResultAcrossDrain(t *testing.T) {
 	// A restarted worker must send the durable finished result, without spawning
 	// another conversation or mistaking a temporary pause for authentication.
 	w2 := &Worker{Config: config, State: stateFile(t, state), RunConversation: execute}
-	if err := w2.Tick(context.Background()); err != nil {
+	if err := w2.settle(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if executed != 1 || w2.data.Runs["run"].Phase != "acknowledged" {

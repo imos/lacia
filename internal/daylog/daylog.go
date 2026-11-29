@@ -119,7 +119,7 @@ func (l *Log) Add(e Entry) (bool, error) {
 		day := e.At.In(l.Zone())
 		fmt.Fprintf(&out, "# %s（%s）の%s\n", day.Format("2006-01-02"), weekdays[day.Weekday()], l.Title)
 		if l.About != "" {
-			fmt.Fprintf(&out, "\n%s時刻は %s で表示します。`>` で始まる行が本文です。このファイルは手で書き換えないでください。\n", l.About, l.Zone())
+			fmt.Fprintf(&out, "\n%s時刻は%sで表示します。`>`で始まる行が本文です。このファイルは手で書き換えないでください。\n", l.About, l.Zone())
 		}
 	}
 	head := out.Len()
@@ -244,7 +244,7 @@ func fileDetail(f File) string {
 // Discord is the log of the conversation on Discord, kept under dir.
 func Discord(records *disk.Dir, dir string) *Log {
 	return &Log{Records: records, Dir: dir, Title: "Discordのやり取り",
-		About: "Discord で受け取った発言とわたしの投稿を、サーバーが元の言葉で記録します。書き留めもこのログに残す設定なら、同じ日のファイルに入ります。"}
+		About: "Discordで受け取った発言とわたしの投稿を、サーバーが元の言葉で記録します。書き留めもこのログに残す設定なら、同じ日のファイルに入ります。"}
 }
 
 // Notices is the log of Lacia's notes alone, for a profile without Discord.

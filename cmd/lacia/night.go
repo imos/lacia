@@ -16,7 +16,10 @@ import (
 // Claude Code or Codex installed after the server started is used from the
 // next night (docs/design/self.md).
 type nightAgent struct {
-	choice       string // self-agent: auto, claude or codex
+	choice string // self-agent: auto, claude or codex
+	// agents is the agents setting, which decides where self-agent is
+	// left at its default.
+	agents       string
 	claude       string // self-claude
 	conversation string // the claude command of the conversations
 	codex        string // the codex command of the conversations
@@ -31,8 +34,12 @@ const (
 )
 
 func nightAgentOf(c *serveConfig) nightAgent {
-	return nightAgent{choice: *c.str("self-agent"), claude: strings.TrimSpace(*c.str("self-claude")), conversation: *c.str("claude"),
+	n := nightAgent{choice: *c.str("self-agent"), claude: strings.TrimSpace(*c.str("self-claude")), conversation: *c.str("claude"),
 		codex: *c.str("codex"), codexModel: *c.str("codex-model"), codexEffort: *c.str("codex-effort")}
+	if c.origin["self-agent"] == "" {
+		n.agents = *c.str("agents")
+	}
+	return n
 }
 
 // claudeCandidates are the executables of Claude Code tried, in order.
@@ -74,40 +81,49 @@ func firstFound(names []string, find func(string) program.Program) (string, bool
 	return "", false
 }
 
-func (n nightAgent) checkChoice() error {
+// kinds are what the night may run on, in order: a choice holds even when
+// it is not found, and auto follows the agents setting, or else prefers
+// Claude Code.
+func (n nightAgent) kinds() ([]string, error) {
 	switch n.choice {
-	case nightAuto, nightClaude, nightCodex, "":
-		return nil
+	case nightClaude, nightCodex:
+		return []string{n.choice}, nil
+	case nightAuto, "":
+		if order := agentOrder(n.agents, recommendedAgents.night); order != nil {
+			return order, nil
+		}
+		return []string{nightClaude, nightCodex}, nil
 	}
-	return fmt.Errorf("self-agent には auto、claude、codex のどれかを書いてください（いまの値: %s）", n.choice)
+	return nil, fmt.Errorf("self-agentにはauto、claude、codexのどれかを書いてください（いまの値: %s）", n.choice)
+}
+
+func (n nightAgent) checkChoice() error {
+	_, err := n.kinds()
+	return err
 }
 
 // find tells what tonight runs on: nightClaude or nightCodex, and where it is.
 func (n nightAgent) find() (string, string, error) {
-	if err := n.checkChoice(); err != nil {
+	kinds, err := n.kinds()
+	if err != nil {
 		return "", "", err
 	}
-	claudes, codexes := n.claudeCandidates(), n.codexCandidates()
-	switch n.choice {
-	case nightAuto, "":
-		if path, ok := firstFound(claudes, program.ClaudeCode); ok {
-			return nightClaude, path, nil
+	var titles, tried []string
+	for _, kind := range kinds {
+		names, find := n.claudeCandidates(), program.ClaudeCode
+		if kind == nightCodex {
+			names, find = n.codexCandidates(), program.Codex
 		}
-		if path, ok := firstFound(codexes, program.Codex); ok {
-			return nightCodex, path, nil
+		if path, ok := firstFound(names, find); ok {
+			return kind, path, nil
 		}
-		return "", "", fmt.Errorf("夜の処理に使う Claude Code も Codex も見つかりませんでした（探したもの: %s）。どちらかを入れると、次の夜から動きます", strings.Join(append(claudes, codexes...), "、"))
-	case nightClaude:
-		if path, ok := firstFound(claudes, program.ClaudeCode); ok {
-			return nightClaude, path, nil
-		}
-		return "", "", fmt.Errorf("夜の処理に使う Claude Code が見つかりませんでした（探したもの: %s）。Claude Code を入れると、次の夜から動きます", strings.Join(claudes, "、"))
-	default:
-		if path, ok := firstFound(codexes, program.Codex); ok {
-			return nightCodex, path, nil
-		}
-		return "", "", fmt.Errorf("夜の処理に使う Codex が見つかりませんでした（探したもの: %s）。Codex を入れると、次の夜から動きます", strings.Join(codexes, "、"))
+		titles, tried = append(titles, agentTitle[kind]), append(tried, names...)
 	}
+	which, install := titles[0]+" が", titles[0]+" "
+	if len(titles) > 1 {
+		which, install = strings.Join(titles, " も ")+" も", "どちらか"
+	}
+	return "", "", fmt.Errorf("夜の処理に使う%s見つかりませんでした（探したもの: %s）。%sを入れると、次の夜から動きます", which, strings.Join(tried, "、"), install)
 }
 
 // open starts the night's conversation on what find chose. scratch is a
@@ -126,29 +142,42 @@ func (n nightAgent) open(model, root string, readRecords bool, scratch *disk.Dir
 	}
 }
 
+// nightOff tells why the nightly rewrite does not run with these settings,
+// or nothing when it is set to run.
+func nightOff(c *serveConfig) string {
+	switch at := *c.str("self-at"); {
+	case *c.str("codex") == "" && *c.str("claude") == "" && *c.str("agents") != "":
+		return "会話に使うCodexもClaude Codeも見つからないので、依頼を受け付けず、夜の処理も動きません。どちらかを入れてログインを済ませたら、lacia restart --when-idleを実行してください。"
+	case *c.str("codex") == "" && *c.str("claude") == "":
+		return "依頼を受け付ける設定（codexかclaude）がないので、夜の処理は動きません。"
+	case *c.str("self") == "" || *c.str("self") == off:
+		return "self = offなので、夜の処理と、書き留めと、「レイシアのこと」のページを止めています。"
+	case at == "" || at == off:
+		return "self-at = offなので、夜の処理を止めています。書き留めとページは使えます。"
+	}
+	return ""
+}
+
 // nightSummary tells people whether the nightly rewrite runs with these
 // settings, on what, what it sends where, and how to stop it.
 func nightSummary(c *serveConfig) string {
-	switch at := *c.str("self-at"); {
-	case *c.str("codex") == "" && *c.str("claude") == "":
-		return "依頼を受け付ける設定（codex か claude）がないので、夜の処理は動きません。"
-	case *c.str("self") == "" || *c.str("self") == off:
-		return "self = off なので、夜の処理と、書き留めと、「レイシアのこと」のページを止めています。"
-	case at == "" || at == off:
-		return "self-at = off なので、夜の処理を止めています。書き留めとページは使えます。"
+	at := *c.str("self-at")
+	switch off := nightOff(c); {
+	case off != "":
+		return off
 	default:
 		kind, path, err := nightAgentOf(c).find()
 		if err != nil {
-			return "毎日 " + at + " に夜の処理を行う設定ですが、いまは動きません。" + err.Error() + "。"
+			return "毎日" + at + "に夜の処理を行う設定ですが、いまは動きません。" + err.Error() + "。"
 		}
 		sent := "書き留めと、前の版の「わたしのこと」"
 		if *c.on("self-exchanges") {
-			sent = "その日のやり取り（最長72時間分）と、記録から読んだファイル"
+			sent = "最近のやり取り（最長72時間分）と、記録のフォルダーから読んだファイル"
 		}
-		name, provider, other := "Claude Code", "Anthropic", "Codex で動かしたいときは、self-agent = codex と書きます。"
+		name, provider, other := "Claude Code", "Anthropic（Claudeを作っている会社）", "Codexも入れていて、夜の処理をCodexで動かしたいときは、同じファイルに「self-agent = codex」と書きます。"
 		if kind == nightCodex {
-			name, provider, other = "Codex", "OpenAI", "Codex で記録の読ませない場所を守れない端末では、動かさずに、理由を夜の記録に残します。"
+			name, provider, other = "Codex", "OpenAI（ChatGPTとCodexを作っている会社）", "Codexが、記録のうち読ませない場所を守れない端末では、動かさずに、その理由を夜の記録に残します。"
 		}
-		return fmt.Sprintf("毎日 %s に、%s（%s）で夜の処理を行います。%sを、%s へ送ります。止めるときは、記録の .lacia/serve.conf に self-at = off と書きます。%s", at, name, path, sent, provider, other)
+		return fmt.Sprintf("毎日%sに、わたし（レイシア）は最近の出来事を整理して、自分について書いている文書（「わたしのこと」、memory/self.md）を書き直します。そのために、%sを、%s（%s）を通して%sへ送ります。止めるときは、ターミナルで次の1行を実行してください。サーバーが、いまの処理を終えてから、設定を読み直します。\n    echo 'self-at = off' >> '%s' && lacia restart --when-idle\n  %s", at, sent, name, path, provider, filepath.Join(c.root, recordsConfig), other)
 	}
 }

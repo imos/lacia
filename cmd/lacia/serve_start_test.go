@@ -20,6 +20,7 @@ import (
 
 	"github.com/imos/lacia/internal/effect/disk"
 	"github.com/imos/lacia/internal/starter"
+	"github.com/imos/lacia/internal/task"
 )
 
 // serveChild makes the test binary run `lacia <args>` instead of the tests,
@@ -87,10 +88,29 @@ func TestServeStartsWithTemplateSettings(t *testing.T) {
 			// conversations, on the same one. Whether a machine with
 			// Codex alone has Claude Code depends on the machine.
 			if agent == "claude" {
-				server.expectNight(t, "毎日 04:00 に、Claude Code（"+command+"）")
+				server.expectNight(t, "Claude Code（"+command+"）を通してAnthropic")
 			}
 		})
 	}
+}
+
+// The settings lacia setup writes for an owner who chose the recommended
+// agents: the conversations on Codex and the night on Claude Code, found
+// on PATH, with neither written in the settings.
+func TestServeStartsWithRecommendedAgents(t *testing.T) {
+	bin := t.TempDir()
+	for _, kind := range []string{"codex", "claude"} {
+		os.Chmod(writeFile(t, filepath.Join(bin, kind), "#!/bin/sh\nexit 1\n"), 0o755)
+	}
+	env := append(serveEnv(t), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	root := templateRecords(t, env)
+	config := writeFile(t, filepath.Join(t.TempDir(), "serve.conf"), fmt.Sprintf(
+		"root = %s\nstate = %s\nagents = recommended\ngit-sync = true\n", root, filepath.Join(t.TempDir(), "state")))
+	addr := freeAddr(t)
+	server := startServe(t, env, "serve", "--config", config, "--addr", addr)
+	server.waitHealthy(t, addr)
+	server.stop(t)
+	server.expectNight(t, "Claude Code（"+filepath.Join(bin, "claude")+"）を通してAnthropic")
 }
 
 // The settings of a shared deployment: one file holds every profile, and
@@ -180,8 +200,10 @@ func TestServeStartsWithSharedProfiles(t *testing.T) {
 	workServer.stop(t)
 	// The deployment names the times and the command of the night, so a
 	// change of the defaults leaves them as they were.
-	workServer.expectNight(t, "毎日 04:00 に、Claude Code（"+agent+"）")
-	homeServer.expectNight(t, "毎日 03:30 に、Claude Code（"+agent+"）")
+	workServer.expectNight(t, "毎日04:00に、")
+	workServer.expectNight(t, "Claude Code（"+agent+"）を通して")
+	homeServer.expectNight(t, "毎日03:30に、")
+	homeServer.expectNight(t, "Claude Code（"+agent+"）を通して")
 }
 
 // expectNight finds what the server said at start about the nightly rewrite.
@@ -333,7 +355,7 @@ func templateRecords(t *testing.T, env []string) string {
 		t.Fatal(err)
 	}
 	defer records.Close()
-	if err := starter.Write(records, "オーナーさん"); err != nil {
+	if err := starter.Write(records, "オーナーさん", "codex", time.Now().In(task.JST)); err != nil {
 		t.Fatal(err)
 	}
 	remote := filepath.Join(t.TempDir(), "remote.git")

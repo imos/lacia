@@ -36,7 +36,7 @@ func TestRoutineTaskIsCreatedByTheFirstWrite(t *testing.T) {
 	if _, err := s.Get("S1011"); !errors.Is(err, ErrNotFound) || !strings.Contains(err.Error(), "lacia task write S1011 task.md") {
 		t.Fatalf("before the first write: %v", err)
 	}
-	if _, err := s.WriteDoc("S1011", NotesFile, "# S1011 の補足\n", "local-claude"); err == nil || !strings.Contains(err.Error(), "先に lacia task write S1011 task.md") {
+	if _, err := s.WriteDoc("S1011", NotesFile, "# S1011 の補足\n", "local-claude"); err == nil || !strings.Contains(err.Error(), "先にlacia task write S1011 task.md") {
 		t.Fatalf("notes before the task: %v", err)
 	}
 	if _, err := s.WriteDoc("S1011", TaskFile, "---\nid: S1011\n---\n\n"+routineBody, "local-claude"); !errors.Is(err, ErrShape) {
@@ -62,7 +62,7 @@ func TestRoutineTaskIsCreatedByTheFirstWrite(t *testing.T) {
 		t.Fatalf("task.md =\n%s\nwant\n%s", data, want)
 	}
 	lines, _ := s.HistoryLines(got, 0)
-	if len(lines) != 2 || !strings.Contains(lines[0], "定期タスクのタスクを作りました。状態は「外部待ち」です。") || !strings.Contains(lines[1], "task.md を書き換えました") {
+	if len(lines) != 2 || !strings.Contains(lines[0], "定期タスクのタスクを作りました。状態は「外部待ち」です。") || !strings.Contains(lines[1], "task.mdを書き換えました") {
 		t.Fatalf("history = %q", lines)
 	}
 

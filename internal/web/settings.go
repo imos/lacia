@@ -175,7 +175,7 @@ func (s *Server) calendarCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !strings.EqualFold(owner, grant.account) {
-		back("Googleで許可したアカウントは " + owner + " です。" + grant.account + " でログインして、もう1度許可してください。")
+		back("Googleで許可したアカウントは" + owner + "です。" + grant.account + "でログインして、もう1度許可してください。")
 		return
 	}
 	cred.Connected = time.Now().In(s.Store.Location()).Format("2006-01-02 15:04")
@@ -186,7 +186,7 @@ func (s *Server) calendarCallback(w http.ResponseWriter, r *http.Request) {
 	if c.Connected != nil {
 		c.Connected()
 	}
-	back(grant.account + " の予定を読めるようになりました。")
+	back(grant.account + "の予定を読めるようになりました。")
 }
 
 func (s *Server) calendarDisconnect(w http.ResponseWriter, r *http.Request) {

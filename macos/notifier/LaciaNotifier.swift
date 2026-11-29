@@ -325,7 +325,7 @@ final class App: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelega
         let submenu = NSMenu()
         for review in reviews {
             let ids = (review.tasks ?? []).filter { $0.range(of: "^[A-Z][0-9]{1,6}$", options: .regularExpression) != nil }
-            let title = ids.isEmpty ? "タスクを特定できない変更" : "タスク \(ids.joined(separator: "、")) の変更"
+            let title = ids.isEmpty ? "タスクを特定できない変更" : "タスク\(ids.joined(separator: "、"))の変更"
             let item = NSMenuItem(title: title, action: #selector(openSyncBackup(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = review.path

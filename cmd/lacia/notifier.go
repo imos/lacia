@@ -18,7 +18,7 @@ func notifierApp() string {
 	return filepath.Join(os.Getenv("HOME"), "Applications", "Lacia Notifications.app")
 }
 
-func notifierInstalled() bool { return runtime.GOOS == "darwin" && fileExists(notifierApp()) }
+func notifierInstalled() bool { return runtime.GOOS == "darwin" && pathExists(notifierApp()) }
 
 // withNotifierSource writes the source the binary carries into the tools
 // directory, runs f with the directory, and takes it away again.
@@ -45,7 +45,7 @@ func manage(ctx context.Context, dir string, args ...string) error {
 	cmd := program.Python3().Command(ctx, append([]string{filepath.Join(dir, "manage.py")}, args...)...)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("通知アプリの manage.py %s に失敗しました: %w", args[0], err)
+		return fmt.Errorf("通知アプリのmanage.py %sに失敗しました: %w", args[0], err)
 	}
 	return nil
 }
@@ -54,7 +54,7 @@ func manage(ctx context.Context, dir string, args ...string) error {
 // and installs it, or replaces the installed one keeping its settings.
 func installNotifier(ctx context.Context, tools *disk.Dir, bin, addr string) error {
 	if runtime.GOOS != "darwin" {
-		return fmt.Errorf("通知アプリは、macOS でだけ使えます")
+		return fmt.Errorf("通知アプリは、macOSでだけ使えます")
 	}
 	if err := requireDeveloperTools(ctx, program.XcodeSelect(), "-p"); err != nil {
 		return err
@@ -87,8 +87,8 @@ func requireDeveloperTools(ctx context.Context, p program.Program, args ...strin
 		return nil
 	}
 	if runtime.GOOS != "darwin" {
-		return fmt.Errorf("%s を使えません。入れてから、lacia setup をもう1度実行してください", p.Name())
+		return fmt.Errorf("%sを使えません。入れてから、lacia setupをもう1度実行してください", p.Name())
 	}
 	program.XcodeSelect().Output(ctx, "", "--install")
-	return fmt.Errorf("%s を使うには、Xcode のコマンドラインツールが要ります。入れる画面を開きました。入れ終わったら、lacia setup をもう1度実行してください", filepath.Base(p.Name()))
+	return fmt.Errorf("%sを使うには、Xcodeのコマンドラインツールが要ります。入れる画面を開きました。入れ終わったら、lacia setupをもう1度実行してください", filepath.Base(p.Name()))
 }

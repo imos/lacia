@@ -38,7 +38,7 @@ func LoadRouting(raw, base, here, defaultKind string, kinds ...string) (Routing,
 		places: make(map[string]placeSetting), devices: make(map[string]string),
 	}
 	if !validPlace(here) {
-		return cfg, fmt.Errorf("場所の名前 %q を読めません", here)
+		return cfg, fmt.Errorf("場所の名前%qを読めません", here)
 	}
 	for _, kind := range kinds {
 		cfg.kinds[kind] = true
@@ -51,22 +51,22 @@ func LoadRouting(raw, base, here, defaultKind string, kinds ...string) (Routing,
 			cfg.serverKind = caller.Claude
 		}
 	} else if !cfg.kinds[cfg.serverKind] {
-		return cfg, fmt.Errorf("既定の会話 %q を、このサーバーで起動する設定がありません", cfg.serverKind)
+		return cfg, fmt.Errorf("既定の会話%qを、このサーバーで起動する設定がありません", cfg.serverKind)
 	}
 	if raw != "" {
 		decoder := json.NewDecoder(strings.NewReader(raw))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&cfg.places); err != nil {
-			return cfg, fmt.Errorf("places の設定を JSON の対応表として読めません: %w", err)
+			return cfg, fmt.Errorf("placesの設定をJSONの対応表として読めません: %w", err)
 		}
 		if err := decoder.Decode(new(any)); err != io.EOF {
-			return cfg, errors.New("places には1つのJSONの対応表を書いてください")
+			return cfg, errors.New("placesには1つのJSONの対応表を書いてください")
 		}
 	}
 	seenSecrets := make(map[string]string)
 	for name, place := range cfg.places {
 		if !validPlace(name) || name == here {
-			return cfg, fmt.Errorf("places の場所の名前 %q は使えません", name)
+			return cfg, fmt.Errorf("placesの場所の名前%qは使えません", name)
 		}
 		if place.Default == "" {
 			if place.Device == LocalDevice {
@@ -76,28 +76,28 @@ func LoadRouting(raw, base, here, defaultKind string, kinds ...string) (Routing,
 			}
 		}
 		if place.Default != caller.Claude && place.Default != caller.Codex {
-			return cfg, fmt.Errorf("場所 %s の default には codex か claude を指定してください", name)
+			return cfg, fmt.Errorf("場所%sのdefaultにはcodexかclaudeを指定してください", name)
 		}
 		if place.Device == LocalDevice {
 			if place.SecretFile != "" || !cfg.kinds[place.Default] {
-				return cfg, fmt.Errorf("場所 %s はこのサーバーを指しています。default にはこのサーバーで起動できる会話を選び、secret_file は指定しないでください", name)
+				return cfg, fmt.Errorf("場所%sはこのサーバーを指しています。defaultにはこのサーバーで起動できる会話を選び、secret_fileは指定しないでください", name)
 			}
 		} else {
 			if !namePattern.MatchString(place.Device) || place.SecretFile == "" {
-				return cfg, fmt.Errorf("場所 %s に登録済みの端末と秘密ファイルを指定してください", name)
+				return cfg, fmt.Errorf("場所%sに登録済みの端末と秘密ファイルを指定してください", name)
 			}
 			if !filepath.IsAbs(place.SecretFile) {
 				place.SecretFile = filepath.Join(base, place.SecretFile)
 			}
 			secret, err := privateSecret(place.SecretFile)
 			if err != nil {
-				return cfg, fmt.Errorf("端末 %s の秘密ファイルを読めません", place.Device)
+				return cfg, fmt.Errorf("端末%sの秘密ファイルを読めません", place.Device)
 			}
 			if other := seenSecrets[string(secret)]; other != "" && other != place.Device {
 				return cfg, errors.New("端末ごとに別の秘密ファイルを用意してください")
 			}
 			if previous := cfg.devices[place.Device]; previous != "" && previous != place.SecretFile {
-				return cfg, fmt.Errorf("端末 %s の秘密ファイルは1つにしてください", place.Device)
+				return cfg, fmt.Errorf("端末%sの秘密ファイルは1つにしてください", place.Device)
 			}
 			seenSecrets[string(secret)] = place.Device
 			cfg.devices[place.Device] = place.SecretFile
@@ -127,14 +127,14 @@ func (r Routing) Route(value string) (caller.Destination, string, error) {
 		place, ok = placeSetting{Device: LocalDevice, Default: r.serverKind}, true
 	}
 	if !ok {
-		return destination, "", fmt.Errorf("宛先の場所 %q が設定されていません", destination.Place)
+		return destination, "", fmt.Errorf("宛先の場所%qが設定されていません", destination.Place)
 	}
 	if destination.Kind == "" {
 		destination.Kind = place.Default
 	}
 	if place.Device == LocalDevice {
 		if !r.kinds[destination.Kind] {
-			return destination, "", fmt.Errorf("このサーバーで宛先 %q の会話を起動する設定がありません", destination.String())
+			return destination, "", fmt.Errorf("このサーバーで宛先%qの会話を起動する設定がありません", destination.String())
 		}
 		destination.Place = r.here
 	}

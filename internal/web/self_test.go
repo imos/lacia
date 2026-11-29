@@ -187,7 +187,7 @@ func TestSelfImprovementsAPI(t *testing.T) {
 	if rec := call("POST", "/api/self/improvements/K1", `{"outcome":"skipped","note":"願いごとでした。"}`); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"outcome":"skipped"`) {
 		t.Errorf("skip = %d %s", rec.Code, rec.Body)
 	}
-	if rec := call("GET", "/self", ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "書き留めのきっかけを作る") || !strings.Contains(rec.Body.String(), `class="item-date"`) || !strings.Contains(rec.Body.String(), "毎日 02:30 に書き留めを読み返し") {
+	if rec := call("GET", "/self", ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "書き留めのきっかけを作る") || !strings.Contains(rec.Body.String(), `class="item-date"`) || !strings.Contains(rec.Body.String(), "毎日02:30に書き留めを読み返し") {
 		t.Errorf("page = %d", rec.Code)
 	}
 }

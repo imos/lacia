@@ -86,7 +86,7 @@ func groupedHistory(lines []task.Line, dir string, zones ...*time.Location) []hi
 	for _, line := range lines {
 		e := line.Event
 		if line.OK && e.Type == task.EventRequest {
-			groups = append(groups, historyGroup{Label: eventDate(e.At, zones...) + " の依頼"})
+			groups = append(groups, historyGroup{Label: eventDate(e.At, zones...) + "の依頼"})
 		}
 		entry := historyEntry{Text: strings.TrimPrefix(line.FormatIn(historyZone(zones)), "- ")}
 		if line.OK && e.Type == task.EventHandover && e.Body != "" {

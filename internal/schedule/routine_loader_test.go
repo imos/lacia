@@ -86,3 +86,14 @@ func TestDuplicateRoutineAliasIsDisabled(t *testing.T) {
 		}
 	}
 }
+
+func TestRoutineReplyGoesToAKnownPlace(t *testing.T) {
+	for reply, ok := range map[string]bool{"chat": true, "discord:123": true, "": true, "web:chat": false, "Chat": false} {
+		root := newRecords(t)
+		putDefinition(t, root, "areas/work/routines/S1001/routine.md", "---\nid: S1001\ndaily: 08:00\nreply: "+reply+"\n---\nきょうの予定を伝えます。\n")
+		jobs := Load(root)
+		if len(jobs) != 1 || (jobs[0].Err == "") != ok || jobs[0].Enabled != ok || ok && jobs[0].ReplyTo != reply {
+			t.Errorf("reply %q: %+v", reply, jobs)
+		}
+	}
+}

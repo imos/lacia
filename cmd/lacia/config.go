@@ -82,7 +82,7 @@ func loadServeConfig(args []string) (*serveConfig, error) {
 		}
 		c.profiles = profiles
 	} else if *profile != "" || *c.str("peer") != "" {
-		return nil, errors.New("--profile と --peer は、設定のファイルと一緒に使ってください")
+		return nil, errors.New("--profileと--peerは、設定のファイルと一緒に使ってください")
 	}
 	root, err := findRoot(*c.str("root"))
 	if err != nil {
@@ -97,6 +97,9 @@ func loadServeConfig(args []string) (*serveConfig, error) {
 		if _, err := (configSource{path: conf, recordsOnly: true, base: root, origin: c.origin}).apply(c.fs); err != nil {
 			return nil, err
 		}
+	}
+	if err := c.applyAgents(); err != nil {
+		return nil, err
 	}
 	if state := c.str("state"); *state == "" {
 		*state = home.State(os.Getenv)
@@ -151,7 +154,7 @@ func (c configSource) apply(fs *flag.FlagSet) (map[string]map[string]string, err
 		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
 			section = strings.TrimSpace(line[1 : len(line)-1])
 			if section == "" || profiles[section] != nil {
-				return nil, fmt.Errorf("%s の%d行目: プロファイル名が空か、同じ名前の節がすでにあります", path, n)
+				return nil, fmt.Errorf("%sの%d行目: プロファイル名が空か、同じ名前の節がすでにあります", path, n)
 			}
 			profiles[section] = map[string]string{}
 			continue
@@ -159,10 +162,10 @@ func (c configSource) apply(fs *flag.FlagSet) (map[string]map[string]string, err
 		name, value, ok := strings.Cut(line, "=")
 		name, value = strings.TrimSpace(name), strings.TrimSpace(value)
 		if !ok || name == "" {
-			return nil, fmt.Errorf("%s の%d行目を読めません。「名前 = 値」か「[プロファイルの名前]」の形で書いてください", path, n)
+			return nil, fmt.Errorf("%sの%d行目を読めません。「名前 = 値」か「[プロファイルの名前]」の形で書いてください", path, n)
 		}
 		if opt, ok := settingNamed(name); ok && opt.where == commandLine {
-			return nil, fmt.Errorf("%s の%d行目: %s はコマンドラインで指定してください", path, n, name)
+			return nil, fmt.Errorf("%sの%d行目: %sはコマンドラインで指定してください", path, n, name)
 		}
 		if section != "" {
 			profiles[section][name] = value
@@ -176,7 +179,7 @@ func (c configSource) apply(fs *flag.FlagSet) (map[string]map[string]string, err
 		return nil, err
 	}
 	if profile != "" && profiles[profile] == nil {
-		return nil, fmt.Errorf("%s に、プロファイル「%s」がありません", path, profile)
+		return nil, fmt.Errorf("%sに、プロファイル「%s」がありません", path, profile)
 	}
 	given := map[string]bool{}
 	fs.Visit(func(fl *flag.Flag) { given[fl.Name] = true })
@@ -194,10 +197,10 @@ func (c configSource) apply(fs *flag.FlagSet) (map[string]map[string]string, err
 				s.value = resolvePath(c.base, s.value)
 			}
 			if err := fs.Set(s.name, s.value); err != nil {
-				return nil, fmt.Errorf("%s の%d行目（%s）: %w", path, s.line, s.name, err)
+				return nil, fmt.Errorf("%sの%d行目（%s）: %w", path, s.line, s.name, err)
 			}
 			if c.origin != nil {
-				c.origin[s.name] = fmt.Sprintf("%s の%d行目", path, s.line)
+				c.origin[s.name] = fmt.Sprintf("%sの%d行目", path, s.line)
 			}
 		}
 	}

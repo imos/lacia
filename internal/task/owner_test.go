@@ -19,7 +19,7 @@ func TestOwnerAndReviewers(t *testing.T) {
 	os.MkdirAll(filepath.Join(root, ".lacia"), 0o755)
 	os.WriteFile(filepath.Join(root, ".lacia", "config.json"), []byte(`{"user":"田中さん","reviewers":["佐藤さん"]}`), 0o644)
 	SetOwner(root)
-	if OwnerName != "田中さん" || !check("田中さんに見ていただきます。") || !check("佐藤さんに伺います。") || check("オーナーさんに見ていただきます。") {
+	if OwnerName != "田中さん" || !check("田中さんに見ていただきます。") || !check("佐藤さんにうかがいます。") || check("オーナーさんに見ていただきます。") {
 		t.Errorf("the repository's names were not used: %q %v", OwnerName, reviewers)
 	}
 	// The environment, set by the server for its conversations, wins.
@@ -31,7 +31,7 @@ func TestOwnerAndReviewers(t *testing.T) {
 	// A second root may have neither a name nor the first root's reviewers.
 	t.Setenv("LACIA_USER", "")
 	SetOwner(t.TempDir())
-	if OwnerName != DefaultOwner || check("佐藤さんに伺います。") {
+	if OwnerName != DefaultOwner || check("佐藤さんにうかがいます。") {
 		t.Errorf("the second repository inherited a name: %q %v", OwnerName, reviewers)
 	}
 }

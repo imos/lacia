@@ -29,7 +29,7 @@ func TestTaskFiles(t *testing.T) {
 	}
 	task, _ := s.Get(created.ID)
 	log, _ := readTestHistory(t, filepath.Join(s.Root(), task.Dir))
-	if !strings.Contains(string(log), "files/report/index.html を置きました（15バイト、sha256 ") || !strings.Contains(string(log), "このファイルは Git の管理外です。") {
+	if !strings.Contains(string(log), "files/report/index.htmlを置きました（15バイト、sha256 ") || !strings.Contains(string(log), "このファイルはGitの管理外です。") {
 		t.Errorf("log:\n%s", log)
 	}
 	if w := Check(task, s.Files(task)); len(w) != 0 {
@@ -65,7 +65,7 @@ func TestLargeArtifactIsFlagged(t *testing.T) {
 	s.PutFile(created.ID, ArtifactsDir, "big.html", strings.NewReader(strings.Repeat("x", LargeArtifact+1)), "")
 	task, _ := s.Get(created.ID)
 	warnings := s.FileWarnings(task)
-	if len(warnings) != 1 || !strings.Contains(warnings[0].Message, "artifacts/big.html は 200 KiB を超えています（204801バイト）。") {
+	if len(warnings) != 1 || !strings.Contains(warnings[0].Message, "artifacts/big.htmlは200 KiBを超えています（204801バイト）。") {
 		t.Errorf("warnings = %v", warnings)
 	}
 }

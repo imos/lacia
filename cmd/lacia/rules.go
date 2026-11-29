@@ -54,12 +54,12 @@ func printRulesList(root, owner string) {
 	for _, doc := range rules.List(root, owner) {
 		mark := ""
 		if doc.Own {
-			mark = "（このリポジトリーの rules/ の文書）"
+			mark = "（このリポジトリーのrules/の文書）"
 		}
 		fmt.Printf("%-12s %s%s\n", doc.Name, doc.Title, mark)
 		if doc.When != "" {
 			fmt.Println("             " + doc.When)
 		}
 	}
-	fmt.Println("\nlacia rules <名前> で読めます。名前を省くと core が出ます。")
+	fmt.Println("\nlacia rules <名前> で読めます。名前を省くとcoreが出ます。")
 }

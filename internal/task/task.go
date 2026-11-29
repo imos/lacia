@@ -148,7 +148,7 @@ func ReadyDestination(value string) (string, error) {
 			return to, nil
 		}
 	}
-	return "", fmt.Errorf("on_ready には start か start <宛先> を指定してください")
+	return "", fmt.Errorf("on_readyにはstartかstart <宛先> を指定してください")
 }
 
 func (t Task) ReadyTarget() string {
@@ -232,20 +232,20 @@ func parseTask(d Doc, routine bool) (Task, error) {
 	}
 	switch {
 	case !ValidID(t.ID):
-		return t, fmt.Errorf("id %q がタスクのIDの形になっていません", t.ID)
+		return t, fmt.Errorf("id %qがタスクのIDの形になっていません", t.ID)
 	case routine && !ValidRoutineID(t.ID):
-		return t, fmt.Errorf("id %q が定期タスクのIDの形になっていません", t.ID)
+		return t, fmt.Errorf("id %qが定期タスクのIDの形になっていません", t.ID)
 	case routine && !t.Status.RoutineStatus():
-		return t, fmt.Errorf("%s: status %q は定期タスクのタスクでは使えません。%s のどれかにしてください", t.ID, t.Status, RoutineStatusNames)
+		return t, fmt.Errorf("%s: status %qは定期タスクのタスクでは使えません。%sのどれかにしてください", t.ID, t.Status, RoutineStatusNames)
 	case t.Title == "" && !routine:
-		return t, fmt.Errorf("%s: title が空です", t.ID)
+		return t, fmt.Errorf("%s: titleが空です", t.ID)
 	case !t.Status.Valid():
-		return t, fmt.Errorf("%s: status %q は使えません。%s のどれかにしてください", t.ID, t.Status, StatusNames)
+		return t, fmt.Errorf("%s: status %qは使えません。%sのどれかにしてください", t.ID, t.Status, StatusNames)
 	case !datePattern.MatchString(t.Created):
-		return t, fmt.Errorf("%s: created %q が YYYY-MM-DD の形になっていません", t.ID, t.Created)
+		return t, fmt.Errorf("%s: created %qがYYYY-MM-DDの形になっていません", t.ID, t.Created)
 	}
 	if t.Done != "" && !datePattern.MatchString(t.Done) {
-		return t, fmt.Errorf("%s: done %q が YYYY-MM-DD の形になっていません", t.ID, t.Done)
+		return t, fmt.Errorf("%s: done %qがYYYY-MM-DDの形になっていません", t.ID, t.Done)
 	}
 	for name, v := range map[string]string{"resume_on": t.ResumeOn, "review_at": t.ReviewAt} {
 		if _, err := ParseWhen(v); v != "" && err != nil {
@@ -254,7 +254,7 @@ func parseTask(d Doc, routine bool) (Task, error) {
 	}
 	for _, id := range strings.FieldsFunc(d.Get("after"), func(r rune) bool { return r == ',' || r == ' ' || r == '、' }) {
 		if !ValidID(id) {
-			return t, fmt.Errorf("%s: after の %q がタスクのIDの形になっていません", t.ID, id)
+			return t, fmt.Errorf("%s: afterの%qがタスクのIDの形になっていません", t.ID, id)
 		}
 	}
 	if t.RecheckEvery != "" {
@@ -266,13 +266,13 @@ func parseTask(d Doc, routine bool) (Task, error) {
 		}
 	}
 	if t.AfterRun != "" && !validAfterRun(t.AfterRun) {
-		return t, fmt.Errorf("%s: after_run には定期タスクのID（例 S1001）か従来の名前を指定してください", t.ID)
+		return t, fmt.Errorf("%s: after_runには定期タスクのID（例S1001）か従来の名前を指定してください", t.ID)
 	}
 	if _, err := ReadyDestination(t.OnReady); err != nil {
 		return t, fmt.Errorf("%s: %w", t.ID, err)
 	}
 	if t.Parent != "" && !ValidID(t.Parent) {
-		return t, fmt.Errorf("%s: parent %q がタスクのIDの形になっていません", t.ID, t.Parent)
+		return t, fmt.Errorf("%s: parent %qがタスクのIDの形になっていません", t.ID, t.Parent)
 	}
 	return t, nil
 }
@@ -344,20 +344,20 @@ func waitingConditionHelp(id string) string {
 	return recheckHelp(id) + fmt.Sprintf("- 決めた日時に「要対応」へ出す: lacia task field %[1]s review_at \"2026-12-10 15:00\"（その日時まで一覧から外すときは resume_on）\n"+
 		"- ほかのタスクの完了を待つ: lacia task field %[1]s after T1002\n"+
 		"- 定期タスクの次の実行を待つ: lacia task field %[1]s after_run S1001\n"+
-		"- クラスタの Job の終了を待つ: lacia wait add --task %[1]s ...（登録すると、外部待ちになります）\n"+
-		"Web では、タスクのページの「着手の条件」で同じ指定ができます。\n"+
+		"- クラスタのJobの終了を待つ: lacia wait add --task %[1]s ...（登録すると、外部待ちになります）\n"+
+		"Webでは、タスクのページの「着手の条件」で同じ指定ができます。\n"+
 		"%[2]sの判断や操作を待つときは、外部待ちではなく確認待ちにします: lacia task set %[1]s review", id, OwnerName)
 }
 
 // WaitingNeedsCondition says why a task cannot wait yet and how to fix it.
 func WaitingNeedsCondition(id string) error {
-	return fmt.Errorf("%w。%s を外部待ち（waiting）にする前に、いつ、何がそろえば戻るのかを登録してください。条件のない外部待ちは、だれにも気づかれないまま止まるためです。確かめようのない待ちにも、「要対応」へ出す日時を入れます。\n%s\n登録したら、もう1度 lacia task set %s waiting を実行してください。",
+	return fmt.Errorf("%w。%sを外部待ち（waiting）にする前に、いつ、何がそろえば戻るのかを登録してください。条件のない外部待ちは、だれにも気づかれないまま止まるためです。確かめようのない待ちにも、「要対応」へ出す日時を入れます。\n%s\n登録したら、もう1度lacia task set %s waitingを実行してください。",
 		ErrWaitingNeedsCondition, id, waitingConditionHelp(id), id)
 }
 
 // lastConditionError refuses to take the only condition from a waiting task.
 func lastConditionError(id, key string) error {
-	return fmt.Errorf("%w。%s は外部待ちで、%s が最後の条件です。外すと、だれにも気づかれないまま止まります。先に別の条件を登録するか、lacia task set %s doing などで状態を変えてから外してください。\n%s",
+	return fmt.Errorf("%w。%sは外部待ちで、%sが最後の条件です。外すと、だれにも気づかれないまま止まります。先に別の条件を登録するか、lacia task set %s doingなどで状態を変えてから外してください。\n%s",
 		ErrWaitingNeedsCondition, id, key, id, waitingConditionHelp(id))
 }
 
@@ -489,7 +489,7 @@ func ParseWhenIn(s string, loc *time.Location) (time.Time, error) {
 			return when, nil
 		}
 	}
-	return time.Time{}, fmt.Errorf("%q を日付や日時として読めません。2026-11-19 か 2026-11-19 15:00 の形で書いてください", s)
+	return time.Time{}, fmt.Errorf("%qを日付や日時として読めません。2026-11-19か2026-11-19 15:00の形で書いてください", s)
 }
 
 func formatWhenIn(when time.Time, loc *time.Location) string { return FormatWhenIn(when, loc) }

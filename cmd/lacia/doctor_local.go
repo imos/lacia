@@ -12,12 +12,12 @@ import (
 func runDoctorLocal(args []string) error {
 	fs := commandFlags("doctor local")
 	root := fs.String("root", "", "この端末にある記録のリポジトリー")
-	asJSON := fs.Bool("json", false, "点検結果を JSON で出します")
+	asJSON := fs.Bool("json", false, "点検結果をJSONで出します")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if fs.NArg() != 0 {
-		return fmt.Errorf("対象を指定するときは --root DIR を使ってください")
+		return fmt.Errorf("対象を指定するときは--root DIRを使ってください")
 	}
 	dir, err := findRoot(*root)
 	if err != nil {
@@ -34,7 +34,7 @@ func runDoctorLocal(args []string) error {
 			return err
 		}
 	} else {
-		fmt.Printf("%s の local/: %d バイト（上限 %g GiB）\n", report.Root, report.Bytes, report.LimitGiB)
+		fmt.Printf("%sのlocal/: %dバイト（上限%g GiB）\n", report.Root, report.Bytes, report.LimitGiB)
 		for _, entry := range report.Entries {
 			fmt.Printf("  %q: %d バイト（最終更新から %.1f 日）\n", entry.Name, entry.Bytes, entry.AgeDays)
 		}
@@ -46,7 +46,7 @@ func runDoctorLocal(args []string) error {
 		}
 	}
 	if !report.Complete {
-		return fmt.Errorf("読み取れなかった場所が %d 件あります", len(report.Errors))
+		return fmt.Errorf("読み取れなかった場所が%d件あります", len(report.Errors))
 	}
 	return nil
 }

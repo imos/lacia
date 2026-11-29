@@ -15,7 +15,7 @@
     return {
       visible: true,
       inside: inside,
-      label: '現在 ' + clock + (minute < AXIS_START ? ' · 08:00より前' : minute > AXIS_END ? ' · 20:00より後' : ''),
+      label: '現在' + clock + (minute < AXIS_START ? ' · 08:00より前' : minute > AXIS_END ? ' · 20:00より後' : ''),
       position: inside ? (minute - AXIS_START) / (AXIS_END - AXIS_START) * 100 : null
     };
   }

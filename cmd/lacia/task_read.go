@@ -37,6 +37,14 @@ func (c *taskCommand) printHistory() error {
 	if err != nil {
 		return err
 	}
+	// A task that came with the first content of the records, such as
+	// T1000, has no history until someone writes to it.
+	if !fileExists(filepath.Join(c.dir, t.Dir, task.HistoryFile)) {
+		if !*c.asJSON {
+			fmt.Println("まだ履歴はありません。")
+		}
+		return nil
+	}
 	if *c.asJSON {
 		events, err := task.ReadEvents(filepath.Join(c.dir, t.Dir, task.HistoryFile))
 		if err != nil {
@@ -109,7 +117,7 @@ func (c *taskCommand) lint() error {
 			if strings.HasPrefix(key, "x_") {
 				continue
 			}
-			fmt.Printf("%s: 冒頭の %s は定義されていない項目です。独自に加える項目の名前は x_ で始めてください。\n", t.ID, key)
+			fmt.Printf("%s: 冒頭の%sは定義されていない項目です。独自に加える項目の名前はx_で始めてください。\n", t.ID, key)
 			count++
 		}
 	}
@@ -122,7 +130,7 @@ func (c *taskCommand) lint() error {
 	for _, t := range targets {
 		for _, id := range t.After {
 			if _, err := c.store.Get(id); err != nil {
-				fmt.Printf("%s: after にある %s というタスクはありません。このままでは着手できません。\n", t.ID, id)
+				fmt.Printf("%s: afterにある%sというタスクはありません。このままでは着手できません。\n", t.ID, id)
 				count++
 			}
 		}

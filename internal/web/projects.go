@@ -137,7 +137,7 @@ func (s *Server) moveInProject(w http.ResponseWriter, r *http.Request) {
 	if delta < 0 {
 		direction = "up"
 	}
-	message := id + " を1つ" + word + "に移しました。"
+	message := id + "を1つ" + word + "に移しました。"
 	project.AppendLog(s.Store.Records(), plan.Dir, s.Now().In(s.Store.Location()),
 		task.Event{Type: task.EventOrder, By: "Web", Task: id, Direction: direction, Text: message})
 	s.changed()

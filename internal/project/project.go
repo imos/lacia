@@ -71,14 +71,14 @@ func Parse(src string) (Project, error) {
 	}
 	p := Project{Title: doc.Get("title"), Status: doc.Get("status"), Body: doc.Body}
 	if p.Title == "" {
-		return p, fmt.Errorf("title が空です")
+		return p, fmt.Errorf("titleが空です")
 	}
 	switch p.Status {
 	case "":
 		p.Status = Active
 	case Active, Paused, Done:
 	default:
-		return p, fmt.Errorf("status %q は使えません。active, paused, done のどれかにしてください", p.Status)
+		return p, fmt.Errorf("status %qは使えません。active, paused, doneのどれかにしてください", p.Status)
 	}
 	p.Order = ParseOrder(task.Section(doc.Body, OrderHeading))
 	return p, nil
@@ -165,11 +165,11 @@ func Find(root string, areas []string, ref string) (Project, error) {
 	}
 	switch len(found) {
 	case 0:
-		return Project{}, fmt.Errorf("プロジェクト %s は見つかりませんでした。project.md のあるディレクトリーの名前を指定してください", ref)
+		return Project{}, fmt.Errorf("プロジェクト%sは見つかりませんでした。project.mdのあるディレクトリーの名前を指定してください", ref)
 	case 1:
 		return found[0], nil
 	}
-	return Project{}, fmt.Errorf("プロジェクト %s は、いくつかの領域にあります。<領域>/%s の形で指定してください", ref, name)
+	return Project{}, fmt.Errorf("プロジェクト%sは、いくつかの領域にあります。<領域>/%sの形で指定してください", ref, name)
 }
 
 // Entry is a task placed in a project, with what holds it back.
@@ -273,7 +273,7 @@ func Move(src string, all []string, id string, delta int) (string, error) {
 	}
 	to := at + delta
 	if at < 0 {
-		return "", fmt.Errorf("%s は、このプロジェクトのタスクではありません", id)
+		return "", fmt.Errorf("%sは、このプロジェクトのタスクではありません", id)
 	}
 	if to >= 0 && to < len(items) {
 		items[at], items[to] = items[to], items[at]

@@ -27,7 +27,7 @@ func runHandoff(args []string) error {
 	if base == "" {
 		var got struct{ URL string }
 		if err := apiCall("GET", "/api/peer", nil, &got); err != nil || got.URL == "" {
-			return errors.New("引き継ぐ相手が分かりません。サーバーの設定に相手のプロファイル（peer）を書くか、LACIA_HANDOFF_API にアドレスを設定してください")
+			return errors.New("引き継ぐ相手が分かりません。サーバーの設定に相手のプロファイル（peer）を書くか、LACIA_HANDOFF_APIにアドレスを設定してください")
 		}
 		base = got.URL
 	}
@@ -66,8 +66,8 @@ func runHandoff(args []string) error {
 	}
 	var got handoff
 	if err := apiCall("POST", "/api/handoffs", map[string]string{"id": *id, "title": *title, "text": text, "from": *from}, &got); err != nil {
-		return fmt.Errorf("%w\n届いたかどうか分からないときは、--id %s を付けて同じ内容を送り直してください。同じIDの引き継ぎは1件として受け付けます", err, *id)
+		return fmt.Errorf("%w\n届いたかどうか分からないときは、--id %sを付けて同じ内容を送り直してください。同じIDの引き継ぎは1件として受け付けます", err, *id)
 	}
-	fmt.Printf("相手のプロファイルに引き継ぎました。引き継ぎのIDは %s、相手のタスクは %s です。\n", got.ID, got.TaskID)
+	fmt.Printf("相手のプロファイルに引き継ぎました。引き継ぎのIDは%s、相手のタスクは%sです。\n", got.ID, got.TaskID)
 	return nil
 }

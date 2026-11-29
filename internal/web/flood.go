@@ -109,7 +109,7 @@ func (s *Server) floodStopped(w http.ResponseWriter, ref string, sess caller.Ses
 		return false
 	}
 	writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": fmt.Sprintf(
-		"短い間に書き込みが続いたため、この呼び出し元から %s への書き込みを %s まで止めています。スクリプトや定期実行の設定で、同じタスクに何度も書き込んでいないか確かめてください。",
+		"短い間に書き込みが続いたため、この呼び出し元から%sへの書き込みを%sまで止めています。スクリプトや定期実行の設定で、同じタスクに何度も書き込んでいないか確かめてください。",
 		id, until.In(s.Store.Location()).Format("15:04"))})
 	return true
 }
@@ -130,7 +130,7 @@ func (s *Server) floodWrote(ref string, sess caller.Session, known bool, what, c
 	if repeats < floodRepeats {
 		reason = fmt.Sprintf("30分のあいだに、書き込みが%d回に達しました。", floodWrites)
 	}
-	why := fmt.Sprintf("%s%s からこのタスクへの書き込みを、%s まで止めます。スクリプトや定期実行の設定（launchctl など）を確かめてください。",
+	why := fmt.Sprintf("%s%sからこのタスクへの書き込みを、%sまで止めます。スクリプトや定期実行の設定（launchctlなど）を確かめてください。",
 		reason, actorFor("", sess, known), until.In(s.Store.Location()).Format("15:04"))
 	if _, _, err := s.Store.Stop(id, why); err == nil {
 		s.changed()

@@ -33,7 +33,7 @@ func runRoutine(args []string) error {
 	decoder := json.NewDecoder(io.LimitReader(f, 1<<20))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&report); err != nil || decoder.Decode(new(any)) != io.EOF {
-		return errors.New("定期タスクの実行結果を読めませんでした。決められた項目を使い、1つの JSON オブジェクトで渡してください")
+		return errors.New("定期タスクの実行結果を読めませんでした。決められた項目を使い、1つのJSONオブジェクトで渡してください")
 	}
 	return apiCall(http.MethodPost, "/api/routines/"+url.PathEscape(args[1])+"/runs/"+url.PathEscape(args[2]), report, nil)
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/imos/lacia/internal/jaspacing"
 	"github.com/imos/lacia/internal/mdlink"
 )
 
@@ -33,7 +34,7 @@ func proseLines(body string) []string {
 
 // LintContent checks the length of the sections and the links of いまの資料.
 func LintContent(body string) []Warning {
-	var out []Warning
+	out := spacingWarnings(body)
 	summary := strings.Join(proseLines(Section(body, "ひとことで")), "\n")
 	if strings.Count(summary, "。")+strings.Count(summary, "！")+strings.Count(summary, "？") > 3 {
 		out = append(out, Warning{0, "「ひとことで」が3文を超えています。詳しい内容は「いまの状況」へ移してください。"})
@@ -113,6 +114,7 @@ func LintDocument(kind, source string) []Warning {
 			}
 		}
 	}
+	out = append(out, spacingWarnings(body)...)
 	lines := proseLines(body)
 	switch kind {
 	case "notes":
@@ -124,6 +126,9 @@ func LintDocument(kind, source string) []Warning {
 			}
 			if strings.HasPrefix(line, "#") && (headingDate.MatchString(line) || strings.Contains(line, "今回")) {
 				add(i+1, "日付や「今回」のある見出しがあります。経緯は履歴へ、決定は「決まったこと」へ書いてください。")
+			}
+			if splitsWithoutID(line) {
+				add(i+1, SplitAdvice)
 			}
 		}
 		if len(headings) < 2 || headings[0] != "ここまでできたら完了" || headings[1] != "してよいことと、お尋ねすること" {
@@ -151,6 +156,24 @@ func LintDocument(kind, source string) []Warning {
 	case "procedures":
 		if Section(body, "大まかな流れ") == "" {
 			add(0, "「大まかな流れ」がありません。")
+		}
+	}
+	return out
+}
+
+// Check only the edits that keep Markdown intact. Intentional spaces, such
+// as the boundary after a URL, should not turn into writing warnings.
+func spacingWarnings(body string) []Warning {
+	edits, err := jaspacing.MarkdownEdits([]byte(body))
+	if err != nil {
+		return nil
+	}
+	var out []Warning
+	line := 0
+	for _, edit := range edits {
+		if edit.Line != line {
+			line = edit.Line
+			out = append(out, Warning{line, "日本語と英数字、コード、リンクなどのあいだに空白があります。記法に必要な空白を除き、詰めて書いてください。"})
 		}
 	}
 	return out

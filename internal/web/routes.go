@@ -76,7 +76,7 @@ func (s *Server) templateFuncs() (template.FuncMap, error) {
 		"markdown":      func(text string) template.HTML { return renderMarkdown(text, "") },
 		"selfMarkdown":  selfMarkdown,
 		"brief":         func(text string) string { return summary(text, 90) },
-		"clock":         func(t time.Time) string { return t.In(s.Store.Location()).Format("1月2日 15:04") },
+		"clock":         func(t time.Time) string { return t.In(s.Store.Location()).Format("1月2日15:04") },
 		"dateTime":      func(t time.Time) string { return task.FormatWhenIn(t, s.Store.Location()) },
 		"taskURL":       func(id string) string { return "/tasks/" + id },
 		"routineURL":    schedule.RoutineURL,
@@ -93,8 +93,8 @@ func (s *Server) templateFuncs() (template.FuncMap, error) {
 
 func (s *Server) parsePages(funcs template.FuncMap) error {
 	s.pages = map[string]*template.Template{}
-	for _, name := range []string{"home", "tasks", "task", "file", "error", "requests", "schedule", "routines", "routine", "routine-receipt", "settings", "projects", "project", "peer", "self", "who"} {
-		t, err := template.New("layout.html").Funcs(funcs).ParseFS(templateFiles, "templates/layout.html", "templates/task-conditions.html", "templates/task-parts.html", "templates/"+name+".html")
+	for _, name := range []string{"home", "chat", "tasks", "task", "file", "error", "requests", "schedule", "routines", "routine", "routine-receipt", "settings", "projects", "project", "peer", "self", "who"} {
+		t, err := template.New("layout.html").Funcs(funcs).ParseFS(templateFiles, "templates/layout.html", "templates/task-conditions.html", "templates/task-parts.html", "templates/chat-parts.html", "templates/"+name+".html")
 		if err != nil {
 			return err
 		}
@@ -186,6 +186,7 @@ func (s *Server) routeTaskAPI(mux *http.ServeMux) {
 func (s *Server) routeRoutines(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/schedule-runs", s.scheduleExecutions)
 	mux.HandleFunc("GET /api/schedule-troubles", s.apiScheduleTroubles)
+	mux.HandleFunc("GET /api/routines/{id}/definition", s.apiRoutineDefinition)
 	mux.HandleFunc("POST /api/routines/{id}/runs/{run}", s.reportRoutineRun)
 	mux.HandleFunc("GET /api/routine-notices", s.routineNotices)
 	mux.HandleFunc("POST /api/routine-notices/{id}/{sequence}", s.routineNoticeAcknowledged)
@@ -240,6 +241,11 @@ func (s *Server) apiCalendarRefresh(w http.ResponseWriter, r *http.Request) {
 // routeConversations serves the conversations, the peer profile, and the
 // Discord side.
 func (s *Server) routeConversations(mux *http.ServeMux) {
+	mux.HandleFunc("GET /chat", s.withChat(s.chatPage))
+	mux.HandleFunc("POST /chat", s.say)
+	mux.HandleFunc("GET "+ChatFeedPath, s.withChat(s.chatFeed))
+	mux.HandleFunc("GET /api/chat", s.apiChat)
+	mux.HandleFunc("POST /api/chat/tells", s.apiTellDevice)
 	mux.HandleFunc("GET /who", s.who)
 	mux.HandleFunc("GET /api/sessions", s.apiSessions)
 	mux.HandleFunc("GET /api/busy", s.apiBusy)
@@ -285,7 +291,7 @@ func (s *Server) guard(next http.Handler) http.Handler {
 				slog.Error("panic", "path", r.URL.Path, "error", v)
 				http.Error(rec, "サーバーでエラーが起き、処理を続けられませんでした。", http.StatusInternalServerError)
 			}
-			if r.URL.Path != "/healthz" {
+			if r.URL.Path != "/healthz" && r.URL.Path != ChatFeedPath {
 				slog.Info("request", "method", r.Method, "path", r.URL.Path, "status", rec.status, "ms", time.Since(start).Milliseconds())
 			}
 		}()

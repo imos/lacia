@@ -1,19 +1,20 @@
 {{define "content"}}{{with .Data}}
 {{if .Flash}}<p class="flash">{{.Flash}}</p>{{end}}
 <section class="head">
-<p class="crumbs">{{areaLabel .Task.Area}}{{if .Plan}} › <a href="{{projectURL .Plan.Project}}">{{.Plan.Title}}</a>{{if .Entry}}（{{len .Plan.Entries}}件のうち {{.Position}}番目）{{end}}{{end}}{{if .Parent}} › <a href="{{taskURL .Parent.ID}}">{{.Parent.ID}} {{.Parent.Title}}</a>{{end}}</p>
+<p class="crumbs">{{areaLabel .Task.Area}}{{if .Plan}} › <a href="{{projectURL .Plan.Project}}">{{.Plan.Title}}</a>{{if .Entry}}（{{len .Plan.Entries}}件のうち{{.Position}}番目）{{end}}{{end}}{{if .Parent}} › <a href="{{taskURL .Parent.ID}}">{{.Parent.ID}} {{.Parent.Title}}</a>{{end}}</p>
 <h1><span class="id">{{.Task.ID}}</span> {{.Task.Title}}</h1>
 <p class="meta">
   <span class="status {{.ListStatus}}">{{taskListLabel .ListStatus}}</span>
-  {{with .Owner}}<span class="owner">担当 {{.Label}}{{if .Known}}（最後の記録 {{clock .Last}}{{if .Details}}、{{.Details}}{{end}}）{{end}}</span>{{end}}
-  <span>作成日 {{.Task.Created}}</span>
-  {{if .ReviewSince}}<span>{{.Task.Status.Label}}になった日時 {{.ReviewSince}}</span>{{end}}
+  {{with .Owner}}<span class="owner">担当{{.Label}}{{if .Known}}（最後の記録{{clock .Last}}{{if .Details}}、{{.Details}}{{end}}）{{end}}</span>{{end}}
+  <span>作成日{{.Task.Created}}</span>
+  {{if .ReviewSince}}<span>{{.Task.Status.Label}}になった日時{{if eq .ReviewSince "日時不明"}}は分かりません{{else}}{{.ReviewSince}}{{end}}</span>{{end}}
   {{if .Task.Done}}<span>{{if eq .Task.Status "cancelled"}}取りやめ日{{else}}完了日{{end}} {{.Task.Done}}</span>{{end}}
-  {{if .Task.Due}}<span>期限 {{.Task.Due}}</span>{{end}}
-  {{if .Task.Priority}}<span>優先度 {{.Task.Priority}}</span>{{end}}
-  {{if .Task.ReadySince}}<span class="resume">{{.Task.ReadySince}} に、着手できるようになりました</span>{{end}}
-  {{if .Task.StoppedAt}}<span class="resume">短い間に書き込みを繰り返した呼び出し元は、{{.Task.StoppedAt}} から30分間、このタスクに書き込めません</span>{{end}}
+  {{if .Task.Due}}<span>期限{{.Task.Due}}</span>{{end}}
+  {{if .Task.Priority}}<span>優先度{{.Task.Priority}}</span>{{end}}
+  {{if .Task.ReadySince}}<span class="resume">{{.Task.ReadySince}}に、着手できるようになりました</span>{{end}}
+  {{if .Task.StoppedAt}}<span class="resume">短い間に書き込みを繰り返した呼び出し元は、{{.Task.StoppedAt}}から30分間、このタスクに書き込めません</span>{{end}}
 </p>
+{{with .LastNote}}<p class="meta last-note">最後の履歴{{clock .At}}　{{.Text}}</p>{{end}}
 {{template "task-list-conditions" .Conditions}}
 {{if and .Task.ReadySince .CanAsk}}<form class="actions" method="post" action="/tasks/{{.Task.ID}}/start"><button class="primary">着手を頼む</button> <span class="hint">着手の依頼を受け付けて、タスクを進行中にします。</span></form>{{end}}
 <form class="actions" method="post" action="/tasks/{{.Task.ID}}/status">
@@ -61,16 +62,16 @@
 
 {{if .Waits}}<section class="waits">
   <h2>いま待っているもの</h2>
-  <ul>{{range .Waits}}<li>{{.Target}} の終了を待っています（待ちのID <code>{{.ID}}</code>）。{{.SeenLabel}}{{if not .SeenAt.IsZero}}（{{clock .SeenAt}} 時点）{{end}}。期限は {{clock .By}} です。{{if .Then}}<br><span class="hint">終わったらすること<br>{{.Then}}</span>{{end}}</li>{{end}}</ul>
+  <ul>{{range .Waits}}<li>{{.Target}}の終了を待っています（待ちのID <code>{{.ID}}</code>）。{{.SeenLabel}}{{if not .SeenAt.IsZero}}（{{clock .SeenAt}}時点）{{end}}。期限は{{clock .By}}です。{{if .Then}}<br><span class="hint">終わったらすること<br>{{.Then}}</span>{{end}}</li>{{end}}</ul>
 </section>{{end}}
 {{if .Handovers}}<section class="waits">
   <h2>申し送り</h2>
-  <ul>{{range .Handovers}}<li>{{.Target}}（<code>{{.ID}}</code>）です。宛先は <code>{{.Next}}</code> です。{{.StatusText}}{{if .RequestedAction}}<br><strong>{{.RequestedAction}}</strong>{{end}}<br><span class="hint">{{.Then}}</span></li>{{end}}</ul>
+  <ul>{{range .Handovers}}<li>{{.Target}}（<code>{{.ID}}</code>）です。宛先は<code>{{.Next}}</code>です。{{.StatusText}}{{if .RequestedAction}}<br><strong>{{.RequestedAction}}</strong>{{end}}<br><span class="hint">{{.Then}}</span></li>{{end}}</ul>
 </section>{{end}}
 
 
 <article class="markdown">{{.Body}}</article>
-{{if .PastMaterials}}<details class="notes"><summary>これまでの資料</summary><ul>{{range .PastMaterials}}<li><a href="{{.URL}}">{{.Title}}</a> <span class="hint">最後に載っていた日時 {{.At}}</span></li>{{end}}</ul></details>{{end}}
+{{if .PastMaterials}}<details class="notes"><summary>これまでの資料</summary><ul>{{range .PastMaterials}}<li><a href="{{.URL}}">{{.Title}}</a> <span class="hint">最後に載っていた日時{{.At}}</span></li>{{end}}</ul></details>{{end}}
 
 {{if .CanAsk}}<section class="ask">
   <form method="post" action="/requests">
@@ -78,7 +79,7 @@
     <textarea name="text" rows="2" placeholder="このタスクについて、レイシアに頼みたいことを書いてください" required></textarea>
     <div><button class="primary">依頼する</button></div>
   </form>
-  {{range .Requests}}<div class="exchange"><p class="meta"><a href="/requests/{{.ID}}">この依頼と続き</a> <span class="status req-{{.Status}}">{{.StatusLabel}}</span> {{clock .Created}}{{if .Sender}} レイシアの別の会話（{{.Sender}}）から{{end}}</p><p class="asked">{{.Text}}</p>{{if .Reply}}<div class="reply">{{markdown .Reply}}</div>{{end}}{{if .DeliveryLabel}}<p class="hint">{{.DeliveryLabel}}</p>{{end}}{{if .Error}}<p class="notice">{{.Error}}</p>{{end}}</div>{{end}}
+  {{range .Requests}}<div class="exchange"><p class="meta"><a href="/requests/{{.ID}}">この依頼と続き</a> <span class="status req-{{.Status}}">{{.Label}}</span> {{clock .Created}}{{if .Sender}} レイシアの別の会話（{{.Sender}}）から{{end}}</p><p class="asked">{{.Text}}</p>{{if .Result}}<p class="hint"><a href="/requests/{{.ID}}">結果の返事を読む</a></p>{{end}}{{if .Reply}}<div class="reply">{{if .ReplyLabel}}<p class="meta">{{.ReplyLabel}}</p>{{end}}{{markdown .Reply}}</div>{{end}}{{if .DeliveryLabel}}<p class="hint">{{.DeliveryLabel}}</p>{{end}}{{if .Error}}<p class="notice">{{.Error}}</p>{{end}}</div>{{end}}
 </section>{{end}}
 {{if .CanTellPeer}}<section class="ask">
   <h2>{{peerLabel}}のレイシアへ伝える</h2>
@@ -88,7 +89,7 @@
     <div><label><input type="checkbox" name="discord" value="1"> 返事をDiscordにも投稿する</label> <button>{{peerLabel}}へ伝える</button></div>
   </form>
   <p class="hint">入力した文は、{{label}}の会話を通さず、そのまま{{peerLabel}}のレイシアへ届けます。</p>
-  {{range .Told}}<div class="exchange"><p class="meta"><span class="status req-{{.Status}}">{{.StatusLabel}}</span> {{clock .Created}} {{.Source}}{{if .Sender}}（レイシアの別の会話 {{.Sender}} から）{{end}}</p><p class="asked">{{.Text}}</p>{{if .Reply}}<div class="reply">{{markdown .Reply}}</div>{{end}}{{if .Error}}<p class="notice">{{.Error}}</p>{{end}}</div>{{end}}
+  {{range .Told}}<div class="exchange"><p class="meta"><span class="status req-{{.Status}}">{{.StatusLabel}}</span> {{clock .Created}} {{.Source}}{{if .Sender}}（レイシアの別の会話{{.Sender}}から）{{end}}</p><p class="asked">{{.Text}}</p>{{if .Result}}<p class="hint"><a href="/requests/{{.ID}}">結果の返事を読む</a></p>{{end}}{{if .Reply}}<div class="reply">{{if .ReplyLabel}}<p class="meta">{{.ReplyLabel}}</p>{{end}}{{markdown .Reply}}</div>{{end}}{{if .Error}}<p class="notice">{{.Error}}</p>{{end}}</div>{{end}}
 </section>{{end}}
 
 {{if .Artifacts}}<section>
@@ -98,7 +99,7 @@
 
 <section class="stored">
   {{if .Stored}}<h2>大きな成果物 <span class="count">{{len .Stored}}件、{{.StoredSum}}</span></h2>
-  <p class="hint">グラフや画像を埋め込んだHTMLなど、作り直せる大きなファイルは、Webサーバーにあるタスクの <code>files/</code> に保存します。Gitには含めません。{{if .ExpiresOn}}ここにあるファイルは {{.ExpiresOn}} に消えます。{{else if .Pinned}}タスクを閉じたあとも残します。{{else}}タスクを閉じてから90日で消えます。{{end}}</p>
+  <p class="hint">グラフや画像を埋め込んだHTMLなど、作り直せる大きなファイルは、Webサーバーにあるタスクの<code>files/</code>に保存します。Gitには含めません。{{if .ExpiresOn}}ここにあるファイルは{{.ExpiresOn}}に消えます。{{else if .Pinned}}タスクを閉じたあとも残します。{{else}}タスクを閉じてから90日で消えます。{{end}}</p>
   <ul class="files">{{range .StoredInfo}}<li><a href="{{.URL}}">{{.Title}}</a> <code>{{.Path}}</code> <span class="hint">{{.At}}</span>{{if .Current}} <span class="tag">今回</span>{{end}}
     <span class="due">{{size .Size}}</span><form method="post" action="/tasks/{{$.Data.Task.ID}}/stored" class="inline"><button name="remove" value="{{.RemovePath}}" class="quiet" title="このファイルを消す">消す</button></form></li>{{end}}</ul>{{end}}
   <details class="schedule"><summary>成果物のファイルを置く</summary>

@@ -27,7 +27,7 @@ func TestStateWarnings(t *testing.T) {
 		{name: "zero use", task: Task{Status: Doing, OwnerSession: "zero"}},
 		{name: "no session", task: Task{Status: Doing, Owner: "local-codex"}},
 		{name: "review old use", task: Task{Status: Review, OwnerSession: "old"}},
-		{name: "open dependency", task: Task{Status: Waiting, After: []string{"B"}}, dependencies: map[string]Task{"B": {ID: "B", Title: "相手", Status: Todo}}, want: "after で待つタスク B（相手）"},
+		{name: "open dependency", task: Task{Status: Waiting, After: []string{"B"}}, dependencies: map[string]Task{"B": {ID: "B", Title: "相手", Status: Todo}}, want: "afterで待つタスクB（相手）"},
 		{name: "missing dependency", task: Task{Status: Waiting, After: []string{"B"}}},
 		{name: "closed dependent", task: Task{Status: Cancelled, After: []string{"B"}}, dependencies: map[string]Task{"B": {ID: "B", Status: Todo}}},
 	}

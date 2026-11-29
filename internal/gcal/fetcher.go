@@ -200,7 +200,7 @@ func (f *Fetcher) Once(ctx context.Context) error {
 		reader := readers[key]
 		cred, ok := f.Store.Get(reader.account)
 		var source map[string]any
-		err := errors.New("カレンダーを読み取れる Google アカウントを確認できませんでした")
+		err := errors.New("カレンダーを読み取れるGoogleアカウントを確認できませんでした")
 		if ok {
 			source, err = f.Client.Source(ctx, cred, reader.account, entry, entry.Label, from, to, now, overrides)
 		} else if reader.denied {

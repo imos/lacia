@@ -3,6 +3,7 @@ package codex
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -223,6 +224,7 @@ func TestConversationRefreshesRuleVersionBetweenTurns(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(dir)
+	t.Setenv("CODEX_HOME", t.TempDir())
 	listener, err := net.Listen("unix", filepath.Join(dir, "codex.sock"))
 	if err != nil {
 		t.Fatal(err)
@@ -252,6 +254,7 @@ func TestConversationRefreshesRuleVersionBetweenTurns(t *testing.T) {
 				Params struct {
 					Instructions string `json:"developerInstructions"`
 					Input        []struct{ Text string }
+					Config       map[string]any
 				}
 			}
 			if json.Unmarshal(data, &request) != nil || request.ID == nil {
@@ -260,7 +263,8 @@ func TestConversationRefreshesRuleVersionBetweenTurns(t *testing.T) {
 			result := any(map[string]any{})
 			switch request.Method {
 			case "thread/start", "thread/resume":
-				starts <- request.Params.Instructions
+				// The conversation may reach the server on this machine.
+				starts <- request.Params.Instructions + fmt.Sprint(request.Params.Config[NetworkSetting])
 				result = map[string]any{"thread": map[string]any{"id": "thread"}}
 			case "turn/start":
 				inputs <- request.Params.Input[0].Text
@@ -301,7 +305,7 @@ func TestConversationRefreshesRuleVersionBetweenTurns(t *testing.T) {
 			t.Fatalf("unexpected notice: %q", got)
 		}
 	}
-	if first, resumed := <-starts, <-starts; first != "one" || resumed != "two" {
+	if first, resumed := <-starts, <-starts; first != "onetrue" || resumed != "twotrue" {
 		t.Fatalf("wrong startup instructions: %q, %q", first, resumed)
 	}
 }

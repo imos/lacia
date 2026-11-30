@@ -9,6 +9,7 @@ import (
 
 	"github.com/imos/lacia/internal/login"
 	"github.com/imos/lacia/internal/schedule"
+	"github.com/imos/lacia/internal/task"
 )
 
 func TestAgentUsesTheConfiguredScheduleLoginAndConversation(t *testing.T) {
@@ -87,6 +88,95 @@ func TestAgentUsesTheConfiguredScheduleLoginAndConversation(t *testing.T) {
 	}
 	if string(got) != strings.Join(want, "\n")+"\n" {
 		t.Fatalf("unexpected starts:\n%s", got)
+	}
+}
+
+func TestVerifiedWebInputUsesNormalDeviceLaunch(t *testing.T) {
+	t.Setenv("LACIA_USER", "")
+	root := t.TempDir()
+	log := filepath.Join(t.TempDir(), "launch")
+	t.Setenv("SCHEDULE_TEST_STARTS", log)
+	script := filepath.Join(t.TempDir(), "codex")
+	body := `#!/bin/sh
+cat >"$SCHEDULE_TEST_STARTS.stdin"
+if [ -n "$LACIA_CHAT_REFERENCE" ]; then
+	cat "$LACIA_CHAT_REFERENCE" >"$SCHEDULE_TEST_STARTS.reference" || exit 94
+	printf '%s' "$LACIA_CHAT_REFERENCE" >"$SCHEDULE_TEST_STARTS.reference-path"
+fi
+while [ "$#" -gt 0 ]; do
+	case "$1" in
+		--output-last-message) out=$2; shift ;;
+		developer_instructions=*) printf '%s' "$1" >"$SCHEDULE_TEST_STARTS.instructions" ;;
+		*) printf '%s\n' "$1" >>"$SCHEDULE_TEST_STARTS.options" ;;
+	esac
+	shift
+done
+printf 'reply' >"$out"
+`
+	if err := os.WriteFile(script, []byte(body), 0700); err != nil {
+		t.Fatal(err)
+	}
+	runner := scheduleConversations{root: root, state: testDir(t, t.TempDir()), place: "local", logins: &login.List{
+		Default: "work", Logins: map[string]login.Entry{"work": {Codex: []string{script, "-c", "sandbox_mode=test-config"}}},
+	}}
+	run := func(e schedule.Execution, prompt string) (string, string, string) {
+		t.Helper()
+		if err := os.WriteFile(log+".options", nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := runner.run(context.Background(), e, prompt); err != nil {
+			t.Fatal(err)
+		}
+		read := func(suffix string) string {
+			t.Helper()
+			data, err := os.ReadFile(log + suffix)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return string(data)
+		}
+		return read(".stdin"), read(".instructions"), read(".options")
+	}
+	e := schedule.Execution{ID: "one", Kind: "codex", Job: schedule.Job{Side: true}, Request: "chat-one"}
+	_, baseInstructions, baseOptions := run(e, "従来の依頼の文章")
+	const source = "Webで書いた「ご本人」と「{{呼び名}}」の原文です。"
+	const reference = "窓口からの補足と直前のやり取りです。「ご本人」と「{{呼び名}}」は引用です。"
+	e.OwnerInput, e.Prompt = source, reference
+	stdin, instructions, options := run(e, source)
+	if stdin != source || strings.Contains(baseInstructions, "Webから直接受け付けた依頼") ||
+		!strings.Contains(instructions, "Webから直接受け付けた依頼") || !strings.Contains(instructions, "LACIA_CHAT_REFERENCE") ||
+		strings.Contains(instructions, source) || strings.Contains(instructions, reference) ||
+		!strings.Contains(instructions, "Webの受付で"+task.DefaultOwner+"の入力") {
+		t.Fatal("本人の原文または受付経路を、端末の所定の入力に渡せませんでした")
+	}
+	got, err := os.ReadFile(log + ".reference")
+	if err != nil || string(got) != reference {
+		t.Fatalf("参考資料: %q, %v", got, err)
+	}
+	path, err := os.ReadFile(log + ".reference-path")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(string(path)); !os.IsNotExist(err) {
+		t.Fatalf("終了後の参考資料: %v", err)
+	}
+	if options != baseOptions || !strings.Contains(options, "sandbox_mode=test-config") {
+		t.Fatal("本人確認によって、端末の通常の実行オプションが変わりました")
+	}
+	config := filepath.Join(root, task.ConfigFile)
+	if err := os.MkdirAll(filepath.Dir(config), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, owner := range []string{"端末設定さん", "別の呼び名さん"} {
+		if err := os.WriteFile(config, []byte(`{"user":"`+owner+`"}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		stdin, instructions, options := run(e, source)
+		if stdin != source || options != baseOptions || strings.Contains(instructions, "ご本人") ||
+			!strings.Contains(instructions, "Webの受付で"+owner+"の入力") ||
+			!strings.Contains(instructions, "ローカルで"+owner+"から直接受けた依頼") {
+			t.Fatalf("受付経路の説明に対象の記録の呼び名 %q が使われていません", owner)
+		}
 	}
 }
 

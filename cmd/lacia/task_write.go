@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -9,9 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/imos/lacia/internal/schedule"
 	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia/internal/unmerged"
 )
 
 func (c *taskCommand) createTask() error {
@@ -81,15 +84,44 @@ func (c *taskCommand) setStatus() error {
 	if waitingWarning != "" {
 		printWaitingGuidance(t.ID, waitingWarning)
 	}
+	if advice := copyEditWarnings(c.dir, t)[t.ID]; advice != "" {
+		fmt.Fprintln(os.Stderr, "注意: "+t.ID+": "+advice)
+	}
 	if !changed {
 		fmt.Printf("%sはすでに「%s」です。\n", t.ID, t.Status.Label())
 		return nil
 	}
 	fmt.Printf("%sを「%s」にしました。\n", t.ID, t.Status.Label())
-	if line := reviewStatusReminder(t); line != "" {
-		fmt.Println(line)
+	if t.Status == task.Closing && !t.Routine {
+		printUnmerged(unmergedChanges(c.dir, t.ID))
+	}
+	for _, line := range []string{reviewStatusReminder(t), noticeReminder(t)} {
+		if line != "" {
+			fmt.Println(line)
+		}
 	}
 	return nil
+}
+
+// unmergedWait bounds looking through the checkouts, some of which are large.
+const unmergedWait = 20 * time.Second
+
+func unmergedChanges(root, id string) []string {
+	ctx, cancel := context.WithTimeout(context.Background(), unmergedWait)
+	defer cancel()
+	return unmerged.Find(ctx, root, id)
+}
+
+// printUnmerged does not hold the status back: work that ends without a merge,
+// such as an experiment, is ordinary. What matters is that the owner is told.
+func printUnmerged(found []string) {
+	if len(found) == 0 {
+		return
+	}
+	fmt.Println("取り込まれていないものがあります。完了を決める方に伝わるよう、「次にすること」の最初の段落に、何が残り、なぜ取り込んでいないのかを書いてください。進められるものは`doing`に、お許しが要るものは`review`に変えてください。範囲に含まれないと考えたときは、その限りがお言葉にあるかを確かめてください。要らなくなったものは片づけてください。")
+	for _, line := range found {
+		fmt.Println("- " + line)
+	}
 }
 
 func (c *taskCommand) claimTask() error {
@@ -261,6 +293,11 @@ func (c *taskCommand) attachFiles() error {
 			return err
 		}
 		fmt.Printf("%s/%sを置きました。\n", *c.to, it.name)
+		if strings.HasSuffix(it.name, ".md") {
+			if text, err := os.ReadFile(it.path); err == nil {
+				adviseWords(c.dir, it.name, string(text), true)
+			}
+		}
 	}
 	remindToResume(c.api, c.store, c.positional[0])
 	return nil
@@ -336,6 +373,8 @@ func (c *taskCommand) writeDoc() error {
 	for _, line := range advice {
 		fmt.Printf("%s: %s\n", t.ID, line)
 	}
+	// The checks above have told the words to replace.
+	adviseWords(c.dir, c.positional[1], string(content), false)
 	if line := resumeReminder(t); line != "" {
 		fmt.Println(line)
 	}

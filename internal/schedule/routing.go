@@ -51,7 +51,7 @@ func LoadRouting(raw, base, here, defaultKind string, kinds ...string) (Routing,
 			cfg.serverKind = caller.Claude
 		}
 	} else if !cfg.kinds[cfg.serverKind] {
-		return cfg, fmt.Errorf("既定の会話%qを、このサーバーで起動する設定がありません", cfg.serverKind)
+		return cfg, fmt.Errorf("デフォルトの会話%qを、このサーバーで起動する設定がありません", cfg.serverKind)
 	}
 	if raw != "" {
 		decoder := json.NewDecoder(strings.NewReader(raw))

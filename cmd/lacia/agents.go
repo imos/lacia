@@ -116,7 +116,7 @@ func agentsSummary(c *serveConfig) string {
 	chosen := "agentsの設定はなく、codex、claude、self-agentの設定のとおりに動かします。"
 	switch agents {
 	case agentsRecommended:
-		chosen = fmt.Sprintf("おすすめ（agents = recommended）です。この版のおすすめは、会話を%s、夜の処理を%sで動かし、入っていない道具の分を、入っているほうで動かすことです。", agentTitle[recommendedAgents.conversation[0]], agentTitle[recommendedAgents.night[0]])
+		chosen = fmt.Sprintf("おすすめ（agents = recommended）です。このバージョンのおすすめは、会話を%s、夜の処理を%sで動かし、入っていないほうの分を、入っているほうで動かすことです。", agentTitle[recommendedAgents.conversation[0]], agentTitle[recommendedAgents.night[0]])
 	case caller.Claude, caller.Codex:
 		chosen = fmt.Sprintf("%[1]sに決めています（agents = %[2]s）。会話も夜の処理も、%[1]sで動かします。", agentTitle[agents], agents)
 	}

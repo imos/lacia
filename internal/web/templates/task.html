@@ -1,8 +1,14 @@
 {{define "content"}}{{with .Data}}
-{{if .Flash}}<p class="flash">{{.Flash}}</p>{{end}}
+{{if .Flash}}<p class="flash" role="status">{{.Flash}}</p>{{end}}
+{{template "completion-undo" .Undo}}
 <section class="head">
 <p class="crumbs">{{areaLabel .Task.Area}}{{if .Plan}} › <a href="{{projectURL .Plan.Project}}">{{.Plan.Title}}</a>{{if .Entry}}（{{len .Plan.Entries}}件のうち{{.Position}}番目）{{end}}{{end}}{{if .Parent}} › <a href="{{taskURL .Parent.ID}}">{{.Parent.ID}} {{.Parent.Title}}</a>{{end}}</p>
 <h1><span class="id">{{.Task.ID}}</span> {{.Task.Title}}</h1>
+{{if or (eq .ListStatus "closing") (eq .ListStatus "review")}}<form class="actions" method="post" action="/tasks/{{.Task.ID}}/status">
+  <input type="hidden" name="from" value="{{.ListStatus}}">
+  <input type="hidden" name="version" value="{{.StatusVersion}}">
+  {{if eq .ListStatus "closing"}}<button name="status" value="done" class="primary">完了にする</button>{{else}}<button name="status" value="done">ここで完了にする</button>{{end}}
+</form>{{end}}
 <p class="meta">
   <span class="status {{.ListStatus}}">{{taskListLabel .ListStatus}}</span>
   {{with .Owner}}<span class="owner">担当{{.Label}}{{if .Known}}（最後の記録{{clock .Last}}{{if .Details}}、{{.Details}}{{end}}）{{end}}</span>{{end}}
@@ -11,52 +17,13 @@
   {{if .Task.Done}}<span>{{if eq .Task.Status "cancelled"}}取りやめ日{{else}}完了日{{end}} {{.Task.Done}}</span>{{end}}
   {{if .Task.Due}}<span>期限{{.Task.Due}}</span>{{end}}
   {{if .Task.Priority}}<span>優先度{{.Task.Priority}}</span>{{end}}
+  {{if .Conditions.ReadyReviewPending}}<span>見直しています</span>{{end}}
   {{if .Task.ReadySince}}<span class="resume">{{.Task.ReadySince}}に、着手できるようになりました</span>{{end}}
   {{if .Task.StoppedAt}}<span class="resume">短い間に書き込みを繰り返した呼び出し元は、{{.Task.StoppedAt}}から30分間、このタスクに書き込めません</span>{{end}}
 </p>
 {{with .LastNote}}<p class="meta last-note">最後の履歴{{clock .At}}　{{.Text}}</p>{{end}}
 {{template "task-list-conditions" .Conditions}}
-{{if and .Task.ReadySince .CanAsk}}<form class="actions" method="post" action="/tasks/{{.Task.ID}}/start"><button class="primary">着手を頼む</button> <span class="hint">着手の依頼を受け付けて、タスクを進行中にします。</span></form>{{end}}
-<form class="actions" method="post" action="/tasks/{{.Task.ID}}/status">
-  {{range .Actions}}<button name="status" value="{{.Status}}" {{if .Primary}}class="primary"{{end}}>{{.Label}}</button>{{end}}
-  <input name="note" placeholder="ひとこと（履歴に残ります）" size="30">
-</form>
-{{with .Conditions.WaitingWarning}}<p class="notice" role="status">{{.}}</p>{{end}}
-{{if not .Task.Status.Closed}}<details class="schedule"{{if .Conditions.MissingCondition}} open{{end}}><summary>着手の条件と、着手を自動で頼む設定</summary>
-{{if or (eq .Task.Status "doing") .Conditions.MissingCondition}}<p class="hint">「待機にする」を押す前に、待つ日時、ほかのタスク、定期タスクの次の実行のうち、少なくとも1つを指定してください。外部の変化を繰り返し確かめる場合は、確認を登録すると「待機」になります。判断や操作をお願いするときは「確認待ちにする」を選んでください。ホームの「要対応」に表示します。</p>{{end}}
-<form method="post" action="/tasks/{{.Task.ID}}/schedule">
-  <input type="date" name="date" required aria-label="日付"> <input type="time" name="time" aria-label="時刻（省くと、その日の0時）">
-  <label><input type="checkbox" name="hide" value="1"{{if .Task.ResumeOn}} checked{{end}}> 指定した日時まで「待機」にする</label>
-  <button>指定する</button>
-</form>
-{{if or .Task.ResumeOn .Task.ReviewAt}}<form method="post" action="/tasks/{{.Task.ID}}/schedule"><button name="clear" value="1">指定を外す</button></form>{{end}}
-<p class="hint">時刻を省くと、その日の0時になります。チェックを外したままなら、日時を指定してもタスクはいまの一覧に残ります。</p>
-<form method="post" action="/tasks/{{.Task.ID}}/recheck">
-  <label>外部の変化を繰り返し確かめる <select name="every">{{range rechecks}}<option value="{{.Value}}"{{if eq .Value $.Data.Task.RecheckEvery}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
-  <label>期限 <input type="date" name="until" required aria-label="確認を続ける期限の日付"></label>
-  <label>最初の確認 <input type="date" name="date" aria-label="最初の確認の日付"> <input type="time" name="time" aria-label="最初の確認の時刻"></label>
-  <button>登録する</button>
-</form>
-<p class="hint">プルリクエストやIssueなど、外部の変化を待つときに使います。登録するとタスクは「待機」になり、別の会話が指定した間隔で対象を読みます。「最初の確認」を省くと、登録からその間隔が過ぎたときに初めて確かめます。</p>
-<p class="hint">判断や操作が必要な変化があったとき、期限が来たとき、2回続けて確かめられなかったときは、ホームの「要対応」に表示します。確認をやめるときは、タスクを「待機」以外の状態にしてください。日時やほかのタスクを待つ指定とは一緒に使えません。</p>
-<form method="post" action="/tasks/{{.Task.ID}}/after">
-  <label>待つタスクのID <input name="after" value="{{range $j, $b := .Task.After}}{{if $j}}, {{end}}{{$b}}{{end}}" placeholder="X58, X61" size="18"></label>
-  <button>指定する</button>
-</form>
-<p class="hint">指定したすべてのタスクが「完了」か「取りやめ」になるまで待ちます。日時も指定した場合は、両方の条件がそろったときに着手できます。欄を空にして「指定する」を押すと、待つタスクの指定を外せます。</p>
-<form method="post" action="/tasks/{{.Task.ID}}/after-run">
-  <label>次の実行を待つ定期タスク <input name="after_run" list="after-run-routines" value="{{.Task.AfterRun}}" placeholder="S1001" size="18"></label>
-  <datalist id="after-run-routines">{{range .RoutineJobs}}<option value="{{.Name}}">{{.Title}}</option>{{end}}</datalist>
-  <button>指定する</button>
-</form>
-<p class="hint">登録後に予定されている回の実行が終わるまで待ちます。その回が失敗したり、一部しか実行できなかったりしたときは、ほかの着手条件もそろった時点で、このタスクを「要対応」に表示します。待つ指定を外すには、欄を空にして「指定する」を押してください。</p>
-<form method="post" action="/tasks/{{.Task.ID}}/on-ready">
-  <label><input type="checkbox" name="start" value="1"{{if .Task.OnReady}} checked{{end}}> 条件がそろったら、自動で着手を頼む</label>
-  <label>宛先 <input name="to" value="{{.Task.ReadyTarget}}" placeholder="既定の会話" size="18"></label>
-  <button>指定する</button>
-</form>
-<p class="hint">自動で着手を頼む指定がなければ、条件がそろったときに「要対応」へ出します。</p>
-</details>{{end}}
+{{if .Conditions.MissingCondition}}<p class="notice" role="status">再開条件が未登録です。{{if .CanAsk}}条件の登録は、チャットでレイシアに頼めます。{{else}}日時を決めて、<code>lacia task field {{.Task.ID}} review_at 日時</code>で登録できます。{{end}}</p>{{end}}
 <p class="path"><code>{{.Task.Dir}}</code> · 元のファイル <a href="/tasks/{{.Task.ID}}/files/task.md?view=source">task.md</a>{{if .Notes}} <a href="/tasks/{{.Task.ID}}/files/notes.md?view=source">notes.md</a>{{end}}{{if .HasLog}} <a href="/tasks/{{.Task.ID}}/files/{{.LogName}}?view=source">{{.LogName}}</a>{{end}}</p>
 </section>
 
@@ -66,7 +33,7 @@
 </section>{{end}}
 {{if .Handovers}}<section class="waits">
   <h2>申し送り</h2>
-  <ul>{{range .Handovers}}<li>{{.Target}}（<code>{{.ID}}</code>）です。宛先は<code>{{.Next}}</code>です。{{.StatusText}}{{if .RequestedAction}}<br><strong>{{.RequestedAction}}</strong>{{end}}<br><span class="hint">{{.Then}}</span></li>{{end}}</ul>
+  {{template "task-handover-items" .Handovers}}
 </section>{{end}}
 
 
@@ -74,12 +41,12 @@
 {{if .PastMaterials}}<details class="notes"><summary>これまでの資料</summary><ul>{{range .PastMaterials}}<li><a href="{{.URL}}">{{.Title}}</a> <span class="hint">最後に載っていた日時{{.At}}</span></li>{{end}}</ul></details>{{end}}
 
 {{if .CanAsk}}<section class="ask">
-  <form method="post" action="/requests">
+  <form method="post" action="/requests" data-submit-once>
     <input type="hidden" name="task" value="{{.Task.ID}}">
     <textarea name="text" rows="2" placeholder="このタスクについて、レイシアに頼みたいことを書いてください" required></textarea>
-    <div><button class="primary">依頼する</button></div>
+    <div><button class="primary" data-send-shortcut="meta" aria-keyshortcuts="Meta+Enter">依頼する</button></div>
   </form>
-  {{range .Requests}}<div class="exchange"><p class="meta"><a href="/requests/{{.ID}}">この依頼と続き</a> <span class="status req-{{.Status}}">{{.Label}}</span> {{clock .Created}}{{if .Sender}} レイシアの別の会話（{{.Sender}}）から{{end}}</p><p class="asked">{{.Text}}</p>{{if .Result}}<p class="hint"><a href="/requests/{{.ID}}">結果の返事を読む</a></p>{{end}}{{if .Reply}}<div class="reply">{{if .ReplyLabel}}<p class="meta">{{.ReplyLabel}}</p>{{end}}{{markdown .Reply}}</div>{{end}}{{if .DeliveryLabel}}<p class="hint">{{.DeliveryLabel}}</p>{{end}}{{if .Error}}<p class="notice">{{.Error}}</p>{{end}}</div>{{end}}
+  {{range .Requests}}<div class="exchange"><p class="meta"><span class="status req-{{.Status}}">{{.Label}}</span> {{clock .Created}}{{if .Sender}} レイシアの別の会話（{{.Sender}}）から{{end}}</p><p class="asked">{{.Text}}</p>{{if .Reply}}<div class="reply">{{if .ReplyLabel}}<p class="meta">{{.ReplyLabel}}</p>{{end}}{{markdown .Reply}}</div>{{end}}{{with .Result}}<div class="reply"><p class="meta">結果の返事</p>{{markdown .Reply}}{{if .DeliveryLabel}}<p class="hint">{{.DeliveryLabel}}</p>{{end}}</div>{{end}}{{if .DeliveryLabel}}<p class="hint">{{.DeliveryLabel}}</p>{{end}}{{if .Error}}<p class="notice">{{.Error}}</p>{{end}}</div>{{end}}
 </section>{{end}}
 {{if .CanTellPeer}}<section class="ask">
   <h2>{{peerLabel}}のレイシアへ伝える</h2>
@@ -89,7 +56,7 @@
     <div><label><input type="checkbox" name="discord" value="1"> 返事をDiscordにも投稿する</label> <button>{{peerLabel}}へ伝える</button></div>
   </form>
   <p class="hint">入力した文は、{{label}}の会話を通さず、そのまま{{peerLabel}}のレイシアへ届けます。</p>
-  {{range .Told}}<div class="exchange"><p class="meta"><span class="status req-{{.Status}}">{{.StatusLabel}}</span> {{clock .Created}} {{.Source}}{{if .Sender}}（レイシアの別の会話{{.Sender}}から）{{end}}</p><p class="asked">{{.Text}}</p>{{if .Result}}<p class="hint"><a href="/requests/{{.ID}}">結果の返事を読む</a></p>{{end}}{{if .Reply}}<div class="reply">{{if .ReplyLabel}}<p class="meta">{{.ReplyLabel}}</p>{{end}}{{markdown .Reply}}</div>{{end}}{{if .Error}}<p class="notice">{{.Error}}</p>{{end}}</div>{{end}}
+  {{range .Told}}<div class="exchange"><p class="meta"><span class="status req-{{.Status}}">{{.StatusLabel}}</span> {{clock .Created}} {{.Source}}{{if .Sender}}（レイシアの別の会話{{.Sender}}から）{{end}}</p><p class="asked">{{.Text}}</p>{{if .Reply}}<div class="reply">{{if .ReplyLabel}}<p class="meta">{{.ReplyLabel}}</p>{{end}}{{markdown .Reply}}</div>{{end}}{{if .Error}}<p class="notice">{{.Error}}</p>{{end}}</div>{{end}}
 </section>{{end}}
 
 {{if .Artifacts}}<section>
@@ -123,9 +90,24 @@
 
 {{template "task-warnings" .Warnings}}
 
+{{if .PastHandovers}}<details class="notes"><summary>過去の申し送り</summary>{{template "task-handover-items" .PastHandovers}}</details>{{end}}
+
 {{if .HasLog}}<section class="log">
   <h2>履歴</h2>
   {{if .History}}{{template "history-groups" .History}}{{else}}<ul>{{range .Recent}}<li>{{.}}</li>{{end}}</ul>{{end}}
   <p><a href="/tasks/{{.Task.ID}}/log">履歴をすべて見る</a></p>
 </section>{{end}}
+{{if not .Task.Status.Closed}}<details class="schedule">
+  <summary>取りやめる</summary>
+  <form class="actions" method="post" action="/tasks/{{.Task.ID}}/status">
+    <input type="hidden" name="from" value="{{.Task.Status}}">
+    <input type="hidden" name="version" value="{{.StatusVersion}}">
+    <p>このタスクを取りやめますか。</p>
+    <button name="status" value="cancelled">このタスクを取りやめる</button>
+  </form>
+</details>{{end}}
 {{end}}{{end}}
+
+{{define "task-handover-items"}}
+<ul>{{range .}}<li>{{.From}}からの{{if .IsNotice}}連絡{{else}}申し送り{{end}}（<code>{{.ID}}</code>）です。宛先は<code>{{.DestinationLabel}}</code>です。{{.StatusText}}{{if .ClaimPending}}担当の更新を待っています。{{end}}{{if not .StatusAt.IsZero}}（{{clock .StatusAt}}）{{end}}{{if .RequestedAction}}<br><strong>{{.RequestedAction}}</strong>{{end}}<br><span class="hint">{{.Then}}</span></li>{{end}}</ul>
+{{end}}

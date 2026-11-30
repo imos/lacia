@@ -23,7 +23,7 @@ const waitUsage = `使い方:
                  --by <期限> [--next <宛先|owner|none>] <終わったらすること>
   lacia wait list [--task ID] [--all]
   lacia wait show <待ちか申し送りのID>
-  lacia wait ack <待ちか申し送りのID>       続きを受け取ったことを知らせます。会話を特定できたときは、その会話がタスクの担当になります。
+  lacia wait ack <待ちか申し送りのID>       受け取ったことを知らせます。仕事の引き継ぎでは、受け手の会話を特定できれば、その会話が担当になります。
   lacia wait cancel <待ちか申し送りのID>
 
 期限は、いまから待つ時間（6h、90mなど）か、日時（2026-11-19 06:00など）で指定します。
@@ -197,7 +197,16 @@ func runWait(args []string) error {
 		if args[0] != "show" {
 			method, in = "PATCH", map[string]bool{args[0]: true}
 		}
-		if err := apiCall(method, path, in, &h); err != nil {
+		err := apiCall(method, path, in, &h)
+		if args[0] == "ack" && err != nil {
+			var status *apiStatusError
+			if !errors.As(err, &status) || status.code >= 500 {
+				// Only acknowledgement can safely be repeated by this caller.
+				h = handover.Handover{}
+				err = apiCall(method, path, in, &h)
+			}
+		}
+		if err != nil {
 			return err
 		}
 		switch args[0] {
@@ -245,7 +254,10 @@ func printHandover(h handover.Handover, full bool) {
 	if !full {
 		return
 	}
-	fmt.Printf("  登録した会話: %s（%s）　届ける宛先: %s\n", h.From, h.Created.In(commandLocation()).Format("2006-01-02 15:04"), h.Next)
+	fmt.Printf("  登録した会話: %s（%s）　届ける宛先: %s\n", h.From, h.Created.In(commandLocation()).Format("2006-01-02 15:04"), h.DestinationLabel())
+	if h.IsNotice() {
+		fmt.Println("  調整の連絡です。")
+	}
 	if h.WaitID != "" {
 		fmt.Println("  元の待ち: " + h.WaitID)
 	}
@@ -261,16 +273,18 @@ func printHandover(h handover.Handover, full bool) {
 }
 
 const tellUsage = `使い方:
-  lacia tell --task ID [--to <宛先>] [--owner-action <必要な操作>] <依頼の文章|->
+  lacia tell --task ID [--to <宛先>] [--notice | --owner-action <必要な操作>] <依頼の文章|->
   lacia tell --request <チャットの依頼ID> --to <宛先> [--profile <実行プロファイル>] <頼むこと|->
 
 --toにはlocal-claudeのように、宛先の場所と会話の種類を指定します。
-登録済みの端末のCodexに送るときは、動いている会話があればそこへ届けます。
+登録済みの端末のCodexに仕事を引き継ぐときは、専用の会話を始めます。
+Macの動いている会話を指名するときは、--to "local-codex 22"のように指定します。
+--noticeを付けると、調整の連絡を届け、タスクの担当と状態を保ちます。
 サーバーを宛先にすると、サーバーが指定した種類の会話を起動します。
 --toを省くと、Claude CodeからはCodexに、CodexからはClaude Codeに送ります。
 相手はlacia wait ackで受け取りを知らせます。サーバーがその会話を特定できれば、タスクの担当が替わります。
 20分たっても知らせがなければ、受け取りの遅れを記録します。
-受け取りが遅れたとき、ご本人にお願いしたい操作があれば、--owner-actionにその操作を書いてください。
+受け取りが遅れたときに確認待ちに出す操作があれば、--owner-actionにその操作を書いてください。
 
 --requestは、Webのチャットの発言から、登録済みの端末に頼むときに使います。
 サーバーが、発言の原文と直前のやり取りを添えて、端末で新しい会話を始めます。
@@ -290,7 +304,8 @@ func runTell(args []string) error {
 	requestID := fs.String("request", "", "Webのチャットの依頼ID。登録済みの端末に頼むときに指定します")
 	profile := fs.String("profile", "", "端末に登録した実行プロファイル（--requestのとき）")
 	id := fs.String("id", "", "送り直すときに、前と同じものを指定します（--requestのとき）")
-	ownerAction := fs.String("owner-action", "", "受け取りが遅れたとき、ご本人にお願いしたい操作")
+	ownerAction := fs.String("owner-action", "", "受け取りが遅れたときに確認待ちに出す操作")
+	notice := fs.Bool("notice", false, "担当を替えず、調整の連絡を届けます")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -303,8 +318,8 @@ func runTell(args []string) error {
 		return err
 	}
 	if *requestID != "" {
-		if *to == "" || *taskID != "" || *ownerAction != "" {
-			return errors.New("--requestには--toで宛先を指定してください。--taskと--owner-actionは一緒に使えません")
+		if *to == "" || *taskID != "" || *ownerAction != "" || *notice {
+			return errors.New("--requestには--toで宛先を指定してください。--task、--owner-action、--noticeは一緒に使えません")
 		}
 		return tellDevice(*id, *requestID, *to, *profile, text)
 	}
@@ -314,12 +329,19 @@ func runTell(args []string) error {
 	var out struct {
 		Handover handover.Handover `json:"handover"`
 	}
-	if err := apiCall("POST", "/api/handovers", map[string]string{"task": *taskID, "next": *to, "then": text, "owner_action": *ownerAction}, &out); err != nil {
+	body := map[string]string{"task": *taskID, "next": *to, "then": text, "owner_action": *ownerAction}
+	if *notice {
+		if *ownerAction != "" {
+			return errors.New("--noticeと--owner-actionは一緒に使えません")
+		}
+		body["kind"] = handover.KindNotice
+	}
+	if err := apiCall("POST", "/api/handovers", body, &out); err != nil {
 		return err
 	}
 	w := out.Handover
-	fmt.Printf("依頼%sを預かりました。宛先は%sです。\n", w.ID, w.Next)
-	fmt.Printf("lacia wait show %sで、申し送りの状況と、だれが受け取りを知らせたかを確かめられます。サーバーが受け手の会話を特定できれば、その会話がタスクを引き継ぎます。\n", w.ID)
+	fmt.Printf("申し送り%sを預かりました。宛先は%sです。\n", w.ID, w.DestinationLabel())
+	fmt.Printf("lacia wait show %sで、申し送りの状況と、だれが受け取りを知らせたかを確かめられます。\n", w.ID)
 	fmt.Println("20分たっても受け取りの知らせがなければ、遅れを記録します。")
 	return nil
 }
@@ -367,7 +389,7 @@ func runJob(args []string) error {
 	common := addWaitFlags(fs)
 	kubeContext := fs.String("context", "", "kubectlのコンテキスト")
 	var namespace, file string
-	fs.StringVar(&namespace, "n", "", "Jobの名前空間（省くとYAMLの指定、それもなければコンテキストの既定値を使います）")
+	fs.StringVar(&namespace, "n", "", "Jobの名前空間（省くとYAMLの指定、それもなければコンテキストのデフォルトの値を使います）")
 	fs.StringVar(&namespace, "namespace", "", "名前空間")
 	fs.StringVar(&file, "f", "", "JobのYAML")
 	kubectl := fs.String("kubectl", "kubectl", "kubectlのコマンド")

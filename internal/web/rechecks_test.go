@@ -50,7 +50,7 @@ func TestARecheckIsRegisteredAskedAndRecordedThroughTheAPI(t *testing.T) {
 	}
 	label := "毎日" + first.Format("15:04") + "に確認（2999-01-01まで）"
 	_, page, _ := get(t, handler, "/tasks/"+id)
-	for _, want := range []string{label, got.RecheckState(), `action="/tasks/T1001/recheck"`} {
+	for _, want := range []string{label, got.RecheckState()} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the task page lacks %q", want)
 		}
@@ -58,7 +58,7 @@ func TestARecheckIsRegisteredAskedAndRecordedThroughTheAPI(t *testing.T) {
 	if strings.Contains(page, "。。") {
 		t.Error("the recheck message has a doubled period")
 	}
-	if strings.Contains(page, "再開条件が未登録") || strings.Contains(page, task.WaitingConditionWarning) {
+	if strings.Contains(page, "再開条件が未登録") {
 		t.Error("the page says the task waits with no condition")
 	}
 	if _, home, _ := get(t, handler, "/"); !strings.Contains(home, label) {
@@ -144,29 +144,14 @@ func TestARoundWithNobodyToAskGoesToReview(t *testing.T) {
 	}
 }
 
-func TestTheTaskPageRegistersARecheck(t *testing.T) {
+func TestCancellingFromTheTaskPageEndsRechecks(t *testing.T) {
 	store, _, handler, _ := setupWaits(t)
 	const id = "T1001"
-	rec := post(handler, "/tasks/"+id+"/recheck", "", url.Values{"every": {"3h"}, "until": {"2999-01-01"}})
-	if rec.Code != http.StatusSeeOther {
-		t.Fatalf("register from the page: %d %s", rec.Code, rec.Body)
-	}
-	got, _ := store.Get(id)
-	if got.Status != task.Waiting || got.RecheckEvery != "3h" || got.RecheckUntil != "2999-01-01" || got.ResumeOn == "" {
-		t.Fatalf("registered from the page: %+v", got)
-	}
-	_, page, _ := get(t, handler, "/tasks/"+id)
-	if !strings.Contains(page, `<option value="3h" selected>3時間ごと</option>`) || !strings.Contains(page, "3時間ごとに確認（2999-01-01まで）") {
-		t.Error("the page does not show what was registered")
-	}
-	if rec := post(handler, "/tasks/"+id+"/recheck", "", url.Values{"every": {"10m"}, "until": {"2999-01-01"}}); rec.Code != http.StatusBadRequest {
-		t.Fatalf("an interval nobody can read: %d", rec.Code)
-	}
-	// Leaving the wait from the page ends the rounds.
-	if rec := post(handler, "/tasks/"+id+"/status", "", url.Values{"status": {"doing"}}); rec.Code != http.StatusSeeOther {
+	as(t, handler, caller.Caller{}, http.MethodPost, "/api/tasks/"+id, `{"recheck":{"every":"3h","until":"2999-01-01"}}`)
+	if rec := post(handler, "/tasks/"+id+"/status", "", url.Values{"status": {"cancelled"}, "from": {"waiting"}, "version": {actionVersion(t, store, id)}}); rec.Code != http.StatusSeeOther {
 		t.Fatalf("leave: %d", rec.Code)
 	}
-	if got, _ := store.Get(id); got.Rechecks() || got.ResumeOn != "" {
+	if got, _ := store.Get(id); got.Status != task.Cancelled || got.Rechecks() || got.ResumeOn != "" {
 		t.Fatalf("the rounds outlived the wait: %+v", got)
 	}
 }

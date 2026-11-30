@@ -45,9 +45,9 @@ func TestHomeListsClosingBelowReviewWithAButtonToClose(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("home: %d", code)
 	}
-	review := strings.Index(home, `<section class="list review">`)
-	closing := strings.Index(home, `<section class="list closing">`)
-	ongoing := strings.Index(home, `<section class="list ongoing">`)
+	review := strings.Index(home, `id="home-review"`)
+	closing := strings.Index(home, `id="home-closing"`)
+	ongoing := strings.Index(home, `id="home-ongoing"`)
 	if review < 0 || closing < review || ongoing < closing {
 		t.Fatalf("sections out of order (review %d, closing %d, ongoing %d):\n%s", review, closing, ongoing, home)
 	}
@@ -57,11 +57,17 @@ func TestHomeListsClosingBelowReviewWithAButtonToClose(t *testing.T) {
 		"作業は終わっています。成果を見て、よろしければ完了にしてください。",
 		"終わったタスク",
 		`<p class="next">` + closingNext + `</p>`,
-		`<form method="post" action="/tasks/T1003/status" class="start"><input type="hidden" name="back" value="home"><input type="hidden" name="status" value="done"><button class="primary">完了にする</button></form>`,
+		`<form method="post" action="/tasks/T1003/status" class="complete"><input type="hidden" name="back" value="home"><input type="hidden" name="status" value="done"><input type="hidden" name="from" value="closing"><input type="hidden" name="version"`,
 	} {
 		if !strings.Contains(section, want) {
 			t.Errorf("the closing section lacks %q:\n%s", want, section)
 		}
+	}
+	title := strings.Index(section, "終わったタスク</a>")
+	button := strings.Index(section, `<button class="primary">完了にする</button>`)
+	next := strings.Index(section, `<p class="next">`+closingNext+`</p>`)
+	if title < 0 || button < title || next < button {
+		t.Errorf("the completion button should be between the task title and its next steps:\n%s", section)
 	}
 	if strings.Contains(section, "T1002") || strings.Contains(section, "直したいところ") {
 		t.Errorf("the closing section shows another task or more than the first paragraph:\n%s", section)
@@ -76,53 +82,127 @@ func TestHomeListsClosingBelowReviewWithAButtonToClose(t *testing.T) {
 	}
 }
 
-func TestClosingFromTheRowCanBeTakenBack(t *testing.T) {
-	store, h := closingSetup(t)
-	rec := post(h, "/tasks/T1003/status", "http://example.com", url.Values{"status": {"done"}, "back": {"home"}})
-	location := rec.Header().Get("Location")
-	if rec.Code != http.StatusSeeOther || !strings.HasPrefix(location, "/?flash=") || !strings.HasSuffix(location, "&undo=T1003") {
-		t.Fatalf("closing from the row: %d %s", rec.Code, location)
-	}
-	if got, _ := store.Get("T1003"); got.Status != task.Done || got.Done == "" {
-		t.Fatalf("after closing: %+v", got)
-	}
-	_, home, _ := get(t, h, location)
-	undo := `<form method="post" action="/tasks/T1003/status" class="undo"><input type="hidden" name="back" value="home"><input type="hidden" name="status" value="closing"><button>取り消す</button>`
-	if !strings.Contains(home, "T1003 を「完了」にしました。") || !strings.Contains(home, undo) || strings.Contains(home, `<section class="list closing">`) {
-		t.Fatalf("the page after closing lacks the notice or the way back:\n%s", home)
-	}
-
-	rec = post(h, "/tasks/T1003/status", "http://example.com", url.Values{"status": {"closing"}, "back": {"home"}})
-	location = rec.Header().Get("Location")
-	if rec.Code != http.StatusSeeOther || !strings.HasPrefix(location, "/?flash=") || strings.Contains(location, "undo=") {
-		t.Fatalf("taking it back: %d %s", rec.Code, location)
-	}
-	if got, _ := store.Get("T1003"); got.Status != task.Closing || got.Done != "" {
-		t.Fatalf("after taking it back: %+v", got)
-	}
-	_, home, _ = get(t, h, location)
-	if !strings.Contains(home, "T1003 を「完了確認待ち」にしました。") || !strings.Contains(home, `<section class="list closing">`) || strings.Contains(home, "取り消す") {
-		t.Errorf("the page after taking it back:\n%s", home)
+func TestWebCompletionCanBeTakenBack(t *testing.T) {
+	for _, tc := range []struct {
+		name, id, back, redirect string
+		from                     task.Status
+	}{
+		{"home", "T1003", "home", "/", task.Closing},
+		{"detail for closing", "T1003", "", "/tasks/T1003", task.Closing},
+		{"detail for review", "T1002", "", "/tasks/T1002", task.Review},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, h := closingSetup(t)
+			target := "/tasks/" + tc.id + "/status"
+			form := url.Values{"status": {"done"}, "back": {tc.back}, "from": {string(tc.from)}, "version": {actionVersion(t, store, tc.id)}}
+			location, operation := completeForm(t, h, target, form, tc.redirect)
+			if got, _ := store.Get(tc.id); got.Status != task.Done || got.Done == "" {
+				t.Fatalf("after closing: %+v", got)
+			}
+			// A handed-off task can record the completion notification
+			// before the browser loads the result.
+			if tc.from == task.Review {
+				err := store.Log(tc.id, task.Event{Type: task.EventPeer, Operation: operation, Text: "完了を知らせました。"})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, page, _ := get(t, h, location)
+			if !strings.Contains(page, tc.id+"を「完了」にしました。") || !strings.Contains(page, tc.id+"を「"+tc.from.Label()+"」へ戻します。") ||
+				!strings.Contains(page, `name="operation" value="`+operation+`"`) {
+				t.Fatalf("completion does not offer to return to %s", tc.from)
+			}
+			undo := url.Values{"status": {"undo"}, "operation": {operation}, "back": {tc.back}}
+			rec := post(h, target, "http://example.com", undo)
+			if rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), tc.redirect+"?flash=") {
+				t.Fatalf("taking it back: %d %s", rec.Code, rec.Header().Get("Location"))
+			}
+			if got, _ := store.Get(tc.id); got.Status != tc.from || got.Done != "" {
+				t.Fatalf("after taking it back: %+v", got)
+			}
+			_, page, _ = get(t, h, rec.Header().Get("Location"))
+			if !strings.Contains(page, tc.id+"を「"+tc.from.Label()+"」にしました。") || strings.Contains(page, "取り消す") {
+				t.Fatalf("wrong result after taking back the completion")
+			}
+			rec = post(h, target, "http://example.com", undo)
+			_, page, _ = get(t, h, rec.Header().Get("Location"))
+			if !strings.Contains(page, tc.id+"はいま「"+tc.from.Label()+"」です。") {
+				t.Fatalf("repeating the undo did not show the current status")
+			}
+			rec = post(h, target, "http://example.com", form)
+			if got, _ := store.Get(tc.id); rec.Code != http.StatusSeeOther || got.Status != tc.from {
+				t.Fatalf("resending the old completion after undo: %d, %s", rec.Code, got.Status)
+			}
+		})
 	}
 }
 
-func TestOnlyClosingFromTheRowOffersToTakeItBack(t *testing.T) {
+func actionVersion(t *testing.T, store *task.Store, id string) string {
+	t.Helper()
+	item, err := store.Get(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return task.StatusVersion(taskEvents(store.Root(), item))
+}
+
+func completeForm(t *testing.T, h http.Handler, target string, form url.Values, redirect string) (string, string) {
+	t.Helper()
+	rec := post(h, target, "http://example.com", form)
+	location := rec.Header().Get("Location")
+	parsed, err := url.Parse(location)
+	if err != nil || rec.Code != http.StatusSeeOther || parsed.Path != redirect || parsed.Query().Get("operation") == "" {
+		t.Fatalf("closing: %d %s (%v)", rec.Code, location, err)
+	}
+	return location, parsed.Query().Get("operation")
+}
+
+func TestStaleCompletionUndoDoesNotReopenATask(t *testing.T) {
 	store, h := closingSetup(t)
-	// From the task page: the page itself has the buttons.
-	rec := post(h, "/tasks/T1003/status", "http://example.com", url.Values{"status": {"done"}})
-	if location := rec.Header().Get("Location"); !strings.HasPrefix(location, "/tasks/T1003?flash=") || strings.Contains(location, "undo=") {
-		t.Errorf("closing from the task page: %s", location)
+	target := "/tasks/T1003/status"
+	form := url.Values{"status": {"done"}, "from": {"closing"}, "back": {"home"}, "version": {actionVersion(t, store, "T1003")}}
+	firstView, first := completeForm(t, h, target, form, "/")
+	undo := url.Values{"status": {"undo"}, "operation": {first}, "back": {"home"}}
+	duplicate := post(h, target, "http://example.com", form)
+	if duplicate.Code != http.StatusSeeOther || strings.Contains(duplicate.Header().Get("Location"), "operation=") {
+		t.Fatalf("duplicate completion issued another undo: %d %s", duplicate.Code, duplicate.Header().Get("Location"))
 	}
-	// A task in review closed with back=home, as the form allows.
-	rec = post(h, "/tasks/T1002/status", "http://example.com", url.Values{"status": {"done"}, "back": {"home"}})
-	if location := rec.Header().Get("Location"); !strings.HasPrefix(location, "/?flash=") || strings.Contains(location, "undo=") {
-		t.Errorf("closing a task in review: %s", location)
+	if _, _, err := store.SetStatus("T1003", task.Doing, "テスト", ""); err != nil {
+		t.Fatal(err)
 	}
-	// A hand-made address does not offer to move a task that is not closed.
-	store.SetStatus("T1002", task.Review, "テスト", "")
-	for _, target := range []string{"/?undo=T1002", "/?undo=T9999", "/?undo="} {
-		if _, home, _ := get(t, h, target); strings.Contains(home, "取り消す") {
-			t.Errorf("%s offers to take back a task that is not closed", target)
+	_, stalePage, _ := get(t, h, firstView)
+	if !strings.Contains(stalePage, "T1003はいま「進行中」です。") || strings.Contains(stalePage, "取り消す") {
+		t.Fatal("the original navigation did not show the current status")
+	}
+	conflict := post(h, target, "http://example.com", undo)
+	_, home, _ := get(t, h, conflict.Header().Get("Location"))
+	if conflict.Code != http.StatusSeeOther || !strings.Contains(home, "T1003はいま「進行中」です。") {
+		t.Fatalf("the undo did not report the other conversation's change")
+	}
+	if _, _, err := store.SetStatus("T1003", task.Closing, "テスト", ""); err != nil {
+		t.Fatal(err)
+	}
+	form.Set("version", actionVersion(t, store, "T1003"))
+	_, second := completeForm(t, h, target, form, "/")
+	if second == first {
+		t.Fatal("the two completions have the same operation")
+	}
+	for _, stale := range []string{firstView, "/?undo=T1003"} {
+		if _, home, _ := get(t, h, stale); strings.Contains(home, "取り消す") {
+			t.Fatalf("stale page offers to undo: %s", stale)
+		}
+	}
+	for _, operation := range []string{first, second} {
+		if operation == second {
+			if err := store.Log("T1003", task.Event{Type: task.EventNote, Text: "完了後に履歴を追加しました。"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		undo.Set("operation", operation)
+		rec := post(h, target, "http://example.com", undo)
+		_, home, _ := get(t, h, rec.Header().Get("Location"))
+		if rec.Code != http.StatusSeeOther || !strings.Contains(home, "T1003はいま「完了」です。") {
+			t.Fatalf("stale undo did not preserve the current completion")
 		}
 	}
 }
@@ -137,20 +217,32 @@ func TestTaskPageOfAClosingTask(t *testing.T) {
 		`<span class="status closing">完了確認待ち</span>`,
 		"完了確認待ちになった日時",
 		`<button name="status" value="done" class="primary">完了にする</button>`,
-		`<button name="status" value="doing" >進行中へ戻す</button>`,
-		`<button name="status" value="cancelled" >取りやめる</button>`,
+		`<summary>取りやめる</summary>`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page of a closing task lacks %q", want)
 		}
 	}
-	if strings.Contains(page, "確認する方の名前") {
-		t.Errorf("a closing task was asked to name the reviewer")
+	if strings.Contains(page, "確認する方の名前") || strings.Contains(page, `name="note"`) || strings.Contains(page, "進行中へ戻す") {
+		t.Errorf("the closing page shows old controls or asks to name the reviewer")
 	}
 	// The page of a task in review keeps its wording.
 	_, asked, _ := get(t, h, "/tasks/T1002")
-	if !strings.Contains(asked, "確認待ちになった日時") || !strings.Contains(asked, `<span class="status review">確認待ち</span>`) || strings.Contains(asked, "完了確認待ち") {
+	if !strings.Contains(asked, "確認待ちになった日時") || !strings.Contains(asked, `<span class="status review">確認待ち</span>`) || !strings.Contains(asked, "ここで完了にする") || strings.Contains(asked, "完了確認待ち") {
 		t.Errorf("the page of a task in review changed")
+	}
+	for _, tc := range []struct {
+		page, title, id, status string
+	}{
+		{page, "終わったタスク", "T1003", "closing"},
+		{asked, "確認してほしいタスク", "T1002", "review"},
+	} {
+		title := `<h1><span class="id">` + tc.id + `</span> ` + tc.title + `</h1>`
+		form := `<form class="actions" method="post" action="/tasks/` + tc.id + `/status">`
+		from := `<input type="hidden" name="from" value="` + tc.status + `">`
+		if !strings.Contains(tc.page, title+"\n"+form+"\n  "+from) {
+			t.Errorf("the completion form for %s should follow the task heading", tc.status)
+		}
 	}
 	// The list of all tasks can be narrowed to the new status.
 	_, list, _ := get(t, h, "/tasks?status=closing")

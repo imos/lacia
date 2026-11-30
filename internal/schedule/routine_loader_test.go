@@ -97,3 +97,23 @@ func TestRoutineReplyGoesToAKnownPlace(t *testing.T) {
 		}
 	}
 }
+
+func TestRoutineCommandRequiresAnIntervalAndLocalSideExecution(t *testing.T) {
+	root := newRecords(t)
+	for _, tc := range []struct {
+		def string
+		ok  bool
+	}{
+		{"every: 10m\nconversation: side\noutput: none\n", true},
+		{"daily: 09:00\nconversation: side\noutput: none\n", false},
+		{"every: 10m\noutput: none\n", false},
+		{"every: 10m\nconversation: side\noutput: none\nto: remote\n", false},
+		{"every: 10m\nconversation: side\noutput: none\nprofile: fixture\n", false},
+	} {
+		putDefinition(t, root, "areas/work/routines/S1001/routine.md", "---\nid: S1001\nexecution: command\n"+tc.def+"---\n確認します。")
+		jobs := Load(root)
+		if len(jobs) != 1 || jobs[0].Enabled != tc.ok || (jobs[0].Err == "") != tc.ok || jobs[0].Command != tc.ok {
+			t.Errorf("definition %q: %+v", tc.def, jobs)
+		}
+	}
+}

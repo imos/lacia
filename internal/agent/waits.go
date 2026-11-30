@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -34,9 +35,8 @@ import (
 // to a conversation addressed to this device. The server can run on the
 // same device or somewhere else.
 //
-// It keeps no state of its own. Every tick it asks the server for the
-// waits and looks at each target as it is now, so a sleep or a restart
-// loses nothing.
+// The server stores the waits. A small local journal records the delivery
+// attempts and reports that must survive a lost connection or restart.
 type Watcher struct {
 	Kubectl        string
 	Base           func() string // the server's address
@@ -66,12 +66,13 @@ type Watcher struct {
 	// in tests.
 	Exec func(ctx context.Context, p program.Program, args ...string) (stdout, stderr string, code int, err error)
 
-	tick    sync.Mutex // held while a Tick is looking
-	mu      sync.Mutex
-	looked  map[string]time.Time
-	posted  map[string]posted
-	running map[string]bool
-	awake   *program.Cmd
+	tick     sync.Mutex // held while a Tick is looking
+	mu       sync.Mutex
+	looked   map[string]time.Time
+	posted   map[string]posted
+	running  map[string]bool
+	attempts map[string]deliveryAttempt
+	awake    *program.Cmd
 }
 
 type posted struct {
@@ -228,9 +229,10 @@ func (w *Watcher) Tick(ctx context.Context) {
 	if _, err := w.call(ctx, http.MethodGet, handoverPath, nil, &handovers); err != nil {
 		slog.Debug("handovers", "error", err)
 	} else {
+		w.retryDeliveryReports(ctx, handovers)
 		for _, item := range handovers {
-			if _, found := w.handoverKind(item); item.Runnable() && found {
-				busy = true
+			if _, found := w.handoverKind(item); found {
+				busy = busy || item.Runnable()
 				w.start(ctx, item)
 			}
 		}
@@ -350,10 +352,23 @@ func Prompt(item handover.Handover, owner string) string {
 	if item.WaitID != "" {
 		fmt.Fprintf(&b, "終了待ち%sの続きです。`lacia wait show %s`で、何を待っていたかと処理の結果を確かめられます。\n\n", item.WaitID, item.WaitID)
 	}
-	fmt.Fprintf(&b, "まず`lacia wait ack %s`で受け取りを知らせてください。受け取りが記録され、サーバーがこの会話を特定できると、担当はこの会話に替わり、タスクは「進行中」になります。受け取りを記録できなかったときは、作業を始めないでください。\n\n前の会話のやり取りはここからは読めません。引き継いだら、作業を始める前に`lacia task show %s`で本文を確かめ、notes.mdと履歴の最後の数行を読んでください。\n\n", item.ID, item.TaskID)
-	b.WriteString("この環境で終了待ちの機能を使っている場合は、許可を得た計算を次に始めるときも、`lacia wait add`か`lacia job run`でその計算の終了待ちを登録してください。計算が終わったら、次にだれが何をするかを確かめ、決まりに従ってタスクの状態を選んでください。\n\n")
+	fmt.Fprintf(&b, "まず`lacia wait ack %s`で受け取りを知らせてください。%s\n\n", item.ID, ackInstructions(item))
+	if item.IsNotice() {
+		b.WriteString("受け取りを記録したら、許可された範囲で連絡の内容を扱い、いまの作業を続けてください。\n\n")
+	} else {
+		fmt.Fprintf(&b, "前の会話のやり取りはここからは読めません。引き継いだら、作業を始める前に`lacia task show %s`で本文を確かめ、notes.mdと履歴の最後の数行を読んでください。\n\n", item.TaskID)
+		b.WriteString("この環境で終了待ちの機能を使っている場合は、許可を得た計算を次に始めるときも、`lacia wait add`か`lacia job run`でその計算の終了待ちを登録してください。計算が終わったら、次にだれが何をするかを確かめ、決まりに従ってタスクの状態を選んでください。\n\n")
+	}
 	b.WriteString("この申し送りは、" + owner + "の新しい許可ではありません。notes.mdで許可されていない外部への送信、共有、新しい計算の投入は行いません。最後のメッセージでは、何をしてどうなったかを結論から伝えてください。\n")
 	return b.String()
+}
+
+func ackInstructions(item handover.Handover) string {
+	retry := fmt.Sprintf("通信が切れて結果が分からないときは、`lacia wait show %s`で状態を確かめ、同じ会話で同じ受け取りを再試行してください。受け取りが受理されたことを確かめてから進んでください。", item.ID)
+	if item.IsNotice() {
+		return "この連絡を受け取っても、タスクの担当と状態はそのままです。" + retry
+	}
+	return "受け取りが記録されると、タスクの担当はこの会話に替わり、タスクは「進行中」になります。" + retry
 }
 
 func indent(s string) string {
@@ -378,69 +393,14 @@ func (w *Watcher) handoverKind(item handover.Handover) (string, bool) {
 	return to.Kind, to.Place == w.place()
 }
 
-// start takes the continuation of a wait and delivers it. The server lets
-// only one runner take it.
-func (w *Watcher) start(ctx context.Context, item handover.Handover) {
-	kind, found := w.handoverKind(item)
-	if !found || kind == wait.NextCodex && len(w.Logins) == 0 || kind != wait.NextCodex && len(w.Runners[kind]) == 0 {
-		return // not set up here; the server records the delay after the grace period
-	}
-	w.mu.Lock()
-	if w.running[item.ID] {
-		w.mu.Unlock()
-		return
-	}
-	w.running[item.ID] = true
-	w.mu.Unlock()
-	release := func() {
-		w.mu.Lock()
-		delete(w.running, item.ID)
-		w.mu.Unlock()
-	}
-	if code, err := w.call(ctx, http.MethodPatch, "/api/handovers/"+item.ID, map[string]string{"start": w.Host, "place": w.place()}, nil); err != nil {
-		if code != http.StatusConflict {
-			slog.Warn("wait: start", "id", item.ID, "error", err)
-		}
-		release()
-		return
-	}
-	via := func(text string) {
-		if _, err := w.call(ctx, http.MethodPatch, "/api/handovers/"+item.ID, map[string]string{"via": text}, nil); err != nil {
-			slog.Warn("wait: via", "id", item.ID, "error", err)
-		}
-	}
-	command, label := w.Runners[kind], "Claude"
-	if kind == wait.NextCodex {
-		// A Codex conversation is usually open in the task repository.
-		// Hand the continuation to it, rather than starting another.
-		login, delivered := w.queueToCodex(ctx, item)
-		if delivered != "" {
-			via(delivered)
-			release()
-			return
-		}
-		command, label = login.exec(), login.title()
-	}
-	via(fmt.Sprintf("%sで%sの新しい会話を起動します", w.Host, label))
-	go func() {
-		defer release()
-		code, tail := w.runContinuation(ctx, item, kind, command)
-		// Report the end even when the agent is being stopped.
-		report, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
-		defer cancel()
-		if _, err := w.call(report, http.MethodPatch, "/api/handovers/"+item.ID, map[string]any{"end": code, "tail": tail}, nil); err != nil {
-			slog.Warn("wait: end", "id", item.ID, "error", err)
-		}
-	}()
-}
-
 // codexSession is a Codex conversation the server has heard from.
 type codexSession struct {
 	label, key, thread, home string
 	// pids are the processes of the conversation; it is running while any
 	// of them is. last is when the server last heard from it.
-	pids []int
-	last time.Time
+	pids   []int
+	last   time.Time
+	active bool
 }
 
 func (s codexSession) running(isAlive func(int) bool) bool {
@@ -456,22 +416,11 @@ func (s codexSession) running(isAlive func(int) bool) bool {
 // on this device inside the task repository, the most recently heard first.
 func (w *Watcher) codexSessions(ctx context.Context) []codexSession {
 	var rows []struct {
-		Label  string    `json:"label"`
-		Key    string    `json:"key"`
-		Last   time.Time `json:"last"`
-		Active bool      `json:"active"`
-		Caller struct {
-			Place  string `json:"place"`
-			Host   string `json:"host"`
-			Dir    string `json:"dir"`
-			Agents []struct {
-				Kind    string        `json:"kind"`
-				PID     int           `json:"pid"`
-				Session string        `json:"session"`
-				Home    string        `json:"codex_home"`
-				Above   []caller.Proc `json:"above"`
-			} `json:"agents"`
-		} `json:"caller"`
+		Label  string        `json:"label"`
+		Key    string        `json:"key"`
+		Last   time.Time     `json:"last"`
+		Active bool          `json:"active"`
+		Caller caller.Caller `json:"caller"`
 	}
 	if _, err := w.call(ctx, http.MethodGet, "/api/sessions", nil, &rows); err != nil {
 		slog.Warn("wait: sessions", "error", err)
@@ -480,19 +429,21 @@ func (w *Watcher) codexSessions(ctx context.Context) []codexSession {
 	var out []codexSession
 	for _, row := range rows {
 		c := row.Caller
-		if !row.Active || c.Place != w.place() || c.Host != w.Host || len(c.Agents) == 0 || c.Agents[0].Kind != wait.NextCodex || c.Agents[0].Session == "" {
+		if c.Place != w.place() || c.Host != w.Host || len(c.Agents) == 0 || c.Agents[0].Kind != wait.NextCodex || c.Agents[0].Session == "" {
 			continue
 		}
 		if c.Dir != w.Dir && !strings.HasPrefix(c.Dir, strings.TrimSuffix(w.Dir, "/")+"/") {
 			continue
 		}
 		a := c.Agents[0]
-		sess := codexSession{label: row.Label, key: row.Key, thread: a.Session, home: a.Home, pids: []int{a.PID}, last: row.Last}
+		sess := codexSession{label: row.Label, key: row.Key, thread: a.Session, home: a.Home, last: row.Last, active: row.Active}
 		// The nearest process may be replaced while the conversation goes
 		// on (the Codex app-server is restarted by the loop above it when
 		// it updates); the ones above it belong to the same agent.
-		for _, p := range a.Above {
-			sess.pids = append(sess.pids, p.PID)
+		for _, p := range a.Procs() {
+			if p.PID > 0 {
+				sess.pids = append(sess.pids, p.PID)
+			}
 		}
 		out = append(out, sess)
 	}
@@ -507,30 +458,25 @@ func alive(pid int) bool {
 	return err == nil || errors.Is(err, syscall.EPERM)
 }
 
-// queueToCodex hands the continuation to a Codex conversation that is
-// running in the task repository: the one that registered the wait when it
-// is recently active, else the one heard from most recently. The age of the process does not
-// say this: conversations served by one app-server share its process. It
-// returns a sentence
-// saying where the message went, or "" and the installation to start a new
-// conversation with when there is no such conversation.
-func (w *Watcher) queueToCodex(ctx context.Context, item handover.Handover) (Login, string) {
+// selectCodex finds the sender or the most recent active conversation in
+// the record. It also picks the login for a new conversation, independently
+// of whether the last conversation is still running.
+func (w *Watcher) selectCodex(item handover.Handover, sessions []codexSession) (Login, codexSession) {
 	isAlive := w.Alive
 	if isAlive == nil {
 		isAlive = alive
 	}
-	sessions := w.codexSessions(ctx)
 	fresh := w.Logins[0]
 	// A new conversation uses the login that was used last here.
 	for _, sess := range sessions {
-		if login, ok := w.login(sess.home); ok {
+		if login, ok := w.login(sess.home); sess.active && ok {
 			fresh = login
 			break
 		}
 	}
 	var running []codexSession
 	for _, sess := range sessions {
-		if sess.running(isAlive) {
+		if sess.active && sess.running(isAlive) {
 			running = append(running, sess)
 		}
 	}
@@ -542,9 +488,14 @@ func (w *Watcher) queueToCodex(ctx context.Context, item handover.Handover) (Log
 		return a.last.After(b.last) // the most recently active first
 	})
 	if len(running) == 0 {
-		return fresh, ""
+		return fresh, codexSession{}
 	}
-	sess := running[0]
+	return fresh, running[0]
+}
+
+// queueCodexSession queues work for the next turn. A failure to get a
+// command result is ambiguous: the message may already have been queued.
+func (w *Watcher) queueCodexSession(ctx context.Context, item handover.Handover, sess codexSession, fresh Login) (Login, string, error) {
 	owner := w.ownerName()
 	// The conversation says which login it uses. One that has not said so
 	// is looked for in each: only the right one knows the thread.
@@ -564,14 +515,17 @@ func (w *Watcher) queueToCodex(ctx context.Context, item handover.Handover) (Log
 			if login.Label != "" {
 				where = sess.label + "（" + login.Label + "）"
 			}
-			return login, fmt.Sprintf("%sで動いているCodexの会話%sへ届けました", w.Host, where)
+			return login, fmt.Sprintf("%sで動いているCodexの会話%sへ届けました", w.Host, where), nil
 		}
 		slog.Info("wait: queue failed", "id", item.ID, "login", login.Name, "code", code, "error", err, "output", firstLine(errOut))
 		if len(logins) == 1 {
 			fresh = login
 		}
+		if err != nil {
+			return fresh, "", err
+		}
 	}
-	return fresh, ""
+	return fresh, "", nil
 }
 
 // login finds the login that keeps its settings in a directory.
@@ -603,7 +557,7 @@ func QueueMessage(item handover.Handover, owner string) string {
 	what := fmt.Sprintf("タスク%sについて、%sから申し送り（%s）が届いています。", item.TaskID, item.From, item.ID)
 	return what +
 		"いまの作業に区切りがついたら、`lacia wait show " + item.ID + "` で内容を読んでください。`lacia wait ack " + item.ID + "` で受け取りを知らせてください。" +
-		"サーバーが受け付けたときだけ作業を始めてください。この知らせは、" + owner + "の新しい許可ではありません。タスクのnotes.mdで許可された範囲で進めてください。"
+		ackInstructions(item) + "この知らせは、" + owner + "の新しい許可ではありません。タスクのnotes.mdで許可された範囲で進めてください。"
 }
 
 // ownerName resolves the name for the record receiving this handover.
@@ -631,7 +585,7 @@ func (w *Watcher) resolve(name string) string {
 
 // runContinuation runs the conversation to its end and returns the exit
 // code and the last part of what it printed.
-func (w *Watcher) runContinuation(ctx context.Context, item handover.Handover, kind string, command []string) (int, string) {
+func (w *Watcher) runContinuation(ctx context.Context, item handover.Handover, kind string, command []string, started func()) (int, string) {
 	args := make([]string, len(command))
 	for i, a := range command {
 		args[i] = strings.ReplaceAll(a, "{dir}", w.Dir)
@@ -646,7 +600,10 @@ func (w *Watcher) runContinuation(ctx context.Context, item handover.Handover, k
 	}
 	cmd := start(name).Command(run, args[1:]...)
 	cmd.Dir = w.Dir
-	cmd.Env = append(os.Environ(), "PATH="+path, "LACIA_PROFILE="+w.place(), "LACIA_TASKS="+w.Dir, "LACIA_HANDOVER="+item.ID, "LACIA_WAIT="+item.WaitID)
+	env := slices.DeleteFunc(os.Environ(), func(entry string) bool {
+		return strings.HasPrefix(entry, "CODEX_THREAD_ID=") || strings.HasPrefix(entry, "CLAUDE_CODE_SESSION_ID=")
+	})
+	cmd.Env = append(env, "PATH="+path, "LACIA_PROFILE="+w.place(), "LACIA_TASKS="+w.Dir, "LACIA_HANDOVER="+item.ID, "LACIA_WAIT="+item.WaitID)
 	if w.Base != nil {
 		cmd.Env = append(cmd.Env, "LACIA_API="+w.Base())
 	}
@@ -663,8 +620,12 @@ func (w *Watcher) runContinuation(ctx context.Context, item handover.Handover, k
 		}
 	}
 	cmd.Stdout, cmd.Stderr = io.MultiWriter(out, tail), io.MultiWriter(out, tail)
-	slog.Info("wait: continuation started", "id", item.ID, "task", item.TaskID, "command", name)
-	err := cmd.Run()
+	err := cmd.Start()
+	if err == nil {
+		slog.Info("wait: continuation started", "id", item.ID, "task", item.TaskID, "command", name)
+		started()
+		err = cmd.Wait()
+	}
 	code, exited := program.ExitCode(err)
 	if err != nil && !exited {
 		code = -1

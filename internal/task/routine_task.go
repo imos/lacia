@@ -51,6 +51,9 @@ func routineTaskDir(dir string) bool {
 // task does not, so only the title line of the front matter is read. A routine
 // without one is called by its ID.
 func routineTitle(root, dir, id string) string {
+	if id == NightRoutineID {
+		return builtin.NightTitle
+	}
 	text := builtin.Text(id)
 	if data, err := os.ReadFile(filepath.Join(root, dir, RoutineFile)); err == nil {
 		text = string(data)
@@ -120,6 +123,29 @@ func (s *Store) LogRoutine(id string, e Event) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.record(dir, s.now().In(s.Location()), e)
+}
+
+// LogRoutineRequestResult adds at most one result event for the request.
+func (s *Store) LogRoutineRequestResult(id, requestID, text string) error {
+	_, dir, ok := s.routineDirOf(id)
+	if !ok {
+		return fmt.Errorf("%w: %s", ErrNotFound, id)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	lines, err := ReadEvents(filepath.Join(s.root, dir, HistoryFile))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	for _, line := range lines {
+		e := line.Event
+		if e.Type == EventNote && e.Action == "request-result" && e.Request == requestID {
+			return nil
+		}
+	}
+	return s.record(dir, s.now().In(s.Location()), Event{
+		Type: EventNote, Action: "request-result", Request: requestID, Via: "依頼の結果", Text: text,
+	})
 }
 
 // createRoutineTask writes the first task.md of a routine: the front matter

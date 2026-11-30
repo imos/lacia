@@ -539,6 +539,24 @@ func (l *RunLog) write(name string, run Run, repeat bool) error {
 	return records.AppendSync(file, append(line, '\n'), 0o644)
 }
 
+// RecordNight writes the dedicated routine's outcome without involving the
+// dispatcher or copying any model output into a shared log.
+func (l *RunLog) RecordNight(run Run, keepsTasks bool) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	id := task.NightRoutineID
+	if !keepsTasks {
+		return l.write(id, run, false)
+	}
+	if err := l.writeObserved(id, run, false); err != nil {
+		return err
+	}
+	if run.HasProblem() && l.Review != nil {
+		return l.Review(id, run, run.ProblemReport(HealthOf(l.Root, id).LastSuccessAt))
+	}
+	return nil
+}
+
 // Months lists the months that have runs of the job, newest first.
 func Months(root, name string) []string {
 	if !task.ValidRoutineID(name) {

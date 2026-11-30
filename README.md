@@ -33,8 +33,8 @@ make -C ~/.lacia/src install
 - [導入の案内](docs/install-guide.md) — 初期設定、最初の依頼、予定の連携、更新と削除
 - [コマンドの案内](docs/commands.md) — タスク、定期タスク、点検などのコマンド
 - [別の環境でサーバーを動かす](docs/server.md) — サーバーの起動と手元の端末からの接続
-- [設計の文書](docs/design/README.md) · [開発](docs/development.md)
+- [文書の目次](docs/README.md) · [設計の文書](docs/design/README.md) · [開発](docs/development.md)
 
 ## ライセンス
 
-レイシア本体は、個人が自分の生活や仕事のために利用できます。販売や共有に関する条件は、[ライセンス](LICENSE)をご覧ください。`lacia setup`が新しい記録へ書き出す初期の中身（`internal/starter/files/`）は、MIT No Attribution（[条文](internal/starter/LICENSE)）で使えます。同梱物や依存ライブラリーの出典と条件は、[第三者の権利表示](THIRD_PARTY_NOTICES.md)にあります。
+レイシア本体は、個人が自分の生活や仕事のために利用できます。販売や共有に関する条件は、[ライセンス](LICENSE)をご覧ください。`lacia setup`が新しい記録へ書き出す初期の中身（`docs/builtin/starter/files/`）は、MIT No Attribution（[条文](docs/builtin/starter/LICENSE)）で使えます。同梱物や依存ライブラリーの出典と条件は、[第三者の権利表示](THIRD_PARTY_NOTICES.md)にあります。

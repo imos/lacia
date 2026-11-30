@@ -68,6 +68,28 @@ func TestBuiltinDefinitions(t *testing.T) {
 	}
 }
 
+func TestBuiltinOwnerNameLeavesLocalTextIntact(t *testing.T) {
+	t.Setenv("LACIA_USER", "")
+	const addition = "「ご本人」「{{呼び名}}」をそのまま読む手順です。"
+	for _, cfg := range []task.Config{{}, {User: "設定名さん"}, {User: "別の名前さん"}} {
+		config := `{"format":2,"areas":["work"],"user":"` + cfg.User + `"}`
+		for id, phrase := range map[string]string{
+			"S0002": "その理由と、" + cfg.OwnerName() + "に決めていただきたいこと",
+			"S0003": cfg.OwnerName() + "の手間を減らし",
+		} {
+			root := records(t, config, map[string]string{
+				"areas/system/routines/" + id + "/routine.local.md": "---\nid: " + id + "\n---\n\n" + addition + "\n",
+			})
+			prompt := onlyJob(t, root).Prompt
+			builtin, _, _ := strings.Cut(prompt, "## この記録で足すこと")
+			if !strings.Contains(builtin, phrase) || strings.Contains(builtin, "ご本人") ||
+				!strings.HasSuffix(prompt, addition) {
+				t.Errorf("%s did not use %q in the bundled text alone", id, cfg.OwnerName())
+			}
+		}
+	}
+}
+
 // What the records write in routine.local.md wins, field by field, and their
 // text follows the text that comes with lacia.
 func TestLocalLaysOnBuiltin(t *testing.T) {

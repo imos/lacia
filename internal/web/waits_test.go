@@ -3,6 +3,7 @@ package web
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -67,6 +68,18 @@ func addWait(t *testing.T, h http.Handler, who caller.Caller, extra string) stri
 		t.Fatalf("add = %v", out)
 	}
 	return id
+}
+
+func TestCancellingATaskKeepsTheExternalWait(t *testing.T) {
+	store, s, h, _ := setupWaits(t)
+	const id = "T1001"
+	addWait(t, h, macClaude, "")
+	form := url.Values{"status": {"cancelled"}, "from": {"waiting"}, "version": {actionVersion(t, store, id)}}
+	rec := post(h, "/tasks/"+id+"/status", "", form)
+	item, _ := store.Get(id)
+	if rec.Code != http.StatusSeeOther || item.Status != task.Cancelled || len(s.Waits.OpenByTask()[id]) != 1 {
+		t.Fatalf("cancel status: %d, task: %s, open waits: %v", rec.Code, item.Status, s.Waits.OpenByTask()[id])
+	}
 }
 
 func TestAWaitSetsTheTaskAsideAndTheContinuationTakesItBack(t *testing.T) {

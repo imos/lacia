@@ -72,7 +72,7 @@ func TestRoutineChangesAreToldOnce(t *testing.T) {
 	if len(got) != 1 || !strings.Contains(got[0].Text, "    - conversation: main\n    + conversation: side\n") || strings.Contains(got[0].Text, "S0003") {
 		t.Fatalf("told = %+v", got)
 	}
-	if log, _ := os.ReadFile(filepath.Join(s.dir, "areas", "system", "routines", "S0002", "log.jsonl")); !strings.Contains(string(log), "本体の定義が変わりました（サーバーの版：abc）。") {
+	if log, _ := os.ReadFile(filepath.Join(s.dir, "areas", "system", "routines", "S0002", "log.jsonl")); !strings.Contains(string(log), "本体の定義が変わりました（サーバーのバージョン：abc）。") {
 		t.Errorf("log = %s", log)
 	}
 	if log, err := os.ReadFile(filepath.Join(moved, "log.jsonl")); err == nil {

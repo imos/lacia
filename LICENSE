@@ -44,7 +44,7 @@ The software is provided "as is", without warranty of any kind. Except in cases 
 
 ## Starter Files
 
-The files under `internal/starter/files/` are the first content that the software writes into a new records repository. These terms do not apply to those files, to the copies of them that the software writes, or to changes made to those copies. Instead, you may use them under the MIT No Attribution license, whose text is in `internal/starter/LICENSE`.
+The files under `docs/builtin/starter/files/` are the first content that the software writes into a new records repository. These terms do not apply to those files, to the copies of them that the software writes, or to changes made to those copies. Instead, you may use them under the MIT No Attribution license, whose text is in `docs/builtin/starter/LICENSE`.
 
 ## Other Terms
 
@@ -100,7 +100,7 @@ The **software** is the software the licensor makes available under these terms,
 
 ## 記録の初期の中身
 
-`internal/starter/files/` の下のファイルは、本ソフトウェアが新しい記録のリポジトリーへ書き出す、初期の中身です。これらのファイルと、本ソフトウェアが書き出したその写しと、写しを改変したものには、この条件を適用しません。これらは、代わりに MIT No Attribution ライセンスの条件で利用できます。その条文は、`internal/starter/LICENSE` にあります。
+`docs/builtin/starter/files/` の下のファイルは、本ソフトウェアが新しい記録のリポジトリーへ書き出す、初期の中身です。これらのファイルと、本ソフトウェアが書き出したその写しと、写しを改変したものには、この条件を適用しません。これらは、代わりに MIT No Attribution ライセンスの条件で利用できます。その条文は、`docs/builtin/starter/LICENSE` にあります。
 
 ## そのほか
 

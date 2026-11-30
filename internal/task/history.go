@@ -61,6 +61,7 @@ type Event struct {
 	Key       string  `json:"key,omitempty"`
 	Value     *string `json:"value,omitempty"`
 	Action    string  `json:"action,omitempty"`
+	Operation string  `json:"operation,omitempty"`
 	Path      string  `json:"path,omitempty"`
 	Bytes     *int64  `json:"bytes,omitempty"`
 	SHA256    string  `json:"sha256,omitempty"`

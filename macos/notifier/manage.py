@@ -283,7 +283,7 @@ def main():
     installer.add_argument('--schedule-secret-file', type=Path, help='端末の認証に使う値を保存した非公開のファイルです。端末を登録するときにこの指定を省くと、新しい値を作ります。')
     installer.add_argument('--schedule-auth-check', type=Path, help='認証の状態を調べる読み取り専用のコマンドです。利用者の認証が必要なときに終了コード77を返すコマンドを指定してください。')
     upgrader = sub.add_parser('upgrade', help='このMacの設定を引き継いで、通知アプリを更新します。')
-    upgrader.add_argument('source', type=Path, help='更新に使う版の通知アプリを指定してください。')
+    upgrader.add_argument('source', type=Path, help='更新に使う通知アプリを指定してください。')
     upgrader.add_argument('--migrate-schedule', action='store_true', help='以前の予約用の常駐処理から、端末の登録と実行の記録を引き継ぎます。引き継ぐ前に、その常駐処理を止めてください。')
     sub.add_parser('start', help='通知アプリを常駐させます。')
     sub.add_parser('stop', help='通知アプリの常駐を止め、まだ届いていない通知の予約を取り消します。')

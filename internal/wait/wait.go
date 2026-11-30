@@ -222,7 +222,7 @@ func Open(dir *disk.Dir) (*Store, error) {
 			json.Unmarshal(data, &legacy)
 			closed := w.State == Cancelled || !legacy.Acked.IsZero() || legacy.Skipped != "" || (!w.Told.IsZero() && (!w.Continues() || !legacy.Started.IsZero()))
 			if w.State == Waiting || !closed {
-				return nil, fmt.Errorf("旧形式の待ち%sがまだ開いています。以前の版で受け取りを知らせるか、待ちを取り消してから更新してください", w.ID)
+				return nil, fmt.Errorf("旧形式の待ち%sがまだ開いています。以前のバージョンで受け取りを知らせるか、待ちを取り消してから更新してください", w.ID)
 			}
 		}
 	}

@@ -152,7 +152,7 @@ func TestLoadServeConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The side that answers its peer rewrites first.
-	if c.stale || *c.str("codex") != "" || *c.str("self-at") != nightAtInbox || c.origin["config"] != "既定の場所" {
+	if c.stale || *c.str("codex") != "" || *c.str("self-at") != nightAtInbox || c.origin["config"] != "デフォルトの場所" {
 		t.Fatalf("stale=%v codex=%q self-at=%q origin=%v", c.stale, *c.str("codex"), *c.str("self-at"), c.origin)
 	}
 	writeFile(t, filepath.Join(root, ".lacia", "serve.conf"), "self-at = off\n")

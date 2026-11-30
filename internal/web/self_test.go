@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/imos/lacia/internal/effect/disk"
 	"github.com/imos/lacia/internal/schedule"
@@ -78,7 +79,7 @@ func TestSelf(t *testing.T) {
 		t.Fatalf("notes = %+v", notes)
 	}
 	page := call(work, "GET", "/self", "", pod, "lacia.example.test", "")
-	for _, want := range []string{"もう少し率直でよいです。", "表より先に、おすすめを求められました。", "自分についての記録はまだありません。", "この記録を自動で書き直す設定になっていません。", `<a href="/self">レイシアのこと</a>`} {
+	for _, want := range []string{"もう少し率直でよいです。", "表より先に、おすすめを求められました。", "自分についての記録はまだありません。", "この記録を自動で書き直す設定になっていません。", `<a href="/self"><span class="nav-emoji" aria-hidden="true">✨</span>レイシアのこと</a>`} {
 		if !strings.Contains(page.Body.String(), want) {
 			t.Errorf("the page lacks %q", want)
 		}
@@ -154,7 +155,7 @@ func TestSelfImprovementsAPI(t *testing.T) {
 	keeper := &self.Keeper{Records: testDir(t, filepath.Join(root, "repo")), Name: "memory/self.md", State: testDir(t, filepath.Join(root, "state")), Label: "仕事モード",
 		At: "02:30", ImproveTell: func(string, string) error { told++; return nil }}
 	keeper.Think = func(context.Context, string) (string, error) {
-		return "<わたしのこと>\n# わたしのこと\n\n## わたし自身\n\n- 項目です。\n\n## 仕事モードで\n\n- 仕事の項目です。\n</わたしのこと>\n<今夜変えたこと>\n最初の版です。\n</今夜変えたこと>\n" +
+		return "<わたしのこと>\n# わたしのこと\n\n## わたし自身\n\n- 項目です。\n\n## 仕事モードで\n\n- 仕事の項目です。\n</わたしのこと>\n<今夜変えたこと>\nはじめて書きました。\n</今夜変えたこと>\n" +
 			"<仕組みで直せそうなこと>\n- 題名: 書き留めのきっかけを作る\n  理由: 何晩も続いています。\n</仕組みで直せそうなこと>\n", nil
 	}
 	if night, err := keeper.Sleep(context.Background(), true); err != nil || !night.Accepted || told != 1 {
@@ -189,6 +190,61 @@ func TestSelfImprovementsAPI(t *testing.T) {
 	}
 	if rec := call("GET", "/self", ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "書き留めのきっかけを作る") || !strings.Contains(rec.Body.String(), `class="item-date"`) || !strings.Contains(rec.Body.String(), "毎日02:30に書き留めを読み返し") {
 		t.Errorf("page = %d", rec.Code)
+	}
+}
+
+func TestSelfPageShowsWhatWasShortenedBeforeTheRewrite(t *testing.T) {
+	root := t.TempDir()
+	keeper := &self.Keeper{Records: testDir(t, filepath.Join(root, "repo")), Name: "memory/self.md", State: testDir(t, filepath.Join(root, "state")), Label: "仕事モード",
+		Now: func() time.Time { return time.Date(2026, 12, 1, 4, 0, 0, 0, time.UTC) }}
+	long, short := strings.Repeat("同じことに、また気づきました。", 20), "同じことに、何度も気づきました。"
+	first, second, both := "結論を先に聞きたい方のようです。", "結論から話すと、喜ばれるようです。", "結論を先に聞きたい方のようです。喜ばれます。"
+	once, reason := "色の好みを1度うかがいました。", "その後は、話に出ませんでした。"
+	doc := "# わたしのこと\n\n## わたし自身\n\n- 項目です。\n\n## 仕事モードで\n\n" + strings.Repeat("ん", 12000) + "\n\n- " + long + "\n- " + first + "\n- " + second + "\n- [2026-11-01] " + once + "\n"
+	if err := keeper.Records.WriteFileNoSync(keeper.Name, []byte(doc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	keeper.Think = func(_ context.Context, prompt string) (string, error) {
+		switch {
+		case strings.Contains(prompt, "## まとめ直す項目"):
+			return "<項目 番号=\"1\">\n" + short + "\n</項目>\n", nil
+		case strings.Contains(prompt, "- （5）") && strings.Contains(prompt, "## いまの「わたしのこと」"):
+			return "<1つにする 番号=\"3,4\">\n" + both + "\n</1つにする>\n<省く 番号=\"5\">\n" + reason + "\n</省く>\n", nil
+		case strings.Contains(prompt, "## いまの「わたしのこと」"):
+			return "これ以上は、ありません。", nil
+		}
+		_, previous, _ := strings.Cut(prompt, "### 前の「わたしのこと」\n")
+		previous, _, _ = strings.Cut(previous, "### これまでの書き留め")
+		return "<わたしのこと>\n" + previous + "</わたしのこと>\n<今夜変えたこと>\n変えていません。\n</今夜変えたこと>\n", nil
+	}
+	if night, err := keeper.Sleep(context.Background(), true); err != nil || !night.Accepted || len(night.Shortened) != 3 {
+		t.Fatalf("night = %+v, %v", night, err)
+	}
+	os.MkdirAll(filepath.Join(root, "repo", ".lacia"), 0o755)
+	os.WriteFile(filepath.Join(root, "repo", task.ConfigFile), []byte(`{"areas":["work"]}`), 0o644)
+	store, err := task.Open(testrecords.Init(t, filepath.Join(root, "repo")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := (&Server{Store: store, Self: keeper}).Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("GET", "/self", nil)
+	req.RemoteAddr, req.Host = "127.0.0.1:40000", "127.0.0.1:8080"
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	hint, text := func(s string) string { return `<p class="hint">` + s + "</p>" }, func(s string) string { return `<p class="asked">` + s + "</p>" }
+	page := strings.Join(strings.Fields(rec.Body.String()), "")
+	for _, want := range []string{
+		"<summary>書き直しの前に短くした項目（3件）</summary>",
+		hint("まとめ直す前（300字）") + text(long) + hint("まとめ直したあと（16字）") + text(short),
+		hint("1つにする前（16字）") + text(first) + hint("1つにする前（17字）") + text(second) + hint("1つにしたあと（22字）") + text(both),
+		hint("省いた項目（15字）") + text(once) + hint("省いた理由") + text(reason),
+	} {
+		if !strings.Contains(page, strings.Join(strings.Fields(want), "")) {
+			t.Errorf("the page lacks %q", want)
+		}
 	}
 }
 

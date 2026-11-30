@@ -78,6 +78,7 @@ func (s *Server) apiUpdate(w http.ResponseWriter, r *http.Request) {
 		// looked at; Rechecked and Text record what one look found.
 		Recheck         *struct{ Every, Until, Next string }
 		Rechecked, Text string
+		ResolveMatters  []string `json:"resolve_matters"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": invalidJSONMessage})
@@ -100,7 +101,7 @@ func (s *Server) apiUpdate(w http.ResponseWriter, r *http.Request) {
 	case in.Claim || (known && in.Status == string(task.Doing) && warning == ""):
 		var set task.Task
 		if set, changed, err = s.Store.Claim(id, task.Owner{Label: sess.Label(), Session: sess.Key}, actor, in.Note); err == nil && changed && before.Status != task.Doing {
-			s.statusChanged(set)
+			s.statusChanged(set, "")
 		}
 		warning = ""
 	case in.Status == string(task.Doing) && warning != "":
@@ -108,8 +109,14 @@ func (s *Server) apiUpdate(w http.ResponseWriter, r *http.Request) {
 	case in.Status != "":
 		var set task.Task
 		if set, changed, err = s.Store.SetStatus(id, task.Status(in.Status), actor, in.Note); err == nil && changed {
-			s.statusChanged(set)
+			s.statusChanged(set, "")
 		}
+	case len(in.ResolveMatters) > 0:
+		if warning != "" {
+			err = errors.New(warning)
+			break
+		}
+		_, changed, err = s.Store.ResolveRoutineMatters(id, in.ResolveMatters, actor)
 	case in.Recheck != nil:
 		_, changed, err = s.Store.SetRecheck(id, in.Recheck.Every, in.Recheck.Until, in.Recheck.Next, actor)
 	case in.Rechecked != "":
@@ -137,7 +144,7 @@ func (s *Server) apiUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 		err, changed = s.Store.Log(id, note), true
 	default:
-		err = errors.New("更新する内容に合わせて、status、claim、field、log、recheck、recheckedのいずれかを指定してください")
+		err = errors.New("更新する内容に合わせて、status、claim、field、log、recheck、rechecked、resolve_mattersのいずれかを指定してください")
 	}
 	if errors.Is(err, task.ErrNotFound) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})

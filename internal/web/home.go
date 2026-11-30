@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/imos/lacia/internal/project"
+	"github.com/imos/lacia/internal/schedule"
 	"github.com/imos/lacia/internal/task"
 )
 
@@ -31,22 +32,69 @@ type homeData struct {
 	Sections       []Section
 	RecentRoutines []routineRecent
 	Recent         []task.Task
-	Areas          []string
 	Flash          string
-	Undo           string // a task just closed from its row, which can be taken back
+	Undo           *completionUndo
 	// Tasks is false in a repository that keeps no tasks: the page then
 	// shows recurring work that needs attention.
 	Tasks bool
 }
 
+type homeLink struct {
+	Key, Title, Emoji string
+	Count             int
+}
+
+var homeSectionEmoji = map[string]string{
+	"review":  "🔔",
+	"closing": "✅",
+	"ongoing": "🚄",
+	"ready":   "💤",
+	"later":   "⏰",
+}
+
+func (d homeData) RecentTitle() string {
+	if d.Tasks {
+		return "最近の完了と取りやめ"
+	}
+	return "最近確認した定期タスクの結果"
+}
+
+// Contents follows the order and visibility of the sections in home.html.
+func (d homeData) Contents() []homeLink {
+	var links []homeLink
+	if len(d.Machine) > 0 {
+		links = append(links, homeLink{"machine", "この端末で直すこと", "🛠️", len(d.Machine)})
+	}
+	if d.Chat != nil {
+		links = append(links, homeLink{"chat", "チャット", "💬", 0})
+	}
+	if d.Calendar != "" {
+		links = append(links, homeLink{"calendar", "予定", "📆", 0})
+	}
+	for _, section := range d.Sections {
+		if section.Key == "ready" && len(d.Projects) > 0 {
+			links = append(links, homeLink{"projects", "プロジェクト", "📚", len(d.Projects)})
+		}
+		if section.Count > 0 {
+			links = append(links, homeLink{section.Key, section.Title, homeSectionEmoji[section.Key], section.Count})
+		}
+	}
+	if d.Tasks || len(d.RecentRoutines) > 0 {
+		links = append(links, homeLink{"done", d.RecentTitle(), "🗄️", len(d.Recent) + len(d.RecentRoutines)})
+	}
+	return links
+}
+
 func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	list := s.taskListContext()
+	tasks := s.Store.List()
+	jobs := s.routineJobs()
+	list.origins = s.routineOrigins(tasks, jobs)
 	active, inProject := s.activePlans()
-	lists := s.homeLists(list, inProject)
+	lists := s.homeLists(tasks, list, inProject)
 	data := homeData{
 		Projects: s.projectBlocks(active, list),
 		Recent:   lists.closed,
-		Areas:    s.Store.Areas(),
 		Flash:    r.URL.Query().Get("flash"),
 		Tasks:    true,
 	}
@@ -62,10 +110,15 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	}
 	// Closing a finished task from its row takes one click, so the notice
 	// that follows offers to take it back.
-	if t, err := s.Store.Get(r.URL.Query().Get("undo")); err == nil && t.Status == task.Done {
-		data.Undo = t.ID
+	if id, operation := r.URL.Query().Get("undo"), r.URL.Query().Get("operation"); id != "" && operation != "" {
+		if t, err := s.Store.Get(id); err == nil {
+			data.Undo = undoView(t, taskEvents(s.Store.Root(), t), operation, true)
+			if data.Undo == nil {
+				data.Flash = currentTaskStatus(t)
+			}
+		}
 	}
-	if err := s.addHomeRoutines(&data, list); err != nil {
+	if err := s.addHomeRoutines(&data, list, jobs); err != nil {
 		s.fail(w, http.StatusInternalServerError, "定期タスクの結果を読めませんでした。")
 		return
 	}
@@ -98,9 +151,9 @@ type homeTaskLists struct {
 	review, closing, ongoing, ready, later, closed []task.Task
 }
 
-func (s *Server) homeLists(list taskListContext, inProject map[string]bool) homeTaskLists {
+func (s *Server) homeLists(tasks []task.Task, list taskListContext, inProject map[string]bool) homeTaskLists {
 	var l homeTaskLists
-	for _, t := range s.Store.List() {
+	for _, t := range tasks {
 		switch list.status(t) {
 		case task.Done, task.Cancelled:
 			l.closed = append(l.closed, t)
@@ -141,24 +194,35 @@ func (s *Server) projectBlocks(active []project.Plan, list taskListContext) []pr
 
 // addHomeRoutines puts the recurring work that needs attention on the home
 // page. In a repository that keeps no tasks, it is all the page shows.
-func (s *Server) addHomeRoutines(data *homeData, list taskListContext) error {
+func (s *Server) addHomeRoutines(data *homeData, list taskListContext, jobs []schedule.Job) error {
 	routineActions := s.routineActions()
+	var ongoing Section
+	for i := range data.Sections {
+		if data.Sections[i].Key == "ongoing" {
+			s.addOngoingRoutines(&data.Sections[i], jobs)
+			ongoing = data.Sections[i]
+			break
+		}
+	}
 	if !s.Store.KeepsTasks() {
 		// Tasks closed before the repository stopped keeping them stay on
 		// the list of all tasks, not here.
 		data.Tasks, data.Projects, data.Recent = false, nil, nil
 		data.Sections = nil
 		if !routineActions {
-			data.Sections = []Section{s.section("review", "要対応", "定期タスクの未確認の結果や、実行を妨げている問題です。", nil, list)}
+			data.Sections = append(data.Sections, s.section("review", "要対応", "定期タスクの未確認の結果や、実行を妨げている問題です。", nil, list))
+		}
+		if ongoing.Count > 0 {
+			data.Sections = append(data.Sections, ongoing)
 		}
 	}
 	if routineActions {
 		if data.Tasks {
-			s.addRoutineTaskReviews(&data.Sections[0])
+			s.addRoutineTaskReviews(&data.Sections[0], list.now)
 		}
 		return nil
 	}
-	if err := s.addRoutineReview(&data.Sections[0], s.troubles()); err != nil {
+	if err := s.addRoutineReview(&data.Sections[0], s.troubles(), list.now); err != nil {
 		return err
 	}
 	data.RecentRoutines = s.recentRoutineReviews()

@@ -2,9 +2,7 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"log/slog"
-	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -23,9 +21,10 @@ func (s *serveRun) startSelf() error {
 	if selfPath == "" || selfPath == off {
 		return nil
 	}
-	at := *c.str("self-at")
-	if at == off {
-		at = ""
+	def := s.server.NightDefinition
+	at := ""
+	if def.Enabled {
+		at = def.Daily
 	}
 	state, err := s.state.MakeSub("self", 0o700)
 	if err != nil {
@@ -42,7 +41,8 @@ func (s *serveRun) startSelf() error {
 	}
 	exchanges := *c.on("self-exchanges")
 	keeper.OpenSession = night.open(*c.str("self-model"), dir, exchanges, keeper.State, s.stateDir, *c.str("config"), *c.str("discord-members"))
-	slog.Info("self: nightly", "detail", nightSummary(c))
+	slog.Info("self: nightly", "detail", nightSummaryFor(c, *def))
+	keeper.TidyAddition, keeper.RewriteAddition = def.NightAdditions()
 	if exchanges {
 		keeper.Exchanges = func(since time.Time) []self.Exchange { return exchangesSince(queue, since) }
 		keeper.RecordChanges = self.RecentRecords(dir, keeper.Path())
@@ -62,13 +62,7 @@ func (s *serveRun) startSelf() error {
 		}
 	}
 	s.logNotices(keeper)
-	if prompt := *c.str("self-tidy-prompt"); prompt != "" {
-		text, err := os.ReadFile(prompt)
-		if err != nil {
-			return fmt.Errorf("--self-tidy-promptの文書を読めませんでした: %w", err)
-		}
-		keeper.TidyPrompt = string(text)
-	}
+	keeper.TidyPrompt = def.NightTidyTemplate()
 	if *c.on("self-tidy") && exchanges {
 		wireTidy(keeper, queue, s.chatLog, *c.str("discord-log"))
 	}
@@ -76,7 +70,6 @@ func (s *serveRun) startSelf() error {
 		s.wireImprove(keeper)
 	}
 	server.Self = keeper
-	go s.tickSelf(keeper)
 	return nil
 }
 

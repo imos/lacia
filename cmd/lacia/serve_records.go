@@ -109,6 +109,8 @@ func (s *serveRun) followRecords() {
 					slog.Info("task woken", "id", t.ID, "on_ready", t.OnReady)
 					if t.StartsWhenReady() {
 						server.StartReady(t)
+					} else {
+						server.ReviewReady(t)
 					}
 				}
 				if server.Changed != nil {

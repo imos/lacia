@@ -50,11 +50,12 @@ type RoutineObservation struct {
 }
 
 type routineActionState struct {
-	RunAt         time.Time                `json:"run_at,omitzero"`
-	Items         map[string]RoutineAction `json:"items,omitempty"`
-	ManagedReview bool                     `json:"managed_review,omitempty"`
-	Notice        uint64                   `json:"notice,omitempty"`
-	Notified      uint64                   `json:"notified,omitempty"`
+	RunAt         time.Time                    `json:"run_at,omitzero"`
+	Items         map[string]RoutineAction     `json:"items,omitempty"`
+	Resolved      map[string]routineResolution `json:"resolved,omitempty"`
+	ManagedReview bool                         `json:"managed_review,omitempty"`
+	Notice        uint64                       `json:"notice,omitempty"`
+	Notified      uint64                       `json:"notified,omitempty"`
 }
 
 func readRoutineActions(d Doc) (routineActionState, error) {
@@ -257,7 +258,7 @@ func (s *Store) MergeRoutineActions(id string, observation RoutineObservation) (
 		if before != after {
 			return Event{Type: EventStatus, By: routineActionActor, From: string(before), To: string(after), Text: statusChangeText(before, after, "")}, nil
 		}
-		return Event{Type: EventFile, By: routineActionActor, Action: "wrote", Path: TaskFile, Text: "定期タスクの実行結果を対応に照合しました。"}, nil
+		return Event{Type: EventFile, By: routineActionActor, Action: "wrote", Path: TaskFile, Text: "定期タスクの実行結果を、対応の一覧に反映しました。"}, nil
 	})
 	return t, err
 }
@@ -268,7 +269,7 @@ func applyRoutineObservation(state *routineActionState, observation RoutineObser
 		active[action.Key] = true
 	}
 	for key, item := range state.Items {
-		if active[key] || observation.Shared && item.Last.After(observation.At) {
+		if active[key] || item.Last.After(observation.At) {
 			continue
 		}
 		if slices.Contains(observation.Resolved, key) || item.Technical && strings.HasPrefix(key, "run:") &&
@@ -279,6 +280,9 @@ func applyRoutineObservation(state *routineActionState, observation RoutineObser
 	}
 	for _, item := range observation.Actions {
 		if item.Key == "" || item.Text == "" {
+			continue
+		}
+		if resolved, ok := state.Resolved[item.Key]; ok && resolved.blocks(item, observation.At) {
 			continue
 		}
 		if previous, ok := state.Items[item.Key]; ok {

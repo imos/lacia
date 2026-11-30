@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/imos/lacia/internal/caller"
 	"github.com/imos/lacia/internal/request"
 	"github.com/imos/lacia/internal/task"
 	"github.com/imos/lacia/internal/testrecords"
@@ -178,13 +179,13 @@ func post(h http.Handler, target, origin string, form url.Values) *httptest.Resp
 
 func TestStatusChange(t *testing.T) {
 	store, h := setup(t)
-	if rec := post(h, "/tasks/T1002/status", "http://evil.example", url.Values{"status": {"done"}}); rec.Code != http.StatusForbidden {
+	if rec := post(h, "/tasks/T1002/status", "http://evil.example", url.Values{"status": {"done"}, "from": {"review"}}); rec.Code != http.StatusForbidden {
 		t.Errorf("cross-site post: %d", rec.Code)
 	}
 	if got, _ := store.Get("T1002"); got.Status != task.Review {
 		t.Fatalf("cross-site post changed the status to %s", got.Status)
 	}
-	rec := post(h, "/tasks/T1002/status", "http://example.com", url.Values{"status": {"done"}, "note": {"確認しました。"}})
+	rec := post(h, "/tasks/T1002/status", "http://example.com", url.Values{"status": {"done"}, "from": {"review"}, "version": {actionVersion(t, store, "T1002")}})
 	if rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), "/tasks/T1002?flash=") {
 		t.Errorf("post: %d %s", rec.Code, rec.Header().Get("Location"))
 	}
@@ -195,9 +196,16 @@ func TestStatusChange(t *testing.T) {
 	if rec := post(h, "/tasks/T1002/status", "", url.Values{"status": {"bogus"}}); rec.Code != http.StatusBadRequest {
 		t.Errorf("bad status: %d", rec.Code)
 	}
-	rec = post(h, "/tasks", "", url.Values{"area": {"personal"}, "title": {"Webから作るタスク"}})
-	if rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), "/tasks/T1003") {
-		t.Errorf("create: %d %s", rec.Code, rec.Header().Get("Location"))
+}
+
+func TestHomeHasNoTaskCreationForm(t *testing.T) {
+	_, h := setup(t)
+	_, body, _ := get(t, h, "/")
+	if strings.Contains(body, "home-new") || strings.Contains(body, `method="post" action="/tasks"`) {
+		t.Error("the home page still offers task creation")
+	}
+	if rec := post(h, "/tasks", "", url.Values{"area": {"personal"}, "title": {"Webから作るタスク"}}); rec.Code != http.StatusMethodNotAllowed {
+		t.Errorf("the former task creation route returned %d", rec.Code)
 	}
 }
 
@@ -337,44 +345,17 @@ func TestScheduleFileSeparatesSettingsFromMarkdown(t *testing.T) {
 	}
 }
 
-func TestScheduleFromTheTaskPage(t *testing.T) {
-	root := t.TempDir()
-	store, err := task.Open(testrecords.Init(t, root), "work")
-	if err != nil {
-		t.Fatal(err)
+func TestTaskPageShowsConditionsWithoutSettings(t *testing.T) {
+	_, h := setup(t)
+	const path = "/tasks/T1001"
+	as(t, h, caller.Caller{}, http.MethodPost, "/api"+path, `{"field":"resume_on","value":"2999-11-20"}`)
+	as(t, h, caller.Caller{}, http.MethodPost, "/api"+path, `{"field":"on_ready","value":"start"}`)
+	code, body, _ := get(t, h, path)
+	if code != http.StatusOK || !strings.Contains(body, "2999-11-20以降再開") {
+		t.Fatalf("task page does not show the saved condition: %d %s", code, body)
 	}
-	created, _ := store.Create(task.NewTask{Area: "work", Title: "あとで見るタスク"})
-	h, err := (&Server{Store: store}).Handler()
-	if err != nil {
-		t.Fatal(err)
-	}
-	post := func(form string) int {
-		req := httptest.NewRequest("POST", "/tasks/"+created.ID+"/schedule", strings.NewReader(form))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.Header.Set("Origin", "http://example.com")
-		req.Host = "example.com"
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
-		return rec.Code
-	}
-	if code := post("date=2026-11-19&time=15%3A00"); code != 303 {
-		t.Fatalf("status %d", code)
-	}
-	if got, _ := store.Get(created.ID); got.ReviewAt != "2026-11-19 15:00" || got.ResumeOn != "" {
-		t.Errorf("listed until then: %+v", got)
-	}
-	post("date=2026-11-20&time=&hide=1")
-	if got, _ := store.Get(created.ID); got.ResumeOn != "2026-11-20" || got.ReviewAt != "" {
-		t.Errorf("hidden until then: %+v", got)
-	}
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/tasks/"+created.ID, nil))
-	if !strings.Contains(rec.Body.String(), "2026-11-20以降要対応") || !strings.Contains(rec.Body.String(), "指定を外す") {
-		t.Errorf("task page:\n%s", rec.Body.String())
-	}
-	post("clear=1&date=")
-	if got, _ := store.Get(created.ID); got.ResumeOn != "" || got.ReviewAt != "" {
-		t.Errorf("cleared: %+v", got)
+	if strings.Contains(body, "着手の条件と、着手を自動で頼む設定") {
+		t.Error("the task page still shows the condition settings")
 	}
 }
 
@@ -453,7 +434,7 @@ func TestProjects(t *testing.T) {
 	}
 }
 
-func TestStartButtonForATaskThatBecameReady(t *testing.T) {
+func TestTaskThatBecameReadyCanStillBeRequested(t *testing.T) {
 	root := t.TempDir()
 	store, err := task.Open(testrecords.Init(t, root), "work")
 	if err != nil {
@@ -478,8 +459,8 @@ func TestStartButtonForATaskThatBecameReady(t *testing.T) {
 		h.ServeHTTP(rec, req)
 		return rec.Code, rec.Body.String()
 	}
-	if code, _ := do("POST", "/tasks/"+second.ID+"/after", "after="+first.ID); code != 303 {
-		t.Fatalf("after: %d", code)
+	if _, _, err := store.SetField(second.ID, "after", first.ID, ""); err != nil {
+		t.Fatal(err)
 	}
 	if _, home := do("GET", "/", ""); !strings.Contains(home, first.ID+"</a>終了後要対応") || strings.Contains(home, "着手を頼む") {
 		t.Errorf("home while waiting:\n%s", home)
@@ -489,12 +470,13 @@ func TestStartButtonForATaskThatBecameReady(t *testing.T) {
 		t.Fatalf("woken = %v", woken)
 	}
 	_, home := do("GET", "/", "")
-	review := home[strings.Index(home, `class="list review"`):]
-	if !strings.Contains(review[:strings.Index(review, "</section>")], "着手を頼む") {
-		t.Errorf("no start button under review:\n%s", home)
+	_, detail := do("GET", "/tasks/"+second.ID, "")
+	if !strings.Contains(home, "あとのタスク") || !strings.Contains(detail, "着手できるようになりました") ||
+		strings.Contains(home+detail, "着手を頼む") {
+		t.Error("the ready task lost its notice or shows a separate start button")
 	}
-	if code, _ := do("POST", "/tasks/"+second.ID+"/start", "back=home"); code != 303 {
-		t.Fatalf("start: %d", code)
+	if code, _ := do("POST", "/requests", url.Values{"task": {second.ID}, "text": {"このタスクに着手してください。"}}.Encode()); code != 303 {
+		t.Fatalf("task request: %d", code)
 	}
 	got, _ := store.Get(second.ID)
 	recent := queue.Recent(5, second.ID, false)
@@ -518,15 +500,6 @@ func TestTaskStartsByItselfWhenReady(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	post := func(url, form string) int {
-		req := httptest.NewRequest("POST", url, strings.NewReader(form))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.Header.Set("Origin", "http://example.com")
-		req.Host = "example.com"
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
-		return rec.Code
-	}
 	wake := func() {
 		for _, woken := range store.Wake(time.Now()) {
 			if woken.OnReady == task.OnReadyStart {
@@ -538,9 +511,7 @@ func TestTaskStartsByItselfWhenReady(t *testing.T) {
 	auto, _ := store.Create(task.NewTask{Area: "work", Title: "条件がそろったら着手するタスク"})
 	store.SetField(auto.ID, "after", first.ID, "")
 	store.SetField(auto.ID, "review_at", "2026-11-01 09:00", "")
-	if code := post("/tasks/"+auto.ID+"/on-ready", "start=1"); code != 303 {
-		t.Fatalf("on-ready: %d", code)
-	}
+	as(t, h, caller.Caller{}, http.MethodPost, "/api/tasks/"+auto.ID, `{"field":"on_ready","value":"start"}`)
 	wake()
 	if recent := queue.Recent(5, auto.ID, false); len(recent) != 0 {
 		t.Fatalf("asked before the other task closed: %v", recent)
@@ -553,6 +524,11 @@ func TestTaskStartsByItselfWhenReady(t *testing.T) {
 		t.Errorf("after waking: %+v, requests %v", got, recent)
 	}
 	if len(recent) == 1 {
+		for _, want := range []string{"補足（notes.md）", "許可が補足にあり", "確認待ちに戻してください", first.ID + " は取りやめ"} {
+			if !strings.Contains(recent[0].Text, want) {
+				t.Errorf("automatic start does not ask to check %q: %s", want, recent[0].Text)
+			}
+		}
 		// Only what Lacia answers shows in the chat: nobody said the words
 		// the server wrote.
 		if said := queue.Utterances(request.Chat, time.Time{}, 0); recent[0].ReplyTo != request.Chat || len(said) != 0 {

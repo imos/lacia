@@ -41,7 +41,7 @@ func TestRequestNeedsARegisteredDevice(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, to := range []string{"", "codex", "claude", "local", "local-codex", "local-claude", "desk-codex", "work", "work-codex", "../x"} {
-				if _, err := d.EnqueueRequest("tell-1", "chat-1", to, "", "prompt", time.Now()); err == nil {
+				if _, err := d.EnqueueRequest("tell-1", "chat-1", to, "", "prompt", OwnerInput{}, time.Now()); err == nil {
 					t.Errorf("here %q: %q was accepted", here, to)
 				}
 			}
@@ -63,27 +63,27 @@ func TestRequestNeedsARegisteredDevice(t *testing.T) {
 func TestRequestGoesOnlyToARegisteredPlace(t *testing.T) {
 	d, _, _ := setupDispatch(t)
 	for _, to := range []string{"", "codex", "work", "work-codex", "elsewhere-codex"} {
-		if _, err := d.EnqueueRequest("tell-1", "chat-1", to, "", "prompt", time.Now()); err == nil {
+		if _, err := d.EnqueueRequest("tell-1", "chat-1", to, "", "prompt", OwnerInput{}, time.Now()); err == nil {
 			t.Errorf("%q was accepted", to)
 		}
 	}
-	if _, err := d.EnqueueRequest("tell-1", "chat-1", "work-codex", "", "prompt", time.Now()); !errors.Is(err, ErrServerDestination) {
+	if _, err := d.EnqueueRequest("tell-1", "chat-1", "work-codex", "", "prompt", OwnerInput{}, time.Now()); !errors.Is(err, ErrServerDestination) {
 		t.Errorf("this server: %v", err)
 	}
 	if len(d.List("")) != 0 {
 		t.Fatalf("something waits: %+v", d.List(""))
 	}
 	for to, want := range map[string]string{"local": "local-codex", "local-claude": "local-claude"} {
-		e, err := d.EnqueueRequest("tell-"+to, "chat-1", to, "restricted", "prompt", time.Now())
+		e, err := d.EnqueueRequest("tell-"+to, "chat-1", to, "restricted", "prompt", OwnerInput{}, time.Now())
 		if err != nil || e.To != want || e.Device != "desk" || !e.Job.Side || e.Job.Profile != "restricted" || e.Status != WaitingConnection {
 			t.Errorf("%q: %+v %v", to, e, err)
 		}
 	}
-	again, err := d.EnqueueRequest("tell-local", "chat-1", "local", "", "another prompt", time.Now())
+	again, err := d.EnqueueRequest("tell-local", "chat-1", "local", "", "another prompt", OwnerInput{}, time.Now())
 	if err != nil || again.Prompt != "prompt" || len(d.List("")) != 2 {
 		t.Errorf("a repeated id: %+v %v", again, err)
 	}
-	if _, err := d.EnqueueRequest("tell-local", "chat-2", "local", "", "prompt", time.Now()); err == nil {
+	if _, err := d.EnqueueRequest("tell-local", "chat-2", "local", "", "prompt", OwnerInput{}, time.Now()); err == nil {
 		t.Error("an id was taken over by another request")
 	}
 }
@@ -100,7 +100,7 @@ func TestRequestRunsBesideScheduledJobs(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, id := range []string{"tell-1", "tell-2", "tell-3"} {
-		if _, err := d.EnqueueRequest(id, "chat-1", "local", "", "prompt", now.Add(time.Duration(i)*time.Millisecond)); err != nil {
+		if _, err := d.EnqueueRequest(id, "chat-1", "local", "", "prompt", OwnerInput{}, now.Add(time.Duration(i)*time.Millisecond)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -192,7 +192,7 @@ func TestRequestWaitsForTheConnectionAndRunsOnce(t *testing.T) {
 			RunConversation: func(context.Context, Execution, string) (string, error) { executed++; return "done", nil }}
 	}
 	w := newWorker()
-	if _, err := d.EnqueueRequest("tell-1", "chat-1", "local", "", "prompt", time.Now()); err != nil {
+	if _, err := d.EnqueueRequest("tell-1", "chat-1", "local", "", "prompt", OwnerInput{}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	for range 3 {
@@ -226,7 +226,7 @@ func TestInterruptedRequestIsNotRepeated(t *testing.T) {
 	drop := false
 	server := workerServer(t, d, &drop)
 	defer server.Close()
-	d.EnqueueRequest("tell-1", "chat-1", "local", "", "prompt", time.Now())
+	d.EnqueueRequest("tell-1", "chat-1", "local", "", "prompt", OwnerInput{}, time.Now())
 	state := filepath.Join(t.TempDir(), "worker.json")
 	executed := 0
 	ctx, cancel := context.WithCancel(context.Background())
@@ -252,9 +252,9 @@ func TestInterruptedRequestIsNotRepeated(t *testing.T) {
 func TestRequestExpires(t *testing.T) {
 	d, secret, cfg := setupDispatch(t)
 	now := time.Now()
-	d.EnqueueRequest("tell-old", "chat-1", "local", "", "prompt", now.Add(-RequestExpiry))
-	d.EnqueueRequest("tell-late", "chat-1", "local", "", "prompt", now.Add(-RequestExpiry))
-	d.EnqueueRequest("tell-new", "chat-1", "local", "", "prompt", now.Add(-RequestExpiry+time.Minute))
+	d.EnqueueRequest("tell-old", "chat-1", "local", "", "prompt", OwnerInput{}, now.Add(-RequestExpiry))
+	d.EnqueueRequest("tell-late", "chat-1", "local", "", "prompt", OwnerInput{}, now.Add(-RequestExpiry))
+	d.EnqueueRequest("tell-new", "chat-1", "local", "", "prompt", OwnerInput{}, now.Add(-RequestExpiry+time.Minute))
 	// It may not begin even before anyone noticed that it is over.
 	if err := d.Start("desk", "tell-late", strings.Repeat("c", 32), now); err == nil {
 		t.Error("an expired request began")
@@ -295,7 +295,7 @@ func TestWorkerStopsWhenAnOutcomeCannotBeSaved(t *testing.T) {
 	drop := false
 	server := workerServer(t, d, &drop)
 	defer server.Close()
-	d.EnqueueRequest("tell-1", "chat-1", "local", "", "prompt", time.Now())
+	d.EnqueueRequest("tell-1", "chat-1", "local", "", "prompt", OwnerInput{}, time.Now())
 	dir := t.TempDir()
 	state := stateFile(t, filepath.Join(dir, "worker.json"))
 	w := &Worker{Config: WorkerConfig{URL: server.URL, Device: "desk", SecretFile: secret, Root: t.TempDir()}, State: state,

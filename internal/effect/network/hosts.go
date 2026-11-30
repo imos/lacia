@@ -10,3 +10,7 @@ var hosts = []string{
 	"oauth2.googleapis.com", // Google's tokens, for the calendar
 	"www.googleapis.com",    // Google Calendar
 }
+
+// Only ALBPublicKey uses this regional HTTPS origin. It validates the region
+// and key ID before building the address, and never follows redirects.
+const albPublicKeyPrefix = "https://public-keys.auth.elb."

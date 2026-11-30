@@ -1,11 +1,13 @@
 package web
 
 import (
+	"html"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/imos/lacia/internal/caller"
 	"github.com/imos/lacia/internal/routine"
@@ -64,7 +66,7 @@ func TestRoutinePageShowsWhereTheDefinitionComesFrom(t *testing.T) {
 			t.Errorf("the page lacks %q", want)
 		}
 	}
-	if _, body, _ := get(t, h, "/routines"); !strings.Contains(body, "<td>システム</td>") {
+	if _, body, _ := get(t, h, "/routines"); !strings.Contains(body, "<div>システム</div>") {
 		t.Error("the list does not name the area")
 	}
 	if code, body, _ := get(t, h, "/api/routines/s0002/definition"); code != 200 || !strings.Contains(body, "足した本文です。") {
@@ -112,12 +114,10 @@ func TestRoutineTaskThroughTheAPI(t *testing.T) {
 		t.Fatalf("a routine that does not exist: %d %v", code, out)
 	}
 
-	if rec := post(h, "/tasks/S1011/status", "", map[string][]string{"status": {"done"}}); rec.Code != 400 || !strings.Contains(rec.Body.String(), "定期タスクのタスクの状態は") {
-		t.Fatalf("done from the page: %d %s", rec.Code, rec.Body.String())
+	if rec := post(h, "/tasks/S1011/status", "", map[string][]string{"status": {"done"}, "from": {"review"}}); rec.Code != 404 {
+		t.Fatalf("done from the regular task page: %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := post(h, "/tasks/S1011/status", "", map[string][]string{"status": {"review"}}); rec.Code != 303 {
-		t.Fatalf("review from the page: %d %s", rec.Code, rec.Body.String())
-	}
+	as(t, h, claude, http.MethodPost, "/api/tasks/S1011", `{"status":"review"}`)
 	if got, _ := s.Store.Get("S1011"); got.Status != task.Review {
 		t.Fatalf("status = %s", got.Status)
 	}
@@ -172,7 +172,7 @@ func TestRoutinePageWithoutATaskStartsWithReceipts(t *testing.T) {
 	if strings.Contains(body, `id="task"`) || strings.Contains(body, "タスク 待機") {
 		t.Fatalf("a routine without task.md shows a task part:\n%s", body)
 	}
-	at := sectionOrder(t, body, "<h1>", "次は", `id="receipts"`, "朝の結果です。", `id="definition"`, "共有の予定を確かめるための定期タスクです。", `id="records"`, "すべての範囲を確かめた記録はまだありません。", "実行の履歴")
+	at := sectionOrder(t, body, "<h1>", "次の予定は", `id="receipts"`, "朝の結果です。", `id="definition"`, "共有の予定を確かめるための定期タスクです。", `id="records"`, "すべての範囲を確かめた記録はまだありません。", "実行の履歴")
 	if !ascending(at) {
 		t.Fatalf("order = %v:\n%s", at, body)
 	}
@@ -203,7 +203,7 @@ func TestRoutinePageShowsItsTaskFirst(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("page %d: %s", code, body)
 	}
-	at := sectionOrder(t, body, "<h1>", "タスク 確認待ち", `id="task"`, "cluster-bの認証をやり直していただきます", `id="receipts"`, "朝の結果です。", `id="definition"`, "クラスタ操作コマンドの認証を確かめるための定期タスクです。", `id="records"`, "実行の履歴", "タスクと定義の変更の履歴", "定期タスクのタスクを作りました。")
+	at := sectionOrder(t, body, "<h1>", "<dt>用件</dt>", "完了にする</button>", `id="task"`, "cluster-bの認証をやり直していただきます", `id="receipts"`, "朝の結果です。", `id="definition"`, "クラスタ操作コマンドの認証を確かめるための定期タスクです。", `id="records"`, "実行の履歴", "タスクと定義の履歴", "定期タスクのタスクを作りました。")
 	if !ascending(at) {
 		t.Fatalf("order = %v:\n%s", at, body)
 	}
@@ -212,8 +212,7 @@ func TestRoutinePageShowsItsTaskFirst(t *testing.T) {
 		`<a href="/routines/S1011/files/artifacts/steps.md">認証の手順</a></li>`, // the link in the body
 		`<a href="/routines/S1011/receipts/3">受付3</a>`,
 		`<summary>補足</summary>`,
-		`<button name="status" value="waiting" class="primary">待機に戻す</button>`,
-		`<button name="status" value="doing" >進行中にする</button>`,
+		`<button name="status" value="waiting" class="primary">完了にする</button>`,
 		`action="/routines/S1011/status"`,
 		`href="/tasks/S1011/log"`,
 		"タスクの状態は変わりません。",
@@ -223,8 +222,10 @@ func TestRoutinePageShowsItsTaskFirst(t *testing.T) {
 		}
 	}
 
-	// The status buttons keep to the three statuses and come back here.
-	rec := post(h, "/routines/S1011/status", "", map[string][]string{"status": {"waiting"}})
+	// The one status button returns to waiting and comes back here.
+	item, _ := s.Store.Get("S1011")
+	version := task.RoutineReviewVersion(item, taskEvents(s.Store.Root(), item))
+	rec := post(h, "/routines/S1011/status", "", map[string][]string{"status": {"waiting"}, "version": {version}})
 	if rec.Code != 303 || !strings.HasSuffix(rec.Header().Get("Location"), "#task") || !strings.Contains(rec.Header().Get("Location"), "flash=") {
 		t.Fatalf("status: %d %v", rec.Code, rec.Header())
 	}
@@ -234,11 +235,11 @@ func TestRoutinePageShowsItsTaskFirst(t *testing.T) {
 	if rec := post(h, "/routines/S1011/status", "", map[string][]string{"status": {"done"}}); rec.Code != 400 {
 		t.Fatalf("done: %d", rec.Code)
 	}
-	if rec := post(h, "/routines/S1012/status", "", map[string][]string{"status": {"review"}}); rec.Code != 404 {
+	if rec := post(h, "/routines/S1012/status", "", map[string][]string{"status": {"waiting"}}); rec.Code != 404 {
 		t.Fatalf("a routine without a task: %d", rec.Code)
 	}
 	_, body, _ = get(t, h, "/routines/S1011")
-	if !strings.Contains(body, "タスク 待機") || !strings.Contains(body, `value="review" >確認待ちにする</button>`) {
+	if !strings.Contains(body, `<dt>用件</dt><dd>なし`) || strings.Contains(body, `action="/routines/S1011/status"`) {
 		t.Fatalf("waiting page:\n%s", body)
 	}
 
@@ -298,5 +299,64 @@ func TestRoutineTaskInReviewSharesTheRoutinesRowInTheActionList(t *testing.T) {
 	_, other, _ := get(t, h, "/routines/S1012")
 	if strings.Contains(other, "この定期タスクの「タスク」欄</a>") {
 		t.Fatalf("a routine without a task links to one:\n%s", other)
+	}
+}
+
+func TestHomeRoutineReviewAge(t *testing.T) {
+	s, h := setupAreaRoutine(t)
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, task.JST)
+	s.Now = func() time.Time { return now }
+	accepted := now.Add(-5 * time.Hour)
+	s.Routines.Now = func() time.Time { return accepted }
+	acceptRoutine(t, s, "S1011", "最初の受付")
+	accepted = now.Add(-time.Hour)
+	acceptRoutine(t, s, "S1011", "次の受付")
+	const id = `href="/routines/S1011">S1011</a>`
+	assertAge := func(at, label string) {
+		t.Helper()
+		code, home, _ := get(t, h, "/")
+		_, after, ok := strings.Cut(html.UnescapeString(home), id)
+		end := strings.Index(after, "</div>")
+		prefix := `<time class="task-age" datetime="` + at + `"`
+		if code != 200 || !ok || end < 0 || !strings.HasPrefix(after, prefix) ||
+			!strings.HasSuffix(after[:end], ">("+label+")</time>") {
+			t.Fatalf("routine age for %s (%s): %d %s", at, label, code, home)
+		}
+	}
+	assertAge("2026-11-30T07:00:00+09:00", "5.0時間前")
+	if _, err := s.Store.WriteDoc("S1011", task.TaskFile, routineTaskBody, "test"); err != nil {
+		t.Fatal(err)
+	}
+	item, _, err := s.Store.SetStatus("S1011", task.Review, "test", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(s.Store.Root(), item.Dir)
+	if err := os.Remove(filepath.Join(dir, task.HistoryFile)); err != nil {
+		t.Fatal(err)
+	}
+	for i, event := range []task.Event{
+		{Type: task.EventStatus, From: "waiting", To: "review"},
+		{Type: task.EventFile, Action: "wrote", Path: task.TaskFile},
+		{Type: task.EventNote, Text: "定期タスクの対応の通知を記録しました。"},
+	} {
+		at := now.Add(time.Duration(i-3) * time.Hour)
+		if err := task.AppendEvent(testDir(t, dir), task.HistoryFile, at, event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertAge("2026-11-30T07:00:00+09:00", "5.0時間前")
+	if _, err := s.Routines.Complete("S1011", routine.Completion{OperationID: "first", Actor: "test", Through: 1}); err != nil {
+		t.Fatal(err)
+	}
+	assertAge("2026-11-30T09:00:00+09:00", "3.0時間前")
+	s.RoutineActions = true
+	assertAge("2026-11-30T09:00:00+09:00", "3.0時間前")
+	if err := os.Remove(filepath.Join(dir, task.HistoryFile)); err != nil {
+		t.Fatal(err)
+	}
+	_, home, _ := get(t, h, "/")
+	if !strings.Contains(home, id+"</div>") {
+		t.Fatalf("unknown review age should be blank: %s", home)
 	}
 }

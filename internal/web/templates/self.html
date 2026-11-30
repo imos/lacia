@@ -40,7 +40,14 @@
 {{range .Nights}}<div class="exchange">
   <p class="meta">{{clock .At}} {{if .Accepted}}<span class="status req-done">書き直しました</span>{{else if .Skipped}}<span class="status">書き直す材料がなかったので、見送りました</span>{{else}}<span class="status req-failed">採用しませんでした</span>{{end}}{{if .Weekly}} 週に1度の見直し{{end}}</p>
   {{if .Summary}}<p class="asked">{{.Summary}}</p>{{end}}
-  {{if .Reason}}<p class="notice">{{.Reason}} 前の版を残しています。{{if .Draft}} <a href="/self/rejected/{{.Draft}}">採用しなかった案を読む</a>{{end}}</p>{{end}}
+  {{if .Shortened}}<details><summary>書き直しの前に短くした項目（{{len .Shortened}}件）</summary>
+  {{range .Shortened}}{{$s := .}}{{range .Before}}<p class="hint">{{if not $s.After}}省いた項目{{else if gt (len $s.Before) 1}}1つにする前{{else}}まとめ直す前{{end}}（{{chars .}}字）</p>
+  <p class="asked">{{.}}</p>
+  {{end}}{{if .After}}<p class="hint">{{if gt (len .Before) 1}}1つにしたあと{{else}}まとめ直したあと{{end}}（{{chars .After}}字）</p>
+  <p class="asked">{{.After}}</p>{{else}}<p class="hint">省いた理由</p>
+  <p class="asked">{{.Reason}}</p>{{end}}
+  {{end}}</details>{{end}}
+  {{if .Reason}}<p class="notice">{{.Reason}} 前の「わたしのこと」を残しています。{{if .Draft}} <a href="/self/rejected/{{.Draft}}">採用しなかった案を読む</a>{{end}}</p>{{end}}
   {{if .Sharing}}<p class="notice">{{.Sharing}}</p>{{end}}
 </div>{{else}}<p>書き直しの記録はまだありません。</p>{{end}}
 </section>

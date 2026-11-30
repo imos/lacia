@@ -17,7 +17,7 @@ import (
 // second request.
 func runAsk(args []string) error {
 	fs := commandFlags("ask")
-	resume := fs.String("resume", "", "再開する依頼のID。ご本人が窓口に直接送ったタスクの依頼で、状態が「結果不明」か「失敗」のときに使えます")
+	resume := fs.String("resume", "", "再開する依頼のID。窓口が持ち主から直接受け付けたタスクの依頼で、状態が「結果不明」か「失敗」のときに使えます")
 	taskID := fs.String("task", "", "対象のタスクのID")
 	area := fs.String("area", "", "この依頼でタスクを作るときの領域")
 	source := fs.String("source", "コマンド", "どこからの依頼か")

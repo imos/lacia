@@ -8,12 +8,14 @@
 | --- | --- |
 | `lacia task list`、`show`、`log` | タスクを読みます |
 | `lacia task new`、`set`、`field`、`note`、`attach`、`claim` | タスクを作り、状態を変え、履歴や成果物を足します |
+| `lacia task matters` | 定期タスクの現在の用件を読み、解決を確かめた用件を記録します |
 | `lacia task lint` | タスクの文章を点検します |
 | `lacia ask` | レイシアへ依頼を送ります |
 | `lacia chat` | Webのチャットのやり取りを読みます |
 | `lacia rules` | 会話が従う決まりを出します |
+| `lacia words check` | 聞きなじみのない言葉とたとえの言葉がある箇所を、言い換えの候補と一緒に表示します |
 | `lacia setup` | この端末を、レイシアを使える状態にそろえます。はじめは記録を作り、実行ファイルを置き、ログインのときにサーバーが起動するよう登録します。何度実行してもかまいません |
-| `lacia update`、`lacia uninstall` | `update`で、導入のときと同じ入口をもう1度実行して、新しい版にします。`uninstall`で、`lacia setup`が置いたものを消します。記録は残します |
+| `lacia update`、`lacia uninstall` | `update`で、導入のときと同じ方法で入れ直して、更新します。`uninstall`で、`lacia setup`が置いたものを消します。記録は残します |
 | `lacia init` | 記録のリポジトリーに、呼び名と、予定を読むアカウントを書きます |
 | `lacia codex`、`lacia claude` | 決まりと、きょうの状況を渡して、会話を起動します。記録の外で実行すると、記録の場所へ移って始めます |
 | `lacia codex-login` | 1つのサーバーの中で、ログインを分けてCodexを起動します |
@@ -22,11 +24,11 @@
 | `lacia docs` | 実行ファイルに入っている設計文書を読みます |
 | `lacia serve` | サーバーを動かします |
 | `lacia restart`、`lacia busy` | `restart --when-idle`で、処理が終わってからのサーバーの再起動を予約します。`busy`で、処理中の依頼や動いている会話がないかを調べます |
-| `lacia config`、`lacia version` | `config`で、サーバーの設定ごとに、いまの値と、その値を決めた場所を読みます。`version`で、版ともとになったコミットを読みます |
-| `lacia schedules`、`lacia todo` | 予約の定義を確かめ、`TODO.md`を作り直します。`lacia schedules S0002`のようにIDを付けると、その定期タスクの、いまの定義と出どころを表示します（[付属の定期タスク](design/schedules.md#付属の定期タスク)） |
+| `lacia config`、`lacia version` | `config`で、サーバーの設定ごとに、いまの値と、その値を決めた場所を読みます。`version`で、バージョンともとになったコミットを読みます |
+| `lacia schedules`、`lacia todo` | 予約の定義を確かめ、`TODO.md`を作り直します。`lacia schedules <定期タスクのID>`のようにIDを付けると、その定期タスクの、いまの定義と出どころを表示します（[付属の定期タスク](design/schedules.md#付属の定期タスク)） |
 | `lacia project note` | プロジェクトの履歴に書きます |
 | `lacia doctor` | 記録の形と、この端末の導入の状態を点検します。直さずに、誤りと、直すことを出します |
-| `lacia notice`、`lacia self` | `notice`で心が動いたことを書き留め、`self`でいまの記録と、次の書き直しに使う書き留めを読みます。`self improve`で、仕組みで直せそうなことの候補を読み、行き先を残します |
+| `lacia notice`、`lacia self` | `notice`で思っていたことと違ったこと、相手について見えたこと、気づいた手間、心が動いたことを書き留め、`self`でいまの記録と、次の書き直しに使う書き留めを読みます。`self improve`で、仕組みで直せそうなことの候補を読み、行き先を残します |
 | `lacia who` | この会話の名前と、いま動いている会話の一覧を表示します |
 | `lacia agent` | サーバーから通知用の情報を読み、登録済みの端末に届く予約と申し送りも受け取ります。macOSの通知アプリも、このコマンドを起動します |
 | `lacia peer`、`lacia handoff` | `peer`で相手のプロファイルに伝言を送り、`handoff`でタスクの側へ用件を引き継ぎます |

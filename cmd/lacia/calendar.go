@@ -15,7 +15,7 @@ func runCalendar(args []string) error {
 		return fmt.Errorf("lacia calendar listを指定してください")
 	}
 	fs := commandFlags("calendar list")
-	period := fs.String("period", "", "予定を読む期間です。きょうはtoday（既定）、あしたはtomorrow、きょうから7日間はweekを指定します")
+	period := fs.String("period", "", "予定を読む期間です。きょうはtoday（省いたときもこれです）、あしたはtomorrow、きょうから7日間はweekを指定します")
 	from := fs.String("from", "", "開始日（YYYY-MM-DD）")
 	until := fs.String("until", "", "終了日（YYYY-MM-DD、その日の予定は含みません）")
 	asJSON := fs.Bool("json", false, "取得状況と表示用の予定をJSONで出します")

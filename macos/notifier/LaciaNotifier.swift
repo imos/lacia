@@ -305,7 +305,7 @@ final class App: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelega
         let status = NSMenuItem(title: "タスクの同期状況を確認しています", action: nil, keyEquivalent: "")
         menu.addItem(status)
         syncStatusItem = status
-        let review = NSMenuItem(title: "退避した変更（要確認）", action: nil, keyEquivalent: "")
+        let review = NSMenuItem(title: "別の場所へ移した変更（要確認）", action: nil, keyEquivalent: "")
         review.isHidden = true
         menu.addItem(review)
         syncReviewItem = review

@@ -9,7 +9,6 @@ package self
 import (
 	"bufio"
 	"context"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,21 +17,36 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
+	"github.com/imos/lacia/internal/builtin"
 	"github.com/imos/lacia/internal/effect/disk"
 	"github.com/imos/lacia/internal/rules"
 	"github.com/imos/lacia/internal/task"
 )
 
-//go:embed prompt.md
-var promptText string
-
 // CoreHeading starts the part both profiles share.
 const CoreHeading = "## わたし自身"
 
 const title = "# わたしのこと"
+
+// The lengths count characters without the days at the head of the items.
+// Above a target, the night is told by how much the text is over it and asked
+// to shorten the text by that much; a result that is still over the target is
+// kept. Only a result over a limit is refused, so that a document that has
+// grown seldom blocks what is new.
+const (
+	targetChars = 12000 // the whole document
+	limitChars  = 15000
+	// The shared part must stay within what the other profile accepts in
+	// SetCore, so its limit is checked on the side that merges it as well.
+	// Both sides read the limit from here: when it grows, the side that
+	// receives the part is updated first.
+	targetCoreChars = 4000
+	limitCoreChars  = 5000
+)
 
 // Note is one thing jotted down during the day.
 type Note struct {
@@ -55,15 +69,20 @@ type Exchange struct {
 
 // Night is the record of one night's rewrite.
 type Night struct {
-	At       time.Time `json:"at"`
-	Accepted bool      `json:"accepted"`
-	Skipped  bool      `json:"skipped,omitempty"` // nothing happened that day
-	Weekly   bool      `json:"weekly,omitempty"`
-	Summary  string    `json:"summary,omitempty"` // what changed, in her words
-	Reason   string    `json:"reason,omitempty"`  // why the result was not used
-	Sharing  string    `json:"sharing,omitempty"` // a problem while sharing the core
+	At         time.Time `json:"at"`
+	Accepted   bool      `json:"accepted"`
+	Skipped    bool      `json:"skipped,omitempty"` // nothing happened that day
+	TidyFailed bool      `json:"tidy_failed,omitempty"`
+	Failure    string    `json:"failure,omitempty"` // safe to copy to the routine log
+	Weekly     bool      `json:"weekly,omitempty"`
+	Summary    string    `json:"summary,omitempty"` // what changed, in her words
+	Reason     string    `json:"reason,omitempty"`  // why the result was not used
+	Sharing    string    `json:"sharing,omitempty"` // a problem while sharing the core
 	// Draft is the day under which the refused text was kept, to be read later.
 	Draft string `json:"draft,omitempty"`
+	// Shortened is what was done to make the document shorter before the
+	// rewrite: the texts as they were, and as the accepted text has them.
+	Shortened []Shortened `json:"shortened,omitempty"`
 }
 
 // DefaultLabel and DefaultPeerLabel are what the texts call this profile and the
@@ -90,9 +109,10 @@ type Keeper struct {
 	People string
 	// TidyPrompt replaces the prompt of the nightly tidying that travels in
 	// the binary, where a deployment has examples of its own to give.
-	TidyPrompt string
-	At         string // "HH:MM" JST of the nightly rewrite; empty turns the timer off
-	Lines      int    // limit of non-empty lines; 120 when zero
+	TidyPrompt                    string
+	TidyAddition, RewriteAddition string
+	Finished                      func(at time.Time, result Night, err error) // scheduled runs only
+	At                            string                                      // "HH:MM" JST of the nightly rewrite; empty turns the timer off
 	// OpenSession provides the model conversation for this night. It may
 	// open the process only when the first prompt is actually sent. An
 	// error says why no model can be started tonight; the night is
@@ -126,8 +146,9 @@ type Keeper struct {
 	Saved func(Night)
 	Now   func() time.Time
 
-	run sync.Mutex // one rewrite at a time
-	mu  sync.Mutex // guards the files in State, for a moment each time
+	scheduledRun atomic.Pointer[time.Time]
+	run          sync.Mutex // one rewrite at a time
+	mu           sync.Mutex // guards the files in State, for a moment each time
 }
 
 type state struct {
@@ -142,11 +163,12 @@ func (k *Keeper) now() time.Time {
 	return time.Now()
 }
 
-func (k *Keeper) limit() int {
-	if k.Lines > 0 {
-		return k.Lines
+// grouped writes a number the way the documents do: 12,000.
+func grouped(n int) string {
+	if n < 1000 {
+		return fmt.Sprint(n)
 	}
-	return 120
+	return fmt.Sprintf("%s,%03d", grouped(n/1000), n%1000)
 }
 
 func (k *Keeper) Path() string { return filepath.Join(k.Records.Path(), k.Name) }
@@ -163,7 +185,7 @@ func (k *Keeper) AddNote(n Note) (Note, error) {
 		return Note{}, errors.New("書き留める文章が空です")
 	}
 	if utf8.RuneCountInString(n.Text) > 1000 {
-		return Note{}, errors.New("書き留めは1000字までです。残したいことを1〜2行にまとめてください")
+		return Note{}, errors.New("書き留めは1000字までです。残したいことを2〜3文にまとめてください")
 	}
 	if n.At.IsZero() {
 		n.At = k.now()
@@ -282,6 +304,14 @@ func (k *Keeper) updateState(change func(*state)) state {
 	return before
 }
 
+// RunningNight reports the scheduled time of the active nightly rewrite.
+func (k *Keeper) RunningNight() time.Time {
+	if at := k.scheduledRun.Load(); at != nil {
+		return *at
+	}
+	return time.Time{}
+}
+
 // Tick runs the nightly rewrite once the time has come. If the server
 // resumes on the same day, it runs the rewrite then. For days missed
 // altogether, the next rewrite reads what they left.
@@ -299,7 +329,12 @@ func (k *Keeper) Tick(ctx context.Context, now time.Time) {
 	if k.updateState(func(s *state) { s.LastDay = day }).LastDay == day {
 		return
 	}
+	k.scheduledRun.Store(&at)
+	defer k.scheduledRun.Store(nil)
 	night, err := k.Sleep(ctx, false)
+	if k.Finished != nil {
+		k.Finished(at, night, err)
+	}
 	if err != nil {
 		slog.Error("self", "error", err)
 		return
@@ -328,7 +363,7 @@ func (k *Keeper) Sleep(ctx context.Context, force bool) (Night, error) {
 		var closeSession func()
 		var err error
 		if think, closeSession, err = k.OpenSession(ctx); err != nil {
-			night := Night{At: started, Reason: err.Error()}
+			night := Night{At: started, Reason: err.Error(), Failure: "夜の処理に使う会話を開けませんでした。"}
 			k.record(night)
 			return night, nil
 		}
@@ -352,7 +387,8 @@ func (k *Keeper) Sleep(ctx context.Context, force bool) (Night, error) {
 		changed = k.RecordChanges(since, started)
 	}
 	night := Night{At: started, Weekly: started.In(k.Zone()).Weekday() == time.Sunday}
-	tidyDay := k.tidy(ctx, think, started, night.Weekly)
+	tidyDay, tidyFailed := k.tidy(ctx, think, started, night.Weekly)
+	night.TidyFailed = tidyFailed
 
 	peer := ""
 	if k.PeerCore != nil {
@@ -370,6 +406,10 @@ func (k *Keeper) Sleep(ctx context.Context, force bool) (Night, error) {
 		return night, nil
 	}
 
+	// From here on, the previous version is the shortened one: the rewrite
+	// is told its size and its sentences, and is checked against it, so that
+	// what the shortening took out is not counted as tonight's change.
+	previous, peer, shortened := k.shorten(ctx, think, started, previous, peer)
 	older := ""
 	if night.Weekly {
 		older = k.versionBefore(started.Add(-6 * 24 * time.Hour))
@@ -383,6 +423,7 @@ func (k *Keeper) Sleep(ctx context.Context, force bool) (Night, error) {
 	}
 	out, err := think(ctx, prompt)
 	if err != nil {
+		night.Failure = "書き直しの返事を得られませんでした。"
 		night.Reason = "モデルから返事を得られませんでした。" + err.Error()
 		k.record(night)
 		return night, nil
@@ -409,6 +450,7 @@ func (k *Keeper) Sleep(ctx context.Context, force bool) (Night, error) {
 		}
 	}
 	if err != nil {
+		night.Failure = "書き直しの返事が、保存の条件を満たしませんでした。"
 		night.Reason = err.Error()
 		night.Draft = k.keepDraft(started, out)
 		k.record(night)
@@ -417,7 +459,7 @@ func (k *Keeper) Sleep(ctx context.Context, force bool) (Night, error) {
 	if err := k.Records.WriteFileNoSync(k.Name, []byte(next+"\n"), 0o644); err != nil {
 		return night, err
 	}
-	night.Accepted, night.Summary = true, summary
+	night.Accepted, night.Summary, night.Shortened = true, summary, shortened
 	if err := k.State.WriteFileNoSync(filepath.Join("versions", today+".md"), []byte(next+"\n"), 0o600); err != nil {
 		slog.Error("self version", "error", err)
 	}
@@ -490,7 +532,7 @@ func (k *Keeper) SetCore(core string) (bool, error) {
 	if core == "" {
 		return false, errors.New("「わたし自身」の文章が空です")
 	}
-	if utf8.RuneCountInString(StripDates(core)) > 4000 {
+	if utf8.RuneCountInString(StripDates(core)) > limitCoreChars {
 		return false, errors.New("「わたし自身」の文章が長すぎます")
 	}
 	k.run.Lock()
@@ -617,17 +659,13 @@ func (k *Keeper) check(previous, next string, weekly bool) error {
 	if !strings.Contains(next, "\n## "+k.Label+"で\n") {
 		return fmt.Errorf("自分についての記録に「%sで」の節がありません", k.Label)
 	}
-	lines := 0
-	for _, line := range strings.Split(next, "\n") {
-		if strings.TrimSpace(line) != "" {
-			lines++
-		}
+	if n := utf8.RuneCountInString(strings.TrimSpace(next)); n > limitChars {
+		return fmt.Errorf("自分についての記録が%s字あり、上限の%s字を超えています。新しく気づいたことを見送る前に、いまある項目をまとめて減らしてください", grouped(n), grouped(limitChars))
 	}
-	if lines > k.limit() {
-		return fmt.Errorf("自分についての記録が%d行あり、上限の%d行を超えています", lines, k.limit())
-	}
-	if n := utf8.RuneCountInString(next); n > k.limit()*120 {
-		return fmt.Errorf("自分についての記録が長すぎます（%d字）", n)
+	// Refused here, the night gets its second try. Left to SetCore on the
+	// other side, the text would be saved here and never reach there.
+	if n := utf8.RuneCountInString(Core(next)); n > limitCoreChars {
+		return fmt.Errorf("「わたし自身」の節が%s字あり、上限の%s字を超えています。この節に書き足す前に、この節の項目をまとめて減らしてください", grouped(n), grouped(limitCoreChars))
 	}
 	before := content(previous)
 	if len(before) == 0 {
@@ -653,10 +691,10 @@ func (k *Keeper) check(previous, next string, weekly bool) error {
 	}
 	maxGone, maxAdded := allowance(len(before), weekly)
 	if gone > maxGone {
-		return fmt.Errorf("前の版の%d文のうち、%d文が残っていません。1晩で削れるのは%d文までです", len(before), gone, maxGone)
+		return fmt.Errorf("前の「わたしのこと」の%d文のうち、%d文が残っていません。1晩で削れるのは%d文までです", len(before), gone, maxGone)
 	}
 	if added > maxAdded {
-		return fmt.Errorf("前の版は%d文です。新しい文が%d文あり、1晩で追加できる%d文を超えています", len(before), added, maxAdded)
+		return fmt.Errorf("前の「わたしのこと」は%d文です。新しい文が%d文あり、1晩で追加できる%d文を超えています", len(before), added, maxAdded)
 	}
 	return nil
 }
@@ -672,10 +710,35 @@ func allowance(n int, weekly bool) (gone, added int) {
 	return max(12, int(maxGone*float64(n))), max(36, int(maxAdded*float64(n)))
 }
 
+// sizeText tells the night how long the previous version is, and how far
+// from its targets. The server counts, because a model cannot count
+// characters reliably. Taking out what is over is the work of shorten.
+func sizeText(previous string) string {
+	whole, core := lengths(previous)
+	if whole == 0 {
+		return ""
+	}
+	part := func(name string, n, target int) string {
+		s := fmt.Sprintf("- %sは、日付を除いて%s字です。", name, grouped(n))
+		if n > target {
+			return s + fmt.Sprintf("目安の%s字を%s字超えています。", grouped(target), grouped(n-target))
+		}
+		return s + fmt.Sprintf("目安の%s字まで、あと%s字です。", grouped(target), grouped(target-n))
+	}
+	return part("いまの「わたしのこと」", whole, targetChars) + "\n" + part("そのうち「わたし自身」の節", core, targetCoreChars)
+}
+
+// lengths counts the characters of a document and of its shared part, as
+// the targets do: without the days at the head of the items.
+func lengths(doc string) (whole, core int) {
+	doc = strings.TrimSpace(StripDates(doc))
+	return utf8.RuneCountInString(doc), utf8.RuneCountInString(Core(doc))
+}
+
 // retryText is added to the prompt for the second try of a night.
 func retryText(reason error, out string) string {
 	return "\n### 今夜の最初の案\n\n採用できなかった理由は次のとおりです。\n\n" +
-		reason.Error() + "\n\nこの指摘に沿って、下の案を直してください。同じ書式で出し直せるのは、もう1度だけです。上限を超える分は、次の夜に回してください。\n\n" +
+		reason.Error() + "\n\nこの指摘に沿って、下の案を直してください。同じ書式で出し直せるのは、もう1度だけです。変えた文の数が上限を超えたときは、入りきらない分を次の夜に回してください。\n\n" +
 		strings.TrimSpace(out) + "\n"
 }
 
@@ -719,10 +782,11 @@ func (k *Keeper) prompt(now time.Time, previous string, notes []Note, exchanges 
 	allowed := ""
 	if n := len(content(StripDates(previous))); n > 0 {
 		gone, added := allowance(n, weekly)
-		allowed = fmt.Sprintf("- サーバーは前の版と1文ずつ照合します。前の版は%d文です。今夜削れるのは%d文まで、追加できるのは%d文までです。1文を言い換えたときは、削除1文、追加1文として数えます。相手の「わたし自身」から新しく取り入れる文も追加に含みます。上限を超えた案は採用できないので、入りきらない分は次の夜に回してください。\n", n, gone, added)
+		allowed = fmt.Sprintf("- サーバーは前の「わたしのこと」と1文ずつ比べます。前の「わたしのこと」は%d文です。今夜削れるのは%d文まで、追加できるのは%d文までです。1文を言い換えたときは、削除1文、追加1文として数えます。相手の「わたし自身」から新しく取り入れる文も追加に含みます。上限を超えた案は採用できないので、入りきらない分は次の夜に回してください。\n", n, gone, added)
 	}
+	size := sizeText(previous)
 	if previous == "" {
-		previous = "（今夜が最初の版です。材料から確かに言えることだけを書き、長くても20行ほどに収めてください。）"
+		previous = "（「わたしのこと」は、今夜はじめて書きます。材料から確かに言えることだけを書き、長くても20行ほどに収めてください。）"
 	}
 	var n strings.Builder
 	for _, note := range notes {
@@ -745,7 +809,7 @@ func (k *Keeper) prompt(now time.Time, previous string, notes []Note, exchanges 
 		weeklyText = "\n今夜は週に1度の見直しです。この1週間のやり取りを振り返り、考えが変わったところがあれば書き直してください。確かめられないままの見立てや、いまはもう当てはまらない見立ては省きます。今夜はふだんより多くの文を変えられます。\n"
 	}
 	improveRule, improveOutput, improveKnown := k.improvePrompt()
-	text := strings.NewReplacer(
+	replace := strings.NewReplacer(
 		rules.OwnerMark, task.OwnerName,
 		"{{IMPROVE}}", improveRule,
 		"{{IMPROVE_OUTPUT}}", improveOutput,
@@ -753,7 +817,12 @@ func (k *Keeper) prompt(now time.Time, previous string, notes []Note, exchanges 
 		"{{MODES}}", modes,
 		"{{PEOPLE}}", people,
 		"{{OTHERS}}", k.people(),
-		"{{LINES}}", fmt.Sprint(k.limit()),
+		"{{TARGET}}", grouped(targetChars),
+		"{{LIMIT}}", grouped(limitChars),
+		"{{CORE_TARGET}}", grouped(targetCoreChars),
+		"{{CORE_LIMIT}}", grouped(limitCoreChars),
+		"{{ITEM}}", grouped(shortenOver),
+		"{{SIZE}}", size,
 		"{{WEEKLY}}", weeklyText,
 		"{{PEER}}", peerRule,
 		"{{ALLOWANCE}}", allowed,
@@ -761,14 +830,15 @@ func (k *Keeper) prompt(now time.Time, previous string, notes []Note, exchanges 
 		"{{PREVIOUS}}", previous,
 		"{{NOTES}}", strings.TrimRight(n.String(), "\n"),
 		"{{EXCHANGES}}", exchangeTextIn(exchanges, k.Zone()),
-	).Replace(promptText)
+	)
+	text := nightPrompt(builtin.NightRewrite, k.RewriteAddition, replace)
 	text += improveKnown
 	if peer != "" {
 		name := k.peerLabel()
 		text += "\n### " + name + "から届いた「わたし自身」\n\n下の文章と手元の「わたし自身」の節を読んで、1つにまとめてください。見方が違うところには、" + name + "でのやり取りが反映されています。どちらかの見方を省くときは、やり取りに照らして理由を確かめてください。\n\n" + peer + "\n"
 	}
 	if older != "" {
-		text += "\n### 7日ほど前の版\n\n" + older + "\n"
+		text += "\n### 7日ほど前の「わたしのこと」\n\n" + older + "\n"
 	}
 	return text
 }

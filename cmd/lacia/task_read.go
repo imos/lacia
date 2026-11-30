@@ -96,8 +96,13 @@ func (c *taskCommand) lint() error {
 		fmt.Println("再開条件の登録状況を確かめられませんでした。", waitingErr)
 		count++
 	}
+	edits := copyEditWarnings(c.dir, targets...)
 	for _, t := range targets {
 		if advice := waitingWarnings[t.ID]; advice != "" {
+			fmt.Printf("%s: %s\n", t.ID, advice)
+			count++
+		}
+		if advice := edits[t.ID]; advice != "" {
 			fmt.Printf("%s: %s\n", t.ID, advice)
 			count++
 		}

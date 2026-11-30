@@ -17,7 +17,8 @@ import (
 // routineChanges is what the owner has been told of the routines that come
 // with lacia. It is kept outside Git, next to the rest of the server's state.
 type routineChanges struct {
-	Told        []string          `json:"told,omitempty"`        // keys of schedule.Note
+	Told        []string          `json:"told,omitempty"` // keys of schedule.Note
+	NightLocal  string            `json:"night_local,omitempty"`
 	Definitions map[string]string `json:"definitions,omitempty"` // as they were at the last start
 }
 
@@ -57,6 +58,13 @@ func (s *serveRun) tellRoutineChanges(now time.Time) error {
 		}
 		state.Definitions[id] = text
 	}
+	if def := s.server.NightDefinition; def != nil {
+		if text := def.NightLocalText(); text != state.NightLocal {
+			changed = append(changed, task.NightRoutineID)
+			found = append(found, "- 夜の処理（S0001）のroutine.local.mdが変わりました。実際の設定は`lacia schedules S0001`で確かめられます。変更した箇所は、次のとおりです。\n\n"+changedLines(state.NightLocal, text))
+			state.NightLocal = text
+		}
+	}
 	if len(found) > 0 {
 		r := request.Request{ID: "builtin-" + now.UTC().Format("20060102-150405"), Kind: request.System, Source: routineChangesSource, Text: s.routineChangesText(found)}
 		if !s.store.KeepsTasks() && s.peerURL == "" && !s.server.DoorOnly {
@@ -71,7 +79,11 @@ func (s *serveRun) tellRoutineChanges(now time.Time) error {
 		return err
 	}
 	for _, id := range changed {
-		if err := s.store.LogRoutine(id, task.Event{Type: task.EventNote, By: "サーバー", Text: "本体の定義が変わりました（サーバーの版：" + cmp.Or(s.server.Version, "不明") + "）。"}); err != nil {
+		text := "本体の定義が変わりました（サーバーのバージョン：" + cmp.Or(s.server.Version, "不明") + "）。"
+		if id == task.NightRoutineID {
+			text = "夜の処理のroutine.local.mdが変わりました。"
+		}
+		if err := s.store.LogRoutine(id, task.Event{Type: task.EventNote, By: "サーバー", Text: text}); err != nil {
 			return err
 		}
 	}
@@ -91,7 +103,7 @@ func (s *serveRun) routineChangesText(found []string) string {
 	if !s.store.KeepsTasks() {
 		tell = "この記録はタスクを持たないので、相手のプロファイルがあれば、`lacia handoff`で引き継ぎます。なければ、この依頼への返事で伝えます。"
 	}
-	return "付属の定期タスクについて、" + task.OwnerName + "に伝えることがないかを確かめてください。版が新しくなったときと、記録の定期タスクが変わったときに、サーバーが1度だけ知らせます。\n\n## 見つかったこと\n\n" +
+	return "付属の定期タスクについて、" + task.OwnerName + "に伝えることがないかを確かめてください。サーバーが更新されたときと、記録の定期タスクが変わったときに、サーバーが1度だけ知らせます。\n\n## 見つかったこと\n\n" +
 		strings.Join(found, "\n") + "\n\n## 伝え方\n\n" + tell +
 		"先に、同じ用件のタスクや、お返事がすでにないかを確かめ、あれば重ねてうかがいません。お返事をいただくまで、定期タスクは変えません。伝えることがなければ、「報告はありません。」と答えてください。\n"
 }

@@ -86,7 +86,7 @@ func TestRulesNoticeFollowsConversationVersion(t *testing.T) {
 	for _, current := range []rules.Revision{one, two, two, one, one} {
 		writeRulesNotice(notices, "conversation.json", one, current, &stderr)
 	}
-	if got := strings.Count(stderr.String(), "決まりの版が変わりました"); got != 2 {
+	if got := strings.Count(stderr.String(), "決まりが変わりました"); got != 2 {
 		t.Fatalf("wanted one notice for the change and one for the rollback, got %d: %q", got, stderr.String())
 	}
 }

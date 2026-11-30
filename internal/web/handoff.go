@@ -26,12 +26,12 @@ func (s *Server) trusted(r *http.Request) bool {
 	if s.Site == "" && !s.DoorOnly {
 		return true
 	}
-	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
-		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
-			return true
-		}
-	}
-	return s.Site != "" && s.throughSite(r)
+	return loopbackPeer(r) || s.Site != "" && s.throughSite(r)
+}
+
+func loopbackPeer(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	return err == nil && net.ParseIP(host).IsLoopback()
 }
 
 // throughSite compares the request host with the configured browser

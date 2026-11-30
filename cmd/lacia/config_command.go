@@ -61,7 +61,7 @@ func runConfig(args []string) error {
 	}
 	fmt.Printf("端末の設定: %s\n記録の設定: %s\n道具の置き場所: %s\n\n", machine, recordsFile, home.Dir(os.Getenv))
 	fmt.Printf("会話の道具\n  %s\n\n夜の処理\n  %s\n  これは、いまのシェルのPATHでClaude CodeとCodexを探した結果です。サーバーは、サーバーのPATHで探します。\n", agentsSummary(c), nightSummary(c))
-	fmt.Print("\n値のあとのかっこは、その値を決めた場所です。かっこのない値は、既定のままです。\n")
+	fmt.Print("\n値のあとのかっこは、その値を決めた場所です。かっこのない値は、指定がないときの値です。\n")
 	group := ""
 	for _, s := range serveSettings {
 		if s.group != group {
@@ -84,7 +84,7 @@ func runConfig(args []string) error {
 }
 
 func oldPlacesText(moves []string) string {
-	return "端末の設定を、以前の版の置き場所から読んでいます。いまのままでも動きます。次のコマンドで、新しい置き場所（~/.lacia）へ移せます。\n  " + strings.Join(moves, "\n  ")
+	return "端末の設定を、以前のバージョンの置き場所から読んでいます。いまのままでも動きます。次のコマンドで、新しい置き場所（~/.lacia）へ移せます。\n  " + strings.Join(moves, "\n  ")
 }
 
 // noticeOldPlaces tells once, on a terminal, that the settings of the

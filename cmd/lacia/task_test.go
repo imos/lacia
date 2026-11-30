@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/imos/lacia/internal/effect/program"
 	"github.com/imos/lacia/internal/task"
 )
 
@@ -26,6 +28,82 @@ func TestResumeReminderOnlyWhenNotBeingWorkedOn(t *testing.T) {
 			t.Errorf("%s: reminder does not give the command: %q", status, line)
 		}
 	}
+}
+
+func TestBodyReminderFollowsNotesWhenNotBeingWorkedOn(t *testing.T) {
+	t.Setenv("LACIA_API", "")
+	t.Setenv("LACIA_TASKS", "")
+	root := t.TempDir()
+	taskMirrorFixture(t, root, false)
+	const reminder = "「次にすること」と「今回したこと」も直してください"
+	for _, args := range [][]string{
+		{"note", "--root", root, "T1001", "案をお伝えしました。"},
+		{"set", "--root", root, "T1001", "doing"},
+		{"note", "--root", root, "T1001", "作業を続けています。"},
+	} {
+		out, _, err := captureMirrorTask(t, args...)
+		if want := args[4] == "案をお伝えしました。"; err != nil || strings.Contains(out, reminder) != want {
+			t.Errorf("%v = %q, %v, want the reminder = %v", args, out, err, want)
+		}
+	}
+	if line := bodyReminder(task.Task{ID: "S1001", Status: task.Waiting, Routine: true}); line != "" {
+		t.Errorf("a routine between runs got %q", line)
+	}
+}
+
+// A copy that was edited directly looks saved, but the server never sees it.
+func TestEditsInAReadOnlyCopyAreReported(t *testing.T) {
+	t.Setenv("LACIA_TASKS", "")
+	mirror := t.TempDir()
+	dir := taskMirrorFixture(t, mirror, false)
+	git := func(args ...string) {
+		t.Helper()
+		if _, err := program.Git().Output(context.Background(), mirror, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("init", "-q")
+	git("config", "remote.origin.pushurl", "disabled://lacia-local-readonly")
+	git("add", "-A")
+	git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "test")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(updateReply{Changed: true, Task: task.Task{ID: "T1001", Status: task.Review, Dir: "areas/work/tasks/2026-11/T1001"}})
+	}))
+	defer server.Close()
+	t.Setenv("LACIA_API", server.URL)
+	const warning = "この書き換えはサーバーに届いていません"
+	check := func(want ...string) {
+		t.Helper()
+		lint, _, _ := captureMirrorTask(t, "lint", "--root", mirror, "T1001")
+		_, set, err := captureMirrorTask(t, "set", "--root", mirror, "T1001", "review")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, out := range []string{lint, set} {
+			if strings.Contains(out, warning) != (len(want) > 0) {
+				t.Errorf("warning in %q, want it for %v", out, want)
+			}
+			for _, name := range want {
+				if !strings.Contains(out, name+"が") && !strings.Contains(out, name+"と") {
+					t.Errorf("%q does not name %s", out, name)
+				}
+			}
+		}
+	}
+	check()
+	if err := os.WriteFile(filepath.Join(dir, task.NotesFile), []byte("# T1001の補足\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check(task.NotesFile)
+	data, _ := os.ReadFile(filepath.Join(dir, task.TaskFile))
+	if err := os.WriteFile(filepath.Join(dir, task.TaskFile), append(data, "書き足しました。\n"...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check(task.TaskFile, task.NotesFile)
+
+	// The same edits are the way to write where the records can be written.
+	git("config", "--unset", "remote.origin.pushurl")
+	check()
 }
 
 func TestTaskWriteSavesLocallyOrThroughTheServer(t *testing.T) {

@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -75,6 +76,56 @@ func (s *Server) accept(req request.Request, area string) (request.Request, bool
 	return saved, created, err
 }
 
+// FinishRoutineRequest mirrors new results to the routine history. The
+// exchange remains the source for full replies and for older requests.
+func (s *Server) FinishRoutineRequest(finished request.Request) {
+	if !task.ValidRoutineID(finished.TaskID) || finished.DiscordMail || finished.DiscordReviewReply {
+		return
+	}
+	original := finished
+	if finished.Kind != request.User {
+		if finished.Status != request.Done || finished.ReplyStage != request.ReplyResult {
+			return
+		}
+		var ok bool
+		original, ok = s.Requests.OriginalUserRequest(finished)
+		if !ok {
+			return
+		}
+	}
+
+	text := "依頼が済みました。"
+	switch finished.Status {
+	case request.Done:
+		ex := s.Requests.Exchanges([]request.Request{original})[0]
+		if ex.Result != nil {
+			if ex.Result.ID != finished.ID {
+				return
+			}
+		} else if ex.Label != "結果あり" && (original.ReplyStage != "" || len(ex.Notices) > 0) {
+			return
+		}
+		if line := summary(finished.Reply, 120); line != "" {
+			sentence, _, ends := strings.Cut(line, "。")
+			if ends {
+				line = sentence + "。"
+			}
+			text += line
+		}
+	case request.Failed:
+		text = "依頼の処理に失敗しました。"
+	case request.Unknown:
+		text = "依頼の結果を確かめられませんでした。"
+	default:
+		return
+	}
+	if err := s.Store.LogRoutineRequestResult(original.TaskID, original.ID, text); err != nil {
+		slog.Warn("routine request result", "task", original.TaskID, "request", original.ID, "error", err)
+		return
+	}
+	s.changed()
+}
+
 // findRequest finds a request in the queue. Where no queue is kept, there is
 // none to find.
 func (s *Server) findRequest(id string) (request.Request, bool) {
@@ -90,20 +141,17 @@ func (s *Server) ask(w http.ResponseWriter, r *http.Request) {
 		s.say(w, r)
 		return
 	}
-	saved, _, err := s.accept(request.Request{Source: "Web", TaskID: taskID, ReplyTo: request.Chat, Text: r.FormValue("text")}, "")
+	text := r.FormValue("text")
+	owner, proceed := s.verifyWebOwner(w, r, text)
+	if !proceed {
+		return
+	}
+	saved, _, err := s.accept(request.Request{Source: "Web", TaskID: taskID, ReplyTo: request.Chat, Text: text, WebOwner: owner}, "")
 	if err != nil {
 		s.fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	http.Redirect(w, r, "/tasks/"+saved.TaskID+"?flash="+url.QueryEscape("依頼を受け付けました。"+saved.TaskID+" は進行中です。"), http.StatusSeeOther)
-}
-
-func (s *Server) requests(w http.ResponseWriter, r *http.Request) {
-	if s.Requests == nil {
-		s.fail(w, http.StatusNotFound, "いまは依頼を受け付けていません。")
-		return
-	}
-	s.render(w, http.StatusOK, "requests", "やり取り", s.Requests.Exchanges(s.Requests.Recent(50, "", r.URL.Query().Get("all") != "")))
 }
 
 // resume never accepts replacement text or routing from the caller.
@@ -143,33 +191,6 @@ func (s *Server) resume(original, id, source string) (request.Request, bool, err
 		s.changed()
 	}
 	return saved, created, nil
-}
-
-func (s *Server) resumeRequest(w http.ResponseWriter, r *http.Request) {
-	sess, known := s.session(r)
-	if original, ok := s.findRequest(r.PathValue("id")); ok && s.floodStopped(w, original.TaskID, sess, known) {
-		return
-	}
-	saved, _, err := s.resume(r.PathValue("id"), "", "Web")
-	if err != nil {
-		s.fail(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	http.Redirect(w, r, "/requests/"+saved.ID, http.StatusSeeOther)
-}
-
-func (s *Server) requestDetail(w http.ResponseWriter, r *http.Request) {
-	if saved, ok := s.findRequest(r.PathValue("id")); ok {
-		related := []request.Request{saved}
-		for _, next := range s.Requests.Recent(0, saved.TaskID, false) {
-			if next.ResumeOf == saved.ID {
-				related = append(related, next)
-			}
-		}
-		s.render(w, http.StatusOK, "requests", "やり取り", s.Requests.Exchanges(related))
-		return
-	}
-	s.fail(w, http.StatusNotFound, "その依頼は見つかりません")
 }
 
 // apiAsk is the request form's API for commands and other clients.

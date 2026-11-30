@@ -55,7 +55,7 @@ func TestTidyWiringLogsTellsAndLetsGoOnlyAfterAnAnswer(t *testing.T) {
 
 	now := time.Date(2026, 11, 17, 3, 30, 0, 0, task.JST)
 	said := time.Date(2026, 11, 16, 19, 0, 0, 0, task.JST)
-	view := "<わたしのこと>\n# わたしのこと\n\nわたしのものの見方です。\n\n## わたし自身\n\n- 結論を先に聞きたい方だと考えています。\n\n## 家庭モードで\n\n- 短い返事が喜ばれるようです。\n</わたしのこと>\n<今夜変えたこと>\n最初の版です。\n</今夜変えたこと>\n"
+	view := "<わたしのこと>\n# わたしのこと\n\nわたしのものの見方です。\n\n## わたし自身\n\n- 結論を先に聞きたい方だと考えています。\n\n## 家庭モードで\n\n- 短い返事が喜ばれるようです。\n</わたしのこと>\n<今夜変えたこと>\nはじめて書きました。\n</今夜変えたこと>\n"
 	keeper := &self.Keeper{Records: testDir(t, root), Name: "memory/self.md", State: testDir(t, filepath.Join(state, "self")), Label: "家庭モード", ChatSide: true,
 		Now: func() time.Time { return now },
 		Think: func(_ context.Context, prompt string) (string, error) {

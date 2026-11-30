@@ -178,7 +178,7 @@ func receiveDiscordIn(bot pauser, queue *request.Queue, fam members, in discord.
 				if err != nil {
 					return false, err
 				}
-				text := fmt.Sprintf("%sからの発言が、きょう%d件を超えました。サーバーは%s（設定のタイムゾーン）まで、%sからの発言を受け付けません。このチャンネルで、ご本人を責めずに、発言の受け付けを止めたことと再開の時刻を短く伝えてください。あわせて、%sへ`lacia handoff`で知らせてください。",
+				text := fmt.Sprintf("%sからの発言が、きょう%d件を超えました。サーバーは%s（設定のタイムゾーン）まで、%sからの発言を受け付けません。このチャンネルで、発言した方を責めずに、発言の受け付けを止めたことと再開の時刻を短く伝えてください。あわせて、%sへ`lacia handoff`で知らせてください。",
 					m.Name, fam.DailyLimit, until.In(loc).Format("1月2日15:04"), m.Name, task.OwnerName)
 				_, _, err = queue.Add(request.Request{ID: "discord-limit-" + in.AuthorID + "-" + now.Format("20060102"), Kind: request.System,
 					Source: "Discordの受け付け", ReplyTo: "discord:" + in.Channel, Text: text})

@@ -26,7 +26,7 @@ func TestDesignDocuments(t *testing.T) {
 		{"/design/development-guide", `href="/design/development"`},
 		{"/design/rules", `id="記録の側での上書き"`},
 		{"/design/rules?view=source", `# 決まりと会話の起動`},
-		{"/design/rules", "版：test"},
+		{"/design/rules", "バージョン：test"},
 	} {
 		code, body, _ := get(t, h, check.url)
 		if code != http.StatusOK || !strings.Contains(body, check.want) {

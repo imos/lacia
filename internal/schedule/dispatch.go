@@ -20,6 +20,7 @@ const (
 	WaitingConnection = "waiting_connection"
 	QueuedLocal       = "queued"
 	WaitingAuth       = "waiting_auth"
+	WaitingProfile    = "waiting_profile"
 	Executing         = "running"
 	Completed         = "completed"
 	Unknown           = "unknown"
@@ -71,6 +72,8 @@ type Execution struct {
 	// Request is the chat request the execution was handed on from. Empty
 	// for an occurrence of a scheduled job.
 	Request string `json:"request,omitempty"`
+	// OwnerInput is the original text vouched for by the chat server.
+	OwnerInput string `json:"owner_input,omitempty"`
 
 	UnverifiedHandoffs []string `json:"unverified_handoffs,omitempty"`
 }
@@ -90,7 +93,7 @@ func (e Execution) StatusLabel() string {
 		return "停止中のため見送りました"
 	case QueuedLocal:
 		return "順番を待っています"
-	case "waiting_profile":
+	case WaitingProfile:
 		return "実行プロファイルに対応した端末を待っています"
 	case WaitingConnection:
 		return "接続を待っています"
@@ -219,10 +222,17 @@ const RequestExpiry = 24 * time.Hour
 // destination is the server that asks.
 var ErrServerDestination = errors.New("宛先はこのサーバーです。登録した端末の場所を指定してください。このサーバーでする作業は、いまの会話で進めてください")
 
+// OwnerInput carries only server-verified text. It is active while the
+// originating conversation is processing the chat request.
+type OwnerInput struct {
+	Text   string
+	Active bool
+}
+
 // EnqueueRequest hands a request from the chat to a registered device. A
 // destination that is not registered is refused, and nothing is kept.
 // Repeating the id returns what was kept the first time.
-func (d *Dispatch) EnqueueRequest(id, requestID, value, profile, prompt string, now time.Time) (Execution, error) {
+func (d *Dispatch) EnqueueRequest(id, requestID, value, profile, prompt string, owner OwnerInput, now time.Time) (Execution, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	to, device, err := d.Routing.Route(value)
@@ -238,7 +248,17 @@ func (d *Dispatch) EnqueueRequest(id, requestID, value, profile, prompt string, 
 		}
 		return e, nil
 	}
-	e := Execution{ID: id, Request: requestID, To: to.String(), Kind: to.Kind, Device: device, Prompt: prompt, Status: WaitingConnection, Queued: now,
+	if owner.Text != "" {
+		if !owner.Active {
+			return Execution{}, errors.New("端末へ引き継ぐには、現在対応中の発言を指定してください")
+		}
+		for _, previous := range d.data.Executions {
+			if previous.Request == requestID {
+				return Execution{}, errors.New("この発言はすでに端末へ引き継がれています。同じIDで結果を確かめてください")
+			}
+		}
+	}
+	e := Execution{ID: id, Request: requestID, OwnerInput: owner.Text, To: to.String(), Kind: to.Kind, Device: device, Prompt: prompt, Status: WaitingConnection, Queued: now,
 		Job: Job{Name: id, Title: "チャットからの依頼", To: to.String(), Profile: profile, Side: true}}
 	return e, d.update(func() { d.data.Executions[id] = e })
 }
@@ -264,10 +284,28 @@ func (d *Dispatch) Devices() map[string]DeviceStatus {
 }
 
 func (d *Dispatch) List(name string) []Execution {
+	return d.list(name, false)
+}
+
+func (d *Dispatch) ActiveRoutines() []Execution {
+	return d.list("", true)
+}
+
+func (d *Dispatch) list(name string, activeRoutine bool) []Execution {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	var out []Execution
 	for _, e := range d.data.Executions {
+		if activeRoutine {
+			switch e.Status {
+			case Executing, QueuedLocal, WaitingConnection, WaitingAuth:
+				if e.Request != "" {
+					continue
+				}
+			default:
+				continue
+			}
+		}
 		if name != "" && e.Job.Name != name && e.Job.OccurrenceName() != name {
 			continue
 		}
@@ -278,7 +316,7 @@ func (d *Dispatch) List(name string) []Execution {
 				e.Status = WaitingAuth
 			}
 			if e.Job.Profile != "" && !s.ExecutionProfiles {
-				e.Status = "waiting_profile"
+				e.Status = WaitingProfile
 			}
 		}
 		e.Claim = ""

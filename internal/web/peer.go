@@ -112,11 +112,15 @@ func (s *Server) apiInbox(w http.ResponseWriter, r *http.Request) {
 		if in.Task != "" {
 			text.WriteString(s.peerLabel() + "のタスク" + in.Task + "についての話です。")
 		}
+		replyPlace := "伝言の記録に保存され"
+		if in.Task != "" {
+			replyPlace = task.OwnerName + "のWebのタスク画面に表示され"
+		}
 		if in.Discord && s.Inbox.Discord != "" {
 			req.ReplyTo = s.Inbox.Discord
-			text.WriteString("あなたの返事は、" + task.OwnerName + "のWebの画面に表示され、Discordにも投稿されます。" + s.people() + "が読む文として書いてください。")
+			text.WriteString("あなたの返事は、" + replyPlace + "、Discordにも投稿されます。" + s.people() + "が読む文として書いてください。")
 		} else {
-			text.WriteString("あなたの返事は、" + task.OwnerName + "のWebの画面（" + s.peerLabel() + "）に表示されます。Discordには投稿されません。")
+			text.WriteString("あなたの返事は、" + replyPlace + "ます。Discordには投稿されません。")
 		}
 		text.WriteString("\n\n")
 	}
@@ -309,25 +313,6 @@ func (s *Server) apiPeer(w http.ResponseWriter, r *http.Request) {
 
 func newMessageID() string { return "m-" + request.NewToken() }
 
-type peerData struct {
-	Up    bool // the chat side's server answered just now
-	Told  []request.Request
-	Flash string
-}
-
-// peerPage is the page for talking to the chat side.
-func (s *Server) peerPage(w http.ResponseWriter, r *http.Request) {
-	if s.Peer == nil {
-		s.fail(w, http.StatusNotFound, s.peerLabel()+"へ伝える設定は、このサーバーにはありません。")
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
-	defer cancel()
-	up := call(ctx, s.Peer.Client, http.MethodGet, s.Peer.URL+"/healthz", nil, nil) == nil
-	data := peerData{Up: up, Told: s.told(30, ""), Flash: r.URL.Query().Get("flash")}
-	s.render(w, http.StatusOK, "peer", s.peerLabel(), data)
-}
-
 // tellPeer passes on what the user typed, as written. Only a page reached
 // through the public address may speak as the user.
 func (s *Server) tellPeer(w http.ResponseWriter, r *http.Request) {
@@ -340,16 +325,16 @@ func (s *Server) tellPeer(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, http.StatusBadRequest, "伝える文章を入力してください。")
 		return
 	}
-	back := "/peer"
 	taskID := strings.TrimSpace(r.FormValue("task"))
-	if taskID != "" {
-		back = "/tasks/" + taskID
+	if taskID == "" {
+		s.fail(w, http.StatusBadRequest, "伝言を送るタスクを指定してください。")
+		return
 	}
 	flash := s.peerLabel() + "のレイシアへ伝えました。"
 	if _, err := s.tell(r.Context(), message{ID: newMessageID(), Kind: FromUser, Text: text, Task: taskID, Discord: r.FormValue("discord") != ""}); err != nil {
 		flash = err.Error()
 	}
-	http.Redirect(w, r, back+"?flash="+url.QueryEscape(flash), http.StatusSeeOther)
+	http.Redirect(w, r, "/tasks/"+taskID+"?flash="+url.QueryEscape(flash), http.StatusSeeOther)
 }
 
 // apiTellPeer is for the task side's Lacia, through the lacia command. What
@@ -395,7 +380,7 @@ func (s *Server) apiToldPeer(w http.ResponseWriter, r *http.Request) {
 // statusChanged tells the chat side at once when a task it handed over was
 // closed, so that it can tell whoever asked. It is tried once; when it fails,
 // the task's log says so, and the chat side can still ask.
-func (s *Server) statusChanged(t task.Task) {
+func (s *Server) statusChanged(t task.Task, operation string) {
 	if s.Peer == nil || s.Requests == nil || t.Area != s.Store.HandoffArea() || !t.Status.Closed() {
 		return
 	}
@@ -409,10 +394,10 @@ func (s *Server) statusChanged(t task.Task) {
 				"引き継ぎの控えがあれば、そこに記録したタスクの状態を更新してください。もとの依頼をした方へのお知らせは、返事に書いてください。返事はDiscordに投稿されます。伝えることがなければ、「報告はありません。」とだけ答えてください。"}
 		if err := call(context.Background(), s.Peer.Client, http.MethodPost, s.Peer.URL+"/api/inbox", m, nil); err != nil {
 			slog.Warn("tell the chat side", "task", t.ID, "error", err)
-			s.Store.Log(t.ID, task.Event{Type: task.EventPeer, Text: s.peerLabel() + "へ、「" + t.Status.Label() + "」になったことを知らせられませんでした。" + err.Error()})
+			s.Store.Log(t.ID, task.Event{Type: task.EventPeer, Operation: operation, Text: s.peerLabel() + "へ、「" + t.Status.Label() + "」になったことを知らせられませんでした。" + err.Error()})
 			return
 		}
-		s.Store.Log(t.ID, task.Event{Type: task.EventPeer, Text: s.peerLabel() + "へ、「" + t.Status.Label() + "」になったことを知らせました。"})
+		s.Store.Log(t.ID, task.Event{Type: task.EventPeer, Operation: operation, Text: s.peerLabel() + "へ、「" + t.Status.Label() + "」になったことを知らせました。"})
 		return
 	}
 }

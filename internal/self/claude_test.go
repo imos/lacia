@@ -57,7 +57,7 @@ func TestTidyLive(t *testing.T) {
 	ctx := context.Background()
 	think, closeSession, _ := openSession(ctx)
 	defer closeSession()
-	result := x.Keeper.tidy(ctx, think, x.now(), false)
+	result, _ := x.Keeper.tidy(ctx, think, x.now(), false)
 	if len(x.logged) != 1 {
 		t.Fatalf("result = %s", result)
 	}

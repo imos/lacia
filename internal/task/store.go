@@ -153,6 +153,7 @@ func SetOwner(root string) {
 	}
 	OwnerName = cfg.OwnerName()
 	reviewers = append([]string{OwnerName}, cfg.Reviewers...)
+	wordsRoot = root
 }
 
 // ConfigFile is where a repository says which areas and ID series it uses.
@@ -194,7 +195,7 @@ func LoadConfig(root string) (Config, error) {
 // lacia doctor tells it instead of checking their shape.
 func (c Config) RequireCurrentFormat() error {
 	if c.Format < LatestFormat {
-		return fmt.Errorf("この記録は形式%dです。このlaciaは形式%dの記録だけを扱います。形式%dへ移すには、lacia migrateが入っている2026-11-28より前の版を使ってください", c.Format, LatestFormat, LatestFormat)
+		return fmt.Errorf("この記録は形式%dです。このlaciaは形式%dの記録だけを扱います。形式%dへ移すには、lacia migrateが入っている2026-11-28より前のバージョンを使ってください", c.Format, LatestFormat, LatestFormat)
 	}
 	return nil
 }
@@ -299,6 +300,9 @@ func (s *Store) Reload() error {
 		}
 		paths = append(paths, routines...)
 		for _, path := range paths {
+			if area != SystemArea && filepath.Base(filepath.Dir(path)) == NightRoutineID && filepath.Base(filepath.Dir(filepath.Dir(path))) == "routines" {
+				continue
+			}
 			rel, _ := filepath.Rel(s.root, path)
 			t, err := s.read(area, filepath.ToSlash(filepath.Dir(rel)))
 			switch {
@@ -533,6 +537,10 @@ func (s *Store) Create(n NewTask) (Task, error) {
 // SetStatus changes the status and records the change in the history. It
 // returns the task and whether anything changed.
 func (s *Store) SetStatus(ref string, status Status, actor, note string) (Task, bool, error) {
+	return s.setStatus(ref, status, actor, note, nil)
+}
+
+func (s *Store) setStatus(ref string, status Status, actor, note string, form *statusForm) (Task, bool, error) {
 	if s.noTasks {
 		return Task{}, false, ErrNoTasks
 	}
@@ -547,6 +555,12 @@ func (s *Store) SetStatus(ref string, status Status, actor, note string) (Task, 
 	live := status == Waiting && s.hasLiveCondition(ref)
 	return s.update(ref, func(doc *Doc, now time.Time) (Event, error) {
 		old := Status(doc.Get("status"))
+		if form != nil {
+			lines, err := s.statusHistory(current.Dir)
+			if err != nil || old != form.from || StatusVersion(lines) != form.version {
+				return Event{}, err
+			}
+		}
 		if current.Routine && (doc.Get(routineActionsField) != "" || status == Review && old != status) {
 			state, err := readRoutineActions(*doc)
 			if err != nil {
@@ -573,24 +587,32 @@ func (s *Store) SetStatus(ref string, status Status, actor, note string) (Task, 
 		if status == Waiting && !current.Routine && !docHasReadyConditions(doc) && !live {
 			return Event{}, WaitingNeedsCondition(doc.Get("id"))
 		}
-		doc.Set("status", string(status))
-		doc.Set("ready_since", "")
-		if status != Doing {
-			doc.Set("ready_run_ref", "")
+		entry := changeStatus(doc, now, old, status, actor, note)
+		if form != nil {
+			entry.Operation = form.operation
 		}
-		doc.Set("stopped_at", "")
-		// The owner is whoever is working now; nobody is in any other status.
-		doc.Set("owner", "")
-		doc.Set("owner_session", "")
-		if status.Closed() {
-			doc.Set("done", now.Format(time.DateOnly))
-		} else {
-			doc.Set("done", "")
-		}
-		return Event{Type: EventStatus, By: actor, From: string(old), To: string(status),
-			Text:  statusChangeText(old, status, ""),
-			After: strings.TrimSpace(note)}, nil
+		return entry, nil
 	})
+}
+
+func changeStatus(doc *Doc, now time.Time, old, status Status, actor, note string) Event {
+	doc.Set("status", string(status))
+	doc.Set("ready_since", "")
+	if status != Doing {
+		doc.Set("ready_run_ref", "")
+	}
+	doc.Set("stopped_at", "")
+	// The owner is whoever is working now; nobody is in any other status.
+	doc.Set("owner", "")
+	doc.Set("owner_session", "")
+	if status.Closed() {
+		doc.Set("done", now.Format(time.DateOnly))
+	} else {
+		doc.Set("done", "")
+	}
+	return Event{Type: EventStatus, By: actor, From: string(old), To: string(status),
+		Text:  statusChangeText(old, status, ""),
+		After: strings.TrimSpace(note)}
 }
 
 type Owner struct {
@@ -609,30 +631,125 @@ func (s *Store) Claim(ref string, owner Owner, actor, note string) (Task, bool, 
 		return Task{}, false, errors.New("担当にする会話が分かりません")
 	}
 	return s.update(ref, func(doc *Doc, now time.Time) (Event, error) {
-		old, before := Status(doc.Get("status")), doc.Get("owner")
-		if old == Doing && doc.Get("owner_session") == owner.Session {
-			return Event{}, nil
-		}
-		doc.Set("status", string(Doing))
-		doc.Set("ready_since", "")
-		doc.Set("stopped_at", "")
-		doc.Set("done", "")
-		doc.Set("owner", owner.Label)
-		doc.Set("owner_session", owner.Session)
-		e := Event{By: actor, Owner: owner.Label, Session: owner.Session, After: strings.TrimSpace(note)}
-		switch {
-		case old != Doing:
-			e.Type, e.From, e.To = EventStatus, string(old), string(Doing)
-			e.Text = fmt.Sprintf("状態を「%s」から「%s」に変えました。担当は%sです。", old.Label(), Doing.Label(), owner.Label)
-		case before == "":
-			e.Type = EventClaimed
-			e.Text = fmt.Sprintf("担当を%sにしました。", owner.Label)
-		default:
-			e.Type, e.Previous = EventClaimed, before
-			e.Text = fmt.Sprintf("担当を%sから%sに替えました。", before, owner.Label)
-		}
-		return e, nil
+		return claim(doc, owner, actor, note), nil
 	})
+}
+
+var (
+	ErrHandoverClosed  = errors.New("このタスクは閉じています")
+	ErrHandoverBusy    = errors.New("このタスクは進行中です。担当が作業を区切るまで待ってください")
+	ErrHandoverChanged = errors.New("申し送りを預かったあとに、タスクの担当が変わりました。担当と次にすることを確かめてください")
+)
+
+const ownerHandoverField = "owner_handover"
+
+// HandoverCheckpoint records how many times work has begun or changed hands.
+// Leaving Doing clears the owner but does not erase those transitions.
+func (s *Store) HandoverCheckpoint(ref, sender string) (int, error) {
+	id, ok := s.Resolve(ref)
+	if !ok {
+		return 0, ErrNotFound
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	current := s.tasks[id]
+	if current.Status.Closed() {
+		return 0, ErrHandoverClosed
+	}
+	if current.OwnerSession != "" && current.OwnerSession != sender {
+		return 0, errors.New("このタスクは別の会話が進めています。作業の引き継ぎは、いまの担当から申し送ってください")
+	}
+	n, _, err := s.handoverHistory(current.Dir)
+	return n, err
+}
+
+// ClaimHandover checks for conflicting updates under the same task lock as
+// the claim. The task keeps the handover ID alongside its owner so the same
+// conversation can repair a receipt after an interruption between writes.
+func (s *Store) ClaimHandover(ref string, owner Owner, actor, id string, checkpoint *int) (Task, bool, error) {
+	if owner.Label == "" || owner.Session == "" {
+		return Task{}, false, errors.New("受け取る会話が分かりません")
+	}
+	current, err := s.Get(ref)
+	if err != nil {
+		return Task{}, false, err
+	}
+	return s.update(ref, func(doc *Doc, _ time.Time) (Event, error) {
+		status := Status(doc.Get("status"))
+		if status.Closed() {
+			return Event{}, ErrHandoverClosed
+		}
+		n, last, err := s.handoverHistory(current.Dir)
+		if err != nil {
+			return Event{}, err
+		}
+		if last.Handover == id {
+			if status == Doing && doc.Get("owner_session") == owner.Session && last.Session == owner.Session {
+				return Event{}, nil
+			}
+			return Event{}, ErrHandoverChanged
+		}
+		if doc.Get(ownerHandoverField) == id {
+			if status != Doing || doc.Get("owner_session") != owner.Session {
+				return Event{}, ErrHandoverChanged
+			}
+			return Event{Type: EventClaimed, By: actor, Owner: owner.Label, Session: owner.Session,
+				Handover: id, Text: "申し送り " + id + " を受け取りました。"}, nil
+		}
+		if checkpoint != nil && *checkpoint != n {
+			return Event{}, ErrHandoverChanged
+		}
+		if status == Doing && doc.Get("owner_session") != "" {
+			return Event{}, ErrHandoverBusy
+		}
+		event := claim(doc, owner, actor, "申し送り "+id+" を受け取りました。")
+		doc.Set(ownerHandoverField, id)
+		event.Handover = id
+		return event, nil
+	})
+}
+
+func (s *Store) handoverHistory(dir string) (int, Event, error) {
+	lines, err := ReadEvents(filepath.Join(s.root, dir, s.LogName()))
+	if os.IsNotExist(err) {
+		err = nil
+	}
+	var count int
+	var last Event
+	for _, line := range lines {
+		e := line.Event
+		if line.OK && (e.Type == EventClaimed || e.Type == EventStatus && e.To == string(Doing)) {
+			count++
+			last = e
+		}
+	}
+	return count, last, err
+}
+
+func claim(doc *Doc, owner Owner, actor, note string) Event {
+	old, before := Status(doc.Get("status")), doc.Get("owner")
+	if old == Doing && doc.Get("owner_session") == owner.Session {
+		return Event{}
+	}
+	doc.Set("status", string(Doing))
+	doc.Set("ready_since", "")
+	doc.Set("stopped_at", "")
+	doc.Set("done", "")
+	doc.Set("owner", owner.Label)
+	doc.Set("owner_session", owner.Session)
+	e := Event{By: actor, Owner: owner.Label, Session: owner.Session, After: strings.TrimSpace(note)}
+	switch {
+	case old != Doing:
+		e.Type, e.From, e.To = EventStatus, string(old), string(Doing)
+		e.Text = fmt.Sprintf("状態を「%s」から「%s」に変えました。担当は%sです。", old.Label(), Doing.Label(), owner.Label)
+	case before == "":
+		e.Type = EventClaimed
+		e.Text = fmt.Sprintf("担当を%sにしました。", owner.Label)
+	default:
+		e.Type, e.Previous = EventClaimed, before
+		e.Text = fmt.Sprintf("担当を%sから%sに替えました。", before, owner.Label)
+	}
+	return e
 }
 
 // SetField changes a user-editable front matter field. An empty value
@@ -658,7 +775,7 @@ func (s *Store) SetField(ref, key, value, actor string) (Task, bool, error) {
 		ids := ParseIDs(value)
 		for _, id := range ids {
 			if !ValidID(id) {
-				return Task{}, false, fmt.Errorf("%qがタスクのIDの形になっていません。X58, X61のように書いてください", id)
+				return Task{}, false, fmt.Errorf("%qがタスクのIDの形になっていません。英大文字1つと数字でできたIDを使い、複数あるときはコンマで区切ってください", id)
 			}
 			if resolved, ok := s.Resolve(id); !ok {
 				return Task{}, false, fmt.Errorf("%sというタスクはありません", id)
@@ -671,7 +788,7 @@ func (s *Store) SetField(ref, key, value, actor string) (Task, bool, error) {
 		value = strings.Join(ids, ", ")
 	case "after_run":
 		if value != "" && !validAfterRun(value) {
-			return Task{}, false, errors.New("after_runには定期タスクのID（例S1001）か従来の名前を指定してください")
+			return Task{}, false, errors.New("after_runには実行を待つ定期タスクのIDか従来の名前を指定してください")
 		}
 	case "resume_on", "review_at":
 		if value != "" {
@@ -797,7 +914,8 @@ func (s *Store) WakeWithRuns(now time.Time, find func(name string, since time.Ti
 		}
 		snapshot := t
 		start := snapshot.StartsWhenReady() && !run.Failed
-		updated, changed, err := s.update(t.ID, func(doc *Doc, at time.Time) (Event, error) {
+		var wake ReadyWake
+		updated, changed, err := s.updateThen(t.ID, func(doc *Doc, at time.Time) (Event, error) {
 			old := Status(doc.Get("status"))
 			if old.Closed() || doc.Get("after") != strings.Join(snapshot.After, ", ") ||
 				doc.Get("after_run") != snapshot.AfterRun || doc.Get("after_run_since") != snapshot.AfterRunSince ||
@@ -851,9 +969,15 @@ func (s *Store) WakeWithRuns(now time.Time, find func(name string, since time.Ti
 				}
 				e.From, e.To = string(old), string(Review)
 			}
+			wake = ReadyWake{Text: e.Text}
 			return e, nil
+		}, func(doc *Doc) {
+			if !start && (len(snapshot.After) != 0 || run.ID != "") {
+				wake.Version, wake.Err = s.readyReviewVersion(snapshot.Dir, doc)
+			}
 		})
 		if err == nil && changed {
+			updated.ReadyWake = &wake
 			if start {
 				updated.OnReady = snapshot.OnReady
 			}
@@ -994,6 +1118,12 @@ func (s *Store) Refresh(ref string) error {
 }
 
 func (s *Store) update(ref string, change func(*Doc, time.Time) (Event, error)) (Task, bool, error) {
+	return s.updateThen(ref, change, nil)
+}
+
+// updateThen runs afterWrite after recording all changes, with the store
+// still locked. The callback must not call methods that take the lock.
+func (s *Store) updateThen(ref string, change func(*Doc, time.Time) (Event, error), afterWrite func(*Doc)) (Task, bool, error) {
 	id, ok := s.Resolve(ref)
 	if !ok {
 		return Task{}, false, fmt.Errorf("%w: %s", ErrNotFound, ref)
@@ -1012,11 +1142,16 @@ func (s *Store) update(ref string, change func(*Doc, time.Time) (Event, error)) 
 	}
 	now := s.now().In(s.Location())
 	before := Status(doc.Get("status"))
+	ownerBefore, handoverBefore := doc.Get("owner_session"), doc.Get(ownerHandoverField)
 	entry, err := change(&doc, now)
 	if err != nil {
 		return Task{}, false, err
 	}
 	changed := entry.Type != ""
+	if handoverBefore != "" && doc.Get(ownerHandoverField) == handoverBefore &&
+		(Status(doc.Get("status")) != Doing || doc.Get("owner_session") != ownerBefore) {
+		doc.Set(ownerHandoverField, "")
+	}
 	// Whatever moves a task out of waiting ends its rounds: they belong
 	// to the wait, and the next round would bring the task back.
 	if changed && before == Waiting && Status(doc.Get("status")) != Waiting && doc.Get("recheck_every") != "" {
@@ -1031,7 +1166,9 @@ func (s *Store) update(ref string, change func(*Doc, time.Time) (Event, error)) 
 			return Task{}, false, err
 		}
 		if err := s.record(current.Dir, now, entry); err != nil {
-			return Task{}, false, err
+			// The task must not disappear from its list if its update
+			// could not be recorded, for example when it waits again.
+			return Task{}, false, errors.Join(err, s.records.WriteFileNoSync(name, data, 0o644))
 		}
 		// The history keeps the body as it stood when the work changed hands,
 		// so that what a conversation left can be read later.
@@ -1046,6 +1183,9 @@ func (s *Store) update(ref string, change func(*Doc, time.Time) (Event, error)) 
 		return Task{}, false, err
 	}
 	s.tasks[id] = t
+	if changed && afterWrite != nil {
+		afterWrite(&doc)
+	}
 	return s.annotated(t), changed, nil
 }
 

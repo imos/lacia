@@ -66,6 +66,15 @@ func check(u *url.URL) error {
 // against hosts.go.
 func Server(timeout time.Duration) *http.Client { return &http.Client{Timeout: timeout} }
 
+// SameSite is for an owner-configured HTTPS origin. It never forwards
+// credentials to a redirect target.
+func SameSite(timeout time.Duration) *http.Client {
+	return &http.Client{
+		Timeout:       timeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
+
 // ServerRestarting is Server for a command that may run while the server
 // restarts: a refused connection is tried again for 30 seconds.
 func ServerRestarting(timeout time.Duration) *http.Client {

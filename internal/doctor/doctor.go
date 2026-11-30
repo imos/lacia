@@ -80,6 +80,9 @@ func CheckWithState(root string, links bool, context task.StateContext) Report {
 	checkLayout(&r, root, cfg)
 	checkAreaRoutines(&r, root, cfg)
 	jobs := schedule.Load(root)
+	if d := schedule.NightDefinition(root, cfg.Location(), schedule.NightOptions{}); d.Err != "" {
+		r.errorf("%s: %s", d.ID, d.Err)
+	}
 	store, err := task.Open(root)
 	if err != nil {
 		r.errorf("タスクを読めません: %v", err)
@@ -234,7 +237,8 @@ func checkAreaRoutines(r *Report, root string, cfg task.Config) {
 		for _, entry := range routines {
 			dir := filepath.Join(base, entry.Name())
 			file, err := task.RoutineDefinition(root, area, entry.Name())
-			if err != nil || file == "" {
+			night := area == task.SystemArea && entry.Name() == task.NightRoutineID
+			if err != nil || file == "" && !night {
 				r.errorf("%sに%sのある定期タスクを置いてください。", dir, task.RoutineFile)
 				continue
 			}

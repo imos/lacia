@@ -1,0 +1,177 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/imos/lacia/internal/handover"
+)
+
+func TestDedicatedHandoverRecoversItsReservationAfterRestart(t *testing.T) {
+	t.Setenv("CODEX_THREAD_ID", "old-codex")
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "old-claude")
+	ctx := context.Background()
+	dir := t.TempDir()
+	logs := testDir(t, dir)
+	var mu sync.Mutex
+	item := handover.Handover{ID: "H123", TaskID: "T1", Next: "local-codex", State: handover.Queued, From: "work-codex", Then: "依頼です。"}
+	var reservations []string
+	var ends []string
+	srv := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/waits":
+			json.NewEncoder(out).Encode([]any{})
+		case "GET /api/handovers":
+			json.NewEncoder(out).Encode([]handover.Handover{item})
+		case "PATCH /api/handovers/H123":
+			var in struct {
+				Start, Attempt, Via string
+				End                 *int
+			}
+			json.NewDecoder(r.Body).Decode(&in)
+			switch {
+			case in.Start != "":
+				reservations = append(reservations, in.Attempt)
+				if item.Attempt == "" {
+					item.Attempt, item.State = in.Attempt, handover.Delivered
+					dropReply(t, out)
+					return
+				}
+			case in.Via != "":
+				item.Via = in.Via
+			case in.End != nil:
+				ends = append(ends, in.Attempt)
+				if len(ends) == 1 {
+					dropReply(t, out)
+					return
+				}
+			}
+			if in.Attempt != item.Attempt || in.Attempt == "" {
+				t.Errorf("attempt changed from %q to %q", item.Attempt, in.Attempt)
+			}
+			json.NewEncoder(out).Encode(item)
+		default:
+			t.Errorf("unexpected call: %s %s", r.Method, r.URL.Path)
+			http.NotFound(out, r)
+		}
+	}))
+	defer srv.Close()
+	watcher := func() *Watcher {
+		return &Watcher{Base: func() string { return srv.URL }, Client: srv.Client(), Host: "mac", Dir: dir, Logs: logs, LogDir: "waits", Logins: []Login{{Command: []string{"sh", "-c",
+			`printf '%s:%s\n' "${CODEX_THREAD_ID:-}" "${CLAUDE_CODE_SESSION_ID:-}" >> started; cat > prompt`}}}}
+	}
+	w := watcher()
+	w.Tick(ctx) // the server received the reservation but the response was lost
+	w.Stop()
+	if _, err := os.Stat(filepath.Join(dir, "started")); !os.IsNotExist(err) {
+		t.Fatalf("conversation started without a reservation response: %v", err)
+	}
+	w = watcher()
+	w.Tick(ctx) // the restarted watcher retries the same reservation and launches once
+	waitForDelivery(t, w, "H123")
+	w.Stop()
+	w = watcher()
+	defer w.Stop()
+	w.Tick(ctx) // the next restart retries only the missing end report
+	data, err := os.ReadFile(filepath.Join(dir, "started"))
+	if err != nil || string(data) != ":\n" {
+		t.Fatalf("new conversation count or inherited session IDs: %q, %v", data, err)
+	}
+	prompt, err := os.ReadFile(filepath.Join(dir, "prompt"))
+	if err != nil || !strings.Contains(string(prompt), "lacia wait ack H123") || !strings.Contains(string(prompt), "同じ会話で同じ受け取りを再試行") {
+		t.Fatalf("new conversation prompt: %q, %v", prompt, err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(reservations) != 2 || len(ends) != 2 || reservations[0] != reservations[1] || ends[0] != ends[1] || ends[0] != reservations[0] || item.Via == "" {
+		t.Fatalf("reservations=%v end reports=%v via=%q", reservations, ends, item.Via)
+	}
+}
+
+func dropReply(t *testing.T, out http.ResponseWriter) {
+	t.Helper()
+	conn, _, err := out.(http.Hijacker).Hijack()
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	conn.Close()
+}
+
+func waitForDelivery(t *testing.T, w *Watcher, id string) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+		w.mu.Lock()
+		running := w.running[id]
+		w.mu.Unlock()
+		if !running {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("delivery did not finish")
+}
+
+func TestNamedNoticeQueuesForItsThreadOnlyAndFlagsItsExit(t *testing.T) {
+	ctx := context.Background()
+	var queued atomic.Bool
+	var ended atomic.Int32
+	rows := []map[string]any{
+		{"key": "recent", "label": "local-codex 2", "active": true, "caller": map[string]any{"place": "local", "host": "mac", "dir": "/tasks", "agents": []map[string]any{{"kind": "codex", "pid": 22, "session": "recent", "codex_home": "/work"}}}},
+		{"key": "named", "label": "local-codex", "active": true, "caller": map[string]any{"place": "local", "host": "mac", "dir": "/tasks", "agents": []map[string]any{{"kind": "codex", "pid": 11, "session": "named", "codex_home": "/work"}}}},
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/waits":
+			json.NewEncoder(out).Encode([]any{})
+		case "GET /api/sessions":
+			json.NewEncoder(out).Encode(rows)
+		case "GET /api/handovers":
+			state := handover.Queued
+			if queued.Load() {
+				state = handover.Delivered
+			}
+			json.NewEncoder(out).Encode([]handover.Handover{{ID: "H123", TaskID: "T1", Next: "local-codex", State: state, Conversation: "named", Kind: handover.KindNotice}})
+		case "PATCH /api/handovers/H123":
+			var in map[string]any
+			json.NewDecoder(r.Body).Decode(&in)
+			if in["via"] != nil {
+				queued.Store(true)
+			}
+			if in["target_ended"] == true {
+				ended.Add(1)
+			}
+			json.NewEncoder(out).Encode(map[string]any{})
+		default:
+			t.Errorf("unexpected call: %s %s", r.Method, r.URL.Path)
+			http.NotFound(out, r)
+		}
+	}))
+	defer srv.Close()
+	codex := &codexes{threads: map[string][]string{"codex-work": {"named"}}}
+	namedAlive := true
+	w := &Watcher{Base: func() string { return srv.URL }, Client: srv.Client(), Host: "mac", Dir: "/tasks",
+		Logins: []Login{{Home: "/work", Command: []string{"sh", "-c", "exit 1", "codex-work"}}}, Alive: func(pid int) bool { return pid == 22 || namedAlive }, Exec: codex.exec}
+	defer w.Stop()
+	w.Tick(ctx)
+	w.Tick(ctx)
+	if len(codex.calls) != 1 || !strings.Contains(codex.calls[0], "--thread named") || !strings.Contains(codex.messages[0], "担当と状態はそのまま") {
+		t.Fatalf("calls=%v messages=%v", codex.calls, codex.messages)
+	}
+	namedAlive = false
+	w.Tick(ctx)
+	if ended.Load() != 1 || len(codex.calls) != 1 {
+		t.Fatalf("target exit reports=%d calls=%v", ended.Load(), codex.calls)
+	}
+}

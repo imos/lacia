@@ -249,6 +249,11 @@ func (a routineActionRuntime) observe(id string, run schedule.Run) error {
 		return nil
 	}
 	observation := runActions(run, ref)
+	if id == task.NightRoutineID && run.HasProblem() {
+		for i := range observation.Actions {
+			observation.Actions[i].Owner = true
+		}
+	}
 	if target := a.mattersTask(id); target != "" {
 		shared := splitShared(&observation)
 		a.keepHandoffs(target, &shared)

@@ -40,8 +40,8 @@ func TestBackdate(t *testing.T) {
 	version("2026-11-13", "- ずっとある項目です。\n")
 	version("2026-11-14", "- ずっとある項目です。\n- 1度消えた項目です。\n- [2026-11-14] 途中から載った項目です。\n")
 	version("2026-11-15", "- ずっとある項目です。\n- 1度消えた項目です。\n- 途中から載った項目です。\n")
-	doc := "- ずっとある項目です。\n- 1度消えた項目です。\n- 途中から載った項目です。\n- どの版にもない項目です。\n- [2026-11-01] 日付のある項目です。"
-	want := "- [2026-11-12] ずっとある項目です。\n- [2026-11-14] 1度消えた項目です。\n- [2026-11-14] 途中から載った項目です。\n- [2026-11-17] どの版にもない項目です。\n- [2026-11-01] 日付のある項目です。"
+	doc := "- ずっとある項目です。\n- 1度消えた項目です。\n- 途中から載った項目です。\n- どの控えにもない項目です。\n- [2026-11-01] 日付のある項目です。"
+	want := "- [2026-11-12] ずっとある項目です。\n- [2026-11-14] 1度消えた項目です。\n- [2026-11-14] 途中から載った項目です。\n- [2026-11-17] どの控えにもない項目です。\n- [2026-11-01] 日付のある項目です。"
 	if got := k.backdate(doc, "2026-11-17"); got != want {
 		t.Errorf("backdate =\n%s", got)
 	}
@@ -74,12 +74,6 @@ func TestSleepKeepsDates(t *testing.T) {
 			t.Errorf("the document lacks %q:\n%s", want, k.Document())
 		}
 	}
-	// The length is counted without the days.
-	k.Lines = 1
-	if err := k.check("", "# わたしのこと\n## わたし自身\n## 仕事モードで\n", false); err == nil {
-		t.Error("a document over the limit of lines passed")
-	}
-	k.Lines = 0
 }
 
 func TestImprovements(t *testing.T) {

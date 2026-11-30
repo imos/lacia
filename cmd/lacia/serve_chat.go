@@ -15,7 +15,7 @@ import (
 )
 
 // startChat connects the queue to the peer profile and to Discord.
-func (s *serveRun) startChat() error {
+func (s *serveRun) startChat(deliverCommand commandDiscordDelivery) error {
 	c, server, queue := s.c, s.server, s.queue
 	// The logs kept in the repository (docs/design/discord.md).
 	// Saving to Git follows within about a minute, as for any other
@@ -46,6 +46,10 @@ func (s *serveRun) startChat() error {
 	}
 	// A reply to a message from the task side goes back there at once.
 	replyToWork := func(r request.Request) {
+		server.FinishRoutineRequest(r)
+		if server.FinishReadyReview(r) {
+			return
+		}
 		if s.answers {
 			web.ReplyToPeer(s.ctx, nil, s.peerURL, queue, r)
 		}
@@ -54,10 +58,10 @@ func (s *serveRun) startChat() error {
 	if !*c.on("discord") {
 		return nil
 	}
-	return s.startDiscord(replyToWork)
+	return s.startDiscord(replyToWork, deliverCommand)
 }
 
-func (s *serveRun) startDiscord(replyToWork func(request.Request)) error {
+func (s *serveRun) startDiscord(replyToWork func(request.Request), deliverCommand commandDiscordDelivery) error {
 	server, queue := s.server, s.queue
 	bot, err := newDiscord(s.state, "discord.json", s.family, queue, s.store.Location())
 	if err != nil {
@@ -70,11 +74,15 @@ func (s *serveRun) startDiscord(replyToWork func(request.Request)) error {
 	s.imageBot = bot
 	server.Members = bot
 	server.Attachments = bot
-	deliver := func(r request.Request) { deliverDiscordResult(s.ctx, bot, queue, r) }
+	deliver := func(r request.Request) { deliverDiscordResult(s.ctx, bot, queue, r, deliverCommand) }
 	queue.Finished = func(r request.Request) { deliver(r); replyToWork(r) }
 	go func() {
 		// Replies that were ready when the server last stopped.
 		for _, r := range queue.Undelivered(time.Now().Add(-2 * time.Hour)) {
+			if !r.DeliveryBefore.IsZero() {
+				queue.SetDelivery(r.ID, "expired")
+				continue
+			}
 			deliver(r)
 		}
 		if err := bot.Run(s.ctx); err != nil {

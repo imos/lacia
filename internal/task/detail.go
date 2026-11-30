@@ -14,8 +14,9 @@ type Detail struct {
 	Children []Task
 	// Routine is set for the task of a routine, whose title lives in
 	// routine.md rather than in the front matter shown in Markdown.
-	Routine bool   `json:",omitempty"`
-	Title   string `json:",omitempty"`
+	Routine        bool            `json:",omitempty"`
+	Title          string          `json:",omitempty"`
+	RoutineMatters []RoutineMatter `json:",omitempty"`
 }
 
 func (s *Store) Detail(t Task) (Detail, error) {
@@ -27,6 +28,17 @@ func (s *Store) Detail(t Task) (Detail, error) {
 	detail := Detail{Dir: t.Dir, Markdown: string(data), Children: s.Children(t.ID)}
 	if t.Routine {
 		detail.Routine, detail.Title = true, t.Title
+		doc, err := ParseDoc(detail.Markdown)
+		if err != nil {
+			return Detail{}, err
+		}
+		state, err := readRoutineActions(doc)
+		if err != nil {
+			return Detail{}, err
+		}
+		for _, item := range actionList(state) {
+			detail.RoutineMatters = append(detail.RoutineMatters, RoutineMatter{item.Key, item.Text, item.resolutionToken()})
+		}
 	}
 	for _, name := range []string{"notes.md", s.LogName()} {
 		if _, err := os.Stat(filepath.Join(root, name)); err == nil {

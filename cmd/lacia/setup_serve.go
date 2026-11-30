@@ -125,9 +125,9 @@ func keepServing(ctx context.Context, c *serveConfig, bin string, autostart, rep
 		}
 		if replaced {
 			if err := apiClient("http://"+addr).call(http.MethodPost, "/api/restart", nil, nil); err != nil {
-				return fmt.Errorf("動いているサーバーに、新しい版で起動し直すよう頼めませんでした。処理が空いているときにlacia restart --when-idleを実行してください: %w", err)
+				return fmt.Errorf("動いているサーバーに、新しいバージョンで起動し直すよう頼めませんでした。処理が空いているときにlacia restart --when-idleを実行してください: %w", err)
 			}
-			fmt.Println("動いているサーバーに、処理が終わったら新しい版で起動し直すよう頼みました。")
+			fmt.Println("動いているサーバーに、処理が終わったら新しいバージョンで起動し直すよう頼みました。")
 		}
 		return nil
 	}

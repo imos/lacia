@@ -104,7 +104,7 @@ func TestRunReloadsRulesBetweenRequests(t *testing.T) {
 		}
 	}
 	input := read(t, filepath.Join(dir, "stdin"))
-	if count := strings.Count(input, "決まりの版が変わりました"); count != 1 || !strings.HasPrefix(input, "最初。決まりの版が変わりました") {
+	if count := strings.Count(input, "決まりが変わりました"); count != 1 || !strings.HasPrefix(input, "最初。決まりが変わりました") {
 		t.Fatalf("unexpected delivery: %q", input)
 	}
 	if args := read(t, filepath.Join(dir, "args")); strings.Count(args, "--append-system-prompt 版二") != 2 {

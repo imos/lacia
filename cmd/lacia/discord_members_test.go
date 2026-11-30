@@ -52,7 +52,9 @@ func TestReceiveDiscordTellsWhoAndStopsAFlood(t *testing.T) {
 		t.Fatalf("the fourth message was not stopped until midnight: %v", p.paused)
 	}
 	notice, ok := q.Get("discord-limit-7-" + now.In(task.JST).Format("20060102"))
-	if !ok || notice.Kind != request.System || notice.ReplyTo != "discord:100" || !strings.Contains(notice.Text, "きょう3件を超えました") {
+	if !ok || notice.Kind != request.System || notice.ReplyTo != "discord:100" || !strings.Contains(notice.Text, "Yさんからの発言が、きょう3件を超えました") ||
+		!strings.Contains(notice.Text, "発言した方を責めずに") ||
+		!strings.Contains(notice.Text, task.OwnerName+"へ`lacia handoff`で知らせてください") {
 		t.Fatalf("no notice about the limit: %+v", notice)
 	}
 

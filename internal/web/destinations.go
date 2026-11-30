@@ -3,8 +3,6 @@ package web
 import (
 	"errors"
 	"fmt"
-	"net/http"
-	"strings"
 
 	"github.com/imos/lacia/internal/caller"
 	"github.com/imos/lacia/internal/task"
@@ -33,35 +31,6 @@ func (s *Server) resolveHandover(value string) (string, error) {
 		return "", err
 	}
 	return resolved.String(), nil
-}
-
-func (s *Server) readyValue(to string) (string, error) {
-	to = strings.TrimSpace(to)
-	if to == "" {
-		return task.OnReadyStart, nil
-	}
-	value := task.OnReadyStart + " " + to
-	if _, err := task.ReadyDestination(value); err != nil {
-		return "", err
-	}
-	if s.ResolveDestination != nil {
-		if _, err := s.ResolveDestination(to); err != nil {
-			return "", err
-		}
-	}
-	return value, nil
-}
-
-func (s *Server) setReadyValue(w http.ResponseWriter, r *http.Request) (string, bool) {
-	if r.FormValue("start") == "" {
-		return "", true
-	}
-	value, err := s.readyValue(r.FormValue("to"))
-	if err != nil {
-		s.fail(w, http.StatusBadRequest, err.Error())
-		return "", false
-	}
-	return value, true
 }
 
 func (s *Server) targetReady(t task.Task) (caller.Destination, error) {

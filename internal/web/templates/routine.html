@@ -2,19 +2,20 @@
 <section class="head">
 <p class="crumbs"><a href="/">ホーム</a> / <a href="/routines">定期タスク</a></p>
 <h1><span class="id">{{.Name}}</span> {{.Title}}</h1>
-<p class="meta">{{with .RoutineTask}}<a class="status {{.Task.Status}}" href="#task">タスク {{.StatusLabel}}</a>{{end}}
-<span>{{if .Err}}定義を読めません{{else if .Enabled}}稼働中です{{else}}止めてあります{{end}}</span>
-<span>{{if .Next.IsZero}}次回の実行はありません{{else}}次は{{clock .Next}}に動きます{{end}}</span>
-{{if not $.Data.ActionsEnabled}}{{if .Snapshot.Pending}}<a href="#receipts">未確認の受付{{len .Snapshot.Pending}}件</a>{{end}}{{end}}</p>
+<dl class="routine-overview">
+<dt>設定</dt><dd>{{template "routine-setting" .}}</dd>
+<dt>実行</dt><dd>{{template "routine-execution" .}}</dd>
+<dt>用件</dt><dd>{{template "routine-matter" .}}{{if and .ActionsEnabled $.Tasks .MattersTask (not .Err)}} · <a href="{{routineURL .MattersTask}}#task">{{.MattersTask}}の用件を見る</a>{{end}}{{if and (not .ActionsEnabled) .Snapshot.Pending}} · <a href="#receipts">未確認の受付{{len .Snapshot.Pending}}件</a>{{end}}</dd>
+</dl>
+{{with .RoutineTask}}{{if eq .Task.Status "review"}}<form class="actions" method="post" action="{{routineURL .Task.ID}}/status">
+  <input type="hidden" name="version" value="{{.StatusVersion}}">
+  <button name="status" value="waiting" class="primary">完了にする</button>
+</form>{{end}}{{end}}
 {{if .Flash}}<p class="flash">{{.Flash}}</p>{{end}}
 </section>
 
 {{with .RoutineTask}}<section id="task" class="routine-task">
-<h2>タスク <span class="status {{.Task.Status}}">{{.StatusLabel}}</span>{{if .Since}} <span class="count">{{.Since}}から</span>{{end}}</h2>
-<form class="actions" method="post" action="{{routineURL .Task.ID}}/status">
-  {{range .Actions}}<button name="status" value="{{.Status}}" {{if .Primary}}class="primary"{{end}}>{{.Label}}</button>{{end}}
-  <input name="note" placeholder="ひとこと（履歴に残ります）" size="30">
-</form>
+<h2>用件への対応 <span class="status {{.Task.Status}}">{{.StatusLabel}}</span>{{if .Since}} <span class="count">{{.Since}}から</span>{{end}}</h2>
 <p class="hint">次にだれが何をするかは、この本文に書いてあります。各回の結果は下の「受付」で読めます。本文を直すときは、書き直したファイルを<code>lacia task write {{.Task.ID}} task.md ファイル名</code>で保存してください。</p>
 <p class="path"><code>{{.Task.Dir}}</code> · 元のファイル <a href="{{routineURL .Task.ID}}/files/task.md?view=source">task.md</a>{{if .Notes}} <a href="{{routineURL .Task.ID}}/files/notes.md?view=source">notes.md</a>{{end}}</p>
 <article class="markdown">{{.Body}}</article>
@@ -22,6 +23,23 @@
 {{if .Stored}}<h3>大きな成果物</h3><ul class="files">{{range .Stored}}<li><a href="{{.URL}}">{{.Title}}</a> <code>{{.Path}}</code> <span class="hint">{{.At}}</span> <span class="due">{{size .Size}}</span></li>{{end}}</ul>{{end}}
 {{template "task-notes" .Notes}}
 {{template "task-warnings" .Warnings}}
+</section>{{end}}
+
+{{with .Handoffs}}<section id="handoffs">
+<h2>引き継いだタスク</h2>
+<ul class="rows">{{range .}}<li><a href="{{taskURL .ID}}">{{.ID}} {{.Title}}</a> <span class="status {{.Status}}">{{taskListLabel .Status}}</span></li>{{end}}</ul>
+</section>{{end}}
+
+{{if .Requests}}<section id="requests" class="request">
+<h2>依頼と返事</h2>
+{{range .Requests}}<div class="exchange">
+<p class="meta"><span class="status req-{{.Status}}">{{.Label}}</span> {{clock .Created}}{{if .Sender}} レイシアの別の会話（{{.Sender}}）から{{else if .From}} {{.From}}から{{else if .Source}} {{.Source}}から{{end}}</p>
+<p class="asked">{{.Text}}</p>
+{{with .Result}}<div class="reply"><p class="meta">結果の返事</p>{{markdown .Reply}}</div>{{else}}
+{{with .Progress}}<div class="reply"><p class="meta">途中のお知らせ</p>{{markdown .Reply}}</div>{{else}}{{if .Reply}}<div class="reply"><p class="meta">{{if .ReplyLabel}}{{.ReplyLabel}}{{else}}返事{{end}}</p>{{markdown .Reply}}</div>{{end}}{{end}}
+{{end}}
+{{if .Error}}<p class="notice">{{.Error}}</p>{{end}}
+</div>{{end}}
 </section>{{end}}
 
 <section class="receipts">
@@ -45,9 +63,10 @@
 
 <section class="definition">
 <h2 id="definition">定義</h2>
-<p>{{if .Err}}{{.Err}}{{else}}{{.When}}に、{{if .Side}}定期処理用の会話{{else}}窓口の会話{{end}}で実行する設定です。{{if .To}}宛先は<code>{{.To}}</code>です。{{end}}{{if not .Enabled}}いまは止めてあります。{{end}}{{end}}{{if .DefinitionURL}} <a href="{{.DefinitionURL}}">定義を開く</a>{{end}}</p>
+<p>{{if .Err}}{{.Err}}{{else}}{{.When}}に、{{if eq .ID "S0001"}}夜の処理専用の会話{{else if .Side}}定期処理用の会話{{else}}窓口の会話{{end}}で実行する設定です。{{if .To}}宛先は<code>{{.To}}</code>です。{{end}}{{if not .Enabled}}設定はオフです。{{end}}{{end}}{{if .DefinitionURL}} <a href="{{.DefinitionURL}}">定義を開く</a>{{end}}</p>
 {{if .Definition.Layered}}<p>{{.Source}}。</p>
-<table class="tasks"><thead><tr><th>項目</th><th>値</th><th>出どころ</th></tr></thead><tbody>{{range .Definition.Settings}}<tr><td><code>{{.Key}}</code></td><td>{{.Value}}</td><td>{{if .Builtin}}本体{{else}}記録{{end}}</td></tr>{{end}}</tbody></table>
+<table class="tasks"><thead><tr><th>項目</th><th>値</th><th>出どころ</th></tr></thead><tbody>{{range .Definition.Settings}}<tr><td><code>{{.Key}}</code></td><td>{{.Value}}</td><td>{{.Source}}</td></tr>{{end}}</tbody></table>
+{{if .Definition.Note}}<p>{{.Definition.Note}}</p>{{end}}
 <p>会話へ渡す本文です。{{if .Definition.Added}}「この記録で足すこと」からが記録の分で、その前は本体の分です。{{else}}すべて本体の分です。{{end}}</p>{{else if .Source}}<p>{{.Source}}。</p>{{end}}
 <div class="markdown routine-prompt">{{.PromptHTML}}</div>
 </section>
@@ -61,6 +80,6 @@
 {{if .Executions}}<table class="tasks"><thead><tr><th>本来の時刻</th><th>実行先</th><th>状態</th></tr></thead><tbody>{{range .Executions}}<tr><td>{{clock .Job.Slot}}</td><td>{{.DestinationLabel}}（{{.Device}}）{{if .Result.Profile}} / {{.Result.Profile}}{{end}}</td><td>{{.StatusLabel}}</td></tr>{{end}}</tbody></table>{{end}}
 <h3 id="runs">実行の履歴</h3>{{if .Months}}<p>月：{{range .Months}}<a href="/routines/{{$.Data.Name}}?month={{.}}#runs">{{.}}</a> {{end}}</p>{{end}}
 <table class="tasks"><thead><tr><th>本来の時刻</th><th>結果</th><th>ひとこと</th></tr></thead><tbody>{{range .Runs}}<tr id="{{.Anchor}}"><td>{{clock .At}}</td><td>{{.OutcomeLabel}}</td><td>{{if .Receipt}}{{brief .Summary}} <a href="{{receiptURL $.Data.Name .Receipt}}">受付{{.Receipt}}</a>{{else}}{{.Summary}}{{end}}{{if .Handoffs}}<ul>{{range .Handoffs}}<li><a href="/tasks/{{.TaskID}}">{{.TaskID}}</a> {{.Summary}}</li>{{end}}</ul>{{end}}{{if .UnverifiedHandoffs}}<p>引き継ぎ先のタスクを確認できませんでした。{{range .UnverifiedHandoffs}} {{.}}{{end}}</p>{{end}}{{with .ProblemReasons}}<ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}</td></tr>{{else}}<tr><td colspan="3">実行の記録は、まだありません。</td></tr>{{end}}</tbody></table>
-{{if .History}}<h3 id="history">タスクと定義の変更の履歴</h3>{{template "history-groups" .History}}{{if .HistoryURL}}<p><a href="{{.HistoryURL}}">履歴をすべて見る</a></p>{{end}}{{end}}
+{{if .History}}<h3 id="history">タスクと定義の履歴</h3>{{template "history-groups" .History}}{{if .HistoryURL}}<p><a href="{{.HistoryURL}}">履歴をすべて見る</a></p>{{end}}{{end}}
 </section>
 {{end}}{{end}}

@@ -10,7 +10,7 @@ import (
 // agentsQuestion is asked when both agents are installed. Which company
 // each sends to is told here, where the owner chooses it.
 const agentsQuestion = `わたしが使うAIを選んでください。このパソコンには、Claude Code（AnthropicのAI）とCodex（OpenAIのAI）の両方が入っています。わたしは、選んだAIを使って考えたり、作業したりします。そのため、わたしとのやり取りと、記録のフォルダーの中身は、そのAIの会社へ送られます。
-  1. 両方を使う（おすすめ）: ふだんの会話やタスクはCodexで、夜の処理（その日のやり取りの整理）はClaude Codeで動かします。送り先はOpenAIとAnthropicです。どの作業をどちらで動かすかは、わたしの新しい版で見直すことがあります。
+  1. 両方を使う（おすすめ）: ふだんの会話やタスクはCodexで、夜の処理（その日のやり取りの整理）はClaude Codeで動かします。送り先はOpenAIとAnthropicです。どの作業をどちらで動かすかは、わたしを更新するときに見直すことがあります。
   2. Claude Codeだけを使う: 送り先はAnthropicだけです。
   3. Codexだけを使う: 送り先はOpenAIだけです。
 番号を入力してください。`

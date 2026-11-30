@@ -66,32 +66,36 @@ const (
 var serveSettings = []setting{
 	{name: "config", group: groupBasic, shown: "`~/.lacia/config/lacia.conf`（あれば）", where: commandLine, help: "端末の設定のファイルです。サーバーの設定を「名前 = 値」の形で1行ずつ書きます。[名前]で始まる節は、そのプロファイルだけに当てはまります"},
 	{name: "profile", group: groupBasic, where: commandLine, help: "設定のファイルの中の、このサーバーが動かすプロファイルの名前です。共通の設定と同じ項目があれば、プロファイルの値を使います"},
-	{name: "addr", group: groupBasic, def: "127.0.0.1:10148", help: "待ち受けるアドレスです。ローカル環境で使うときは既定のまま、別の端末から使うときは接続できるアドレスを指定します"},
+	{name: "addr", group: groupBasic, def: "127.0.0.1:10148", help: "待ち受けるアドレスです。ローカル環境で使うときはこのまま、別の端末から使うときは接続できるアドレスを指定します"},
 	{name: "root", group: groupBasic, shown: "自動で探します", help: "記録のリポジトリーの場所です。~/で始めて書けます。端末の設定の共通の部分に書くと、記録の外で実行したコマンド（lacia codex、lacia claude、lacia openなど）も、この記録を使います。サーバーで省くと、環境変数LACIA_TASKSを使い、それもなければ、いまのディレクトリーから親を順にたどって探します"},
 	{name: "state", group: groupBasic, shown: "`~/.lacia/state`", help: "依頼の記録や、会話との接続の情報を置くディレクトリーです。記録のリポジトリーの外に置きます"},
 	{name: "rescan", group: groupBasic, def: 10 * time.Second, help: "ファイルの変更を取り込む間隔です。サーバーは同じ間隔で、タスクが待っている日時やほかのタスクの条件も確かめます"},
 	{name: "site", group: groupBasic, help: "ブラウザーからこのサーバーに接続するための公開のアドレスです。予定の連携の戻り先と、外からの呼び出しの見分けに使います"},
-	{name: "pages", group: groupBasic, def: true, help: "falseにすると、通常の画面とAPIを使えるのは、サーバーの手元からと、siteのアドレスからです。プロファイル間のやり取りと稼働確認には、別の入口があります"},
+	{name: "web-owner-auth", group: groupBasic, def: false, help: "siteでご本人だけに利用を許している既存のHTTPS認証を、Webの直接指示に使います。パスキーの追加は要りません。localhostだけで動くHTTPのサーバーには、この設定は要りません"},
+	{name: "web-owner-alb", group: groupBasic, help: "AWSのALBで認証したWebの発言を、直接指示として受け付けます。signer、client、issuerと、emailかsubject_sha256をJSONで指定します"},
+	{name: "web-owner-alb-observe", group: groupBasic, help: "ALBの署名者を確かめるときに、region、client、issuer、email、試験文のmessage_sha256をJSONで指定します。試験文に合う要求から、署名を検証したうえで、サーバーのstateに確認用のファイルを置きます"},
+	{name: "pages", group: groupBasic, def: true, help: "falseにすると、通常の画面とAPIを使えるのは、サーバーの手元からと、siteのアドレスからです。プロファイル間のやり取りと稼働確認には、別のURLがあります"},
 	{name: "git-sync", group: groupBasic, def: false, help: "変更をGitへコミットして、プッシュします"},
 	{name: "user", group: groupBasic, shown: "オーナーさん", help: "わたしがオーナーさんを呼ぶ名前です（例：田中さん）。省くと、環境変数LACIA_USER、記録の.lacia/config.jsonのuserの順に探します"},
 	{name: "label", group: groupBasic, def: self.DefaultLabel, where: records, help: "このプロファイルの呼び名です。画面、「わたしのこと」の文書、相手のプロファイルへの伝言に出ます"},
 	{name: "people", group: groupBasic, shown: self.DefaultPeople, help: "オーナーさんのほかに話す方々を、まとめて呼ぶときの名前です（例：ご家族）。伝言、引き継ぎ、自分についての記録の依頼の文面に出ます"},
 
-	{name: "agents", group: groupRequests, shown: "なし（codex、claude、self-agentの設定のとおり）", help: "会話と夜の処理に使う道具の選び方です。lacia setupが書きます。recommended（おすすめ）では、その版のおすすめの割り当てに従います。いまの版では、会話をCodex、夜の処理をClaude Codeで動かし、入っていない道具の分は、入っているほうで動かします。claudeかcodexにすると、会話も夜の処理も、そちらだけで動かします。codexかclaudeの行があれば会話はそちらに、self-agentの行があれば夜の処理はそちらに従います"},
+	{name: "agents", group: groupRequests, shown: "なし（codex、claude、self-agentの設定のとおり）", help: "会話と夜の処理に使う道具の選び方です。lacia setupが書きます。recommended（おすすめ）では、そのバージョンのおすすめの割り当てに従います。いまのバージョンでは、会話をCodex、夜の処理をClaude Codeで動かし、入っていないほうの分は、入っているほうで動かします。claudeかcodexにすると、会話も夜の処理も、そちらだけで動かします。codexかclaudeの行があれば会話はそちらに、self-agentの行があれば夜の処理はそちらに従います"},
 	{name: "codex", group: groupRequests, help: "Codexを起動するコマンドです（例: codex-work）。指定すると、依頼を受け付けます"},
 	{name: "codex-sandbox", group: groupRequests, help: "Codexのサンドボックスの設定です（例: danger-full-access）"},
 	{name: "codex-model", group: groupRequests, shown: "Codexの設定のまま", help: "Codexに使わせるモデルです。別のログインで起動するCodex（lacia codex-login）にも、同じモデルを渡します"},
 	{name: "codex-effort", group: groupRequests, shown: "Codexの設定のまま", help: "Codexの推論の強さです（例: medium）"},
 	{name: "claude", group: groupRequests, help: "Claude Codeを起動するコマンドです（例: claude）。指定すると、依頼を受け付けます。codexと一緒にも指定できます"},
-	{name: "claude-model", group: groupRequests, shown: "Claude Codeの既定", help: "Claude Codeに使わせるモデルです"},
-	{name: "claude-permission", group: groupRequests, shown: "acceptEdits", help: "Claude Codeの権限のモードです。既定のacceptEditsでは、追加の許可がなくてもファイルを編集でき、シェルではlaciaコマンドが使えます"},
+	{name: "claude-model", group: groupRequests, shown: "Claude Codeのデフォルト", help: "Claude Codeに使わせるモデルです"},
+	{name: "claude-permission", group: groupRequests, shown: "acceptEdits", help: "Claude Codeの権限のモードです。デフォルトのacceptEditsでは、追加の許可がなくてもファイルを編集でき、シェルではlaciaコマンドが使えます"},
 	{name: "default-kind", group: groupRequests, shown: "Codexがあればcodex", help: "種類を省いた依頼や予約を渡す会話です。codexかclaudeを指定します"},
-	{name: "places", group: groupRequests, help: "別の端末で動かす場所と、その端末の登録名、既定の種類、秘密のファイルを、JSONで指定します"},
+	{name: "places", group: groupRequests, help: "別の端末で動かす場所と、その端末の登録名、デフォルトの種類、秘密のファイルを、JSONで指定します"},
 	{name: "instructions", group: groupRequests, help: "会話への指示の文書です。指定すると、実行ファイルに入っている指示の代わりに使います"},
 	{name: "instructions-extra", group: groupRequests, where: records, path: true, help: "会話への指示の最後に足す文書です。その環境だけに当てはまる決まりを書きます"},
 	{name: "now", group: groupRequests, def: "memory/now.md", where: records, help: "ふだんと違う状況を書いた文書の、記録のリポジトリーの中でのパスです。読めた内容を予約の依頼に添えます"},
 	{name: "waits", group: groupRequests, def: true, help: "クラスタのJobなどの終了を、会話の外で待つ仕組みを使います"},
 	{name: "routine-explicit-matters", group: groupRequests, def: false, help: "定期タスクでは、ご本人への用件が書かれた回だけ、受付を作ります"},
+	{name: "routine-commands", group: groupRequests, help: "定期タスクのIDごとに、このサーバーで起動する実行ファイルの絶対パスをJSONで指定します。共有カレンダーの読み取り先と、結果を届けるDiscordの送り先も指定できます。`delivery_receipts`で投稿前の予定確認と送信結果の引き渡しを有効にできます"},
 
 	{name: "calendars", group: groupCalendar, where: records, path: true, shown: "記録の`.lacia/calendars.json`", help: "表示して読むカレンダーの一覧です。JSONのファイルにaccount、calendar_id、labelを書きます"},
 	{name: "calendar-direct", group: groupCalendar, def: true, help: "サーバーがGoogle Calendarから予定を読みます。falseにすると、これまでの予定のファイルを読みます"},
@@ -106,7 +110,7 @@ var serveSettings = []setting{
 	{name: "self-claude", group: groupSelf, shown: "claudeの設定の実行ファイル。なければclaudeを探します", help: "夜の処理に使うClaude Codeの実行ファイルです。引数は付けられません。Claude CodeもCodexも見つからない夜は、夜の処理を行わず、その理由を履歴に残します"},
 	{name: "self-agent", group: groupSelf, def: nightAuto, where: records, help: "夜の処理を動かすものです。autoでは、夜ごとにClaude Codeを探し、見つからなければCodexで動かします。claudeかcodexにすると、そちらだけで動かします。Codexでは、codexの設定の実行ファイル（引数は使いません）と、codex-model、codex-effortを使います"},
 	{name: "self-model", group: groupSelf, def: "fable", where: records, help: "夜の処理をClaude Codeで動かすときのモデルです"},
-	{name: "self-exchanges", group: groupSelf, def: true, where: records, help: "夜の処理に、最近の依頼と返事（最長72時間分）を含め、記録のリポジトリーを読むことを許します。falseのときも、前の版、書き留め、共有する節の変更は材料に残ります"},
+	{name: "self-exchanges", group: groupSelf, def: true, where: records, help: "夜の処理に、最近の依頼と返事（最長72時間分）を含め、記録のリポジトリーを読むことを許します。falseのときも、前の「わたしのこと」、書き留め、共有する節の変更は材料に残ります"},
 	{name: "self-tidy", group: groupSelf, def: true, help: "夜の書き直しの前に、その日の話題と、memory/に覚えておく候補を整理し、候補を窓口へ知らせます。self-exchangesが必要です。discord-logがあれば、その日のログにも書きます"},
 	{name: "self-improve", group: groupSelf, def: false, where: records, help: "夜の書き直しで、「わたしのこと」の項目のうち、仕組みで直せそうなものを候補に挙げ、窓口へ知らせます。タスクを持つプロファイルでだけ動きます"},
 	{name: "self-tidy-prompt", group: groupSelf, help: "夜の整理の指示文です。指定すると、実行ファイルに入っている指示文の代わりに使います"},
@@ -142,7 +146,7 @@ func serveOptions() options {
 	for _, s := range serveSettings {
 		help := s.help
 		if s.shown != "" {
-			help += "（既定: " + strings.ReplaceAll(s.shown, "`", "") + "）"
+			help += "（デフォルト: " + strings.ReplaceAll(s.shown, "`", "") + "）"
 		}
 		switch def := s.def.(type) {
 		case bool:
@@ -169,7 +173,7 @@ func (o options) value(name string) string        { return o.fs.Lookup(name).Val
 // settingsTable is the table of a group, as docs/design/settings.md has it.
 func settingsTable(group string) string {
 	var b strings.Builder
-	b.WriteString("| 名前 | 既定 | 書ける場所 | 意味 |\n| --- | --- | --- | --- |\n")
+	b.WriteString("| 名前 | デフォルト | 書ける場所 | 意味 |\n| --- | --- | --- | --- |\n")
 	for _, s := range serveSettings {
 		if s.group != group {
 			continue

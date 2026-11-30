@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/imos/lacia/internal/request"
 )
@@ -18,7 +19,9 @@ func (f discordSendFunc) Send(ctx context.Context, channel, key, text string) er
 	return f(ctx, channel, key, text)
 }
 
-func deliverDiscordResult(ctx context.Context, bot scheduledDiscordSender, queue *request.Queue, r request.Request) {
+type commandDiscordDelivery func(context.Context, discordSender, request.Request) bool
+
+func deliverDiscordResult(ctx context.Context, bot scheduledDiscordSender, queue *request.Queue, r request.Request, deliverCommand commandDiscordDelivery) {
 	if !strings.HasPrefix(r.ReplyTo, "discord:") || r.Delivery != "" {
 		return
 	}
@@ -29,7 +32,23 @@ func deliverDiscordResult(ctx context.Context, bot scheduledDiscordSender, queue
 	}
 	// Schedules have a durable run ID and source for both local and remote
 	// runs, including pending deliveries created by earlier versions.
-	if origin.Kind == request.System && strings.HasPrefix(origin.ID, "sched-") && strings.HasPrefix(origin.Source, "予約「") {
+	scheduled := origin.Kind == request.System && strings.HasPrefix(origin.ID, "sched-") && strings.HasPrefix(origin.Source, "予約「")
+	if r.DeliveryReceiptRequired {
+		if !scheduled || deliverCommand == nil || !deliverCommand(ctx, discordSendFunc(bot.SendScheduled), r) {
+			queue.SetDelivery(r.ID, "missing_route")
+		}
+		return
+	}
+	if !r.DeliveryBefore.IsZero() {
+		if !time.Now().Before(r.DeliveryBefore) {
+			queue.SetDelivery(r.ID, "expired")
+			return
+		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, r.DeliveryBefore)
+		defer cancel()
+	}
+	if scheduled {
 		deliverDiscord(ctx, discordSendFunc(bot.SendScheduled), queue, r)
 		return
 	}

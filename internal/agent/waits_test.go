@@ -196,7 +196,7 @@ func TestTheWatcherReportsTheEndAndStartsTheContinuation(t *testing.T) {
 	for data, _ = readTestHistory(t, filepath.Join(store.Root(), store.List()[0].Dir)); !strings.Contains(string(data), "終了コード3で終わりました") && time.Now().Before(deadline); data, _ = readTestHistory(t, filepath.Join(store.Root(), store.List()[0].Dir)) {
 		time.Sleep(20 * time.Millisecond)
 	}
-	for _, want := range []string{"申し送り " + hid + "の届け方を記録しました。\nmacでClaudeの新しい会話を起動します", "終了コード3で終わりました"} {
+	for _, want := range []string{"申し送り " + hid + "の届け方を記録しました。\nmacでClaudeの新しい会話を起動しました", "終了コード3で終わりました"} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("the task's log lacks %q:\n%s", want, data)
 		}
@@ -318,16 +318,16 @@ func TestTheContinuationGoesToTheCodexConversationThatIsRunning(t *testing.T) {
 		{"a conversation elsewhere is not this one's business", func(t *testing.T, srv *httptest.Server, id, dir string) string {
 			heard(t, srv, id, "/Users/u/git/other", "thread-x", "work", 13)
 			return ""
-		}, map[int]bool{13: true}, nil, nil, "Codex（仕事用）の新しい会話を起動します", "work"},
+		}, map[int]bool{13: true}, nil, nil, "Codex（仕事用）の新しい会話を起動しました", "work"},
 		{"nothing is running: a new one, of the kind used last", func(t *testing.T, srv *httptest.Server, id, dir string) string {
 			heard(t, srv, id, dir, "thread-p", "personal", 11)
 			return ""
-		}, map[int]bool{}, nil, nil, "Codex（個人用）の新しい会話を起動します", "personal"},
+		}, map[int]bool{}, nil, nil, "Codex（個人用）の新しい会話を起動しました", "personal"},
 		{"the running one cannot be reached: a new one of its kind", func(t *testing.T, srv *httptest.Server, id, dir string) string {
 			heard(t, srv, id, dir, "thread-p", "personal", 11)
 			return ""
 		}, map[int]bool{11: true}, map[string][]string{},
-			[]string{"codex-personal queue --thread thread-p"}, "Codex（個人用）の新しい会話を起動します", "personal"},
+			[]string{"codex-personal queue --thread thread-p"}, "Codex（個人用）の新しい会話を起動しました", "personal"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -478,9 +478,9 @@ func TestDormantConversationWithLiveSharedProcessIsNotQueued(t *testing.T) {
 			defer srv.Close()
 			cx := &codexes{threads: map[string][]string{"codex-personal": {"thread-old"}}}
 			w := &Watcher{Base: func() string { return srv.URL }, Client: srv.Client(), Host: "mac", Dir: "/tasks", Logins: []Login{{Name: "personal", Home: "/personal", Command: []string{"sh", "-c", "true", "codex-personal"}}}, Alive: func(int) bool { return true }, Exec: cx.exec}
-			_, delivered := w.queueToCodex(context.Background(), handover.Handover{FromKey: "old"})
-			if (delivered != "") != active || (len(cx.calls) > 0) != active {
-				t.Fatalf("active=%v, delivered=%q, calls=%v", active, delivered, cx.calls)
+			_, selected := w.selectCodex(handover.Handover{FromKey: "old"}, w.codexSessions(context.Background()))
+			if (selected.key != "") != active {
+				t.Fatalf("active=%v, selected=%+v", active, selected)
 			}
 		})
 	}

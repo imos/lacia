@@ -61,6 +61,37 @@ func TestChatMakesNoTask(t *testing.T) {
 	}
 }
 
+func TestSendShortcutsAreOnlyOnCurrentComposers(t *testing.T) {
+	_, _, h := chatServer(t)
+	for _, tc := range []struct {
+		path        string
+		button      string
+		nativeGuard bool
+	}{
+		{"/", `data-send-shortcut="meta-or-control" aria-keyshortcuts="Meta+Enter Control+Enter">送る`, false},
+		{"/chat", `data-send-shortcut="meta-or-control" aria-keyshortcuts="Meta+Enter Control+Enter">送る`, false},
+		{"/tasks/T1002", `data-send-shortcut="meta" aria-keyshortcuts="Meta+Enter">依頼する`, true},
+		{"/tasks", "", false},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			code, body, _ := get(t, h, tc.path)
+			if code != http.StatusOK {
+				t.Fatalf("GET %s: %d", tc.path, code)
+			}
+			if tc.button == "" {
+				if strings.Contains(body, "data-send-shortcut") {
+					t.Error("a shortcut is attached outside the selected composers")
+				}
+			} else if strings.Count(body, "data-send-shortcut") != 1 || !strings.Contains(body, tc.button) {
+				t.Errorf("the only shortcut should be on the button matching %q", tc.button)
+			}
+			if strings.Contains(body, "data-submit-once") != tc.nativeGuard {
+				t.Error("the native submit guard should only be on the task request form")
+			}
+		})
+	}
+}
+
 func TestChatSendsOnce(t *testing.T) {
 	_, queue, h := chatServer(t)
 	form := url.Values{"text": {"同じ文です。"}, "id": {"chat-abcdef0123"}, "async": {"1"}}
@@ -101,12 +132,22 @@ func TestChatFeedTellsWhatChanged(t *testing.T) {
 	if first.Code != http.StatusOK || tag == "" || strings.Contains(first.Body.String(), "<html") {
 		t.Fatalf("feed: %d %q", first.Code, tag)
 	}
+	spokenAt := queue.Utterances(request.Chat, time.Time{}, 0)[0].At
+	if !strings.Contains(first.Body.String(), spokenAt.In(task.JST).Format("1月2日15:04:05")+"</time>") || strings.Contains(first.Body.String(), `class="chat-avatar"`) {
+		t.Errorf("the owner's entry: %s", first.Body)
+	}
 	if again := feed(tag); again.Code != http.StatusNotModified || again.Body.Len() != 0 {
 		t.Errorf("unchanged feed: %d", again.Code)
 	}
 	answer(t, queue, "[lacia-start]\n調べてからお返しします。")
-	if next := feed(tag); next.Code != http.StatusOK || !strings.Contains(next.Body.String(), "調べてからお返しします。") || !strings.Contains(next.Body.String(), "着手のお知らせ") || strings.Contains(next.Body.String(), "lacia-start") {
+	next := feed(tag)
+	if next.Code != http.StatusOK || !strings.Contains(next.Body.String(), "調べてからお返しします。") || !strings.Contains(next.Body.String(), "着手のお知らせ") || strings.Contains(next.Body.String(), "lacia-start") {
 		t.Errorf("changed feed: %d %s", next.Code, next.Body)
+	}
+	repliedAt := queue.Utterances(request.Chat, time.Time{}, 0)[1].At
+	_, reply, _ := strings.Cut(next.Body.String(), `class="chat-entry lacia"`)
+	if strings.Count(next.Body.String(), `class="chat-avatar" src="/static/brand.png"`) != 1 || !strings.Contains(reply, repliedAt.In(task.JST).Format("1月2日15:04:05")+"</time>") {
+		t.Errorf("Lacia's entry: %s", next.Body)
 	}
 	for _, query := range []string{"limit=0", "limit=500", "before=yesterday"} {
 		if code, _, _ := get(t, h, ChatFeedPath+"?"+query); code != http.StatusBadRequest {

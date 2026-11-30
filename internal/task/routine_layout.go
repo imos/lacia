@@ -22,7 +22,8 @@ func RoutineBase(area string) string { return filepath.Join(AreaDir(area), "rout
 const SystemArea = "system"
 
 const (
-	RoutineFile = "routine.md"
+	RoutineFile    = "routine.md"
+	NightRoutineID = "S0001"
 	// RoutineLocalFile changes a routine that comes with lacia, and says that
 	// the records run it.
 	RoutineLocalFile = "routine.local.md"
@@ -50,7 +51,9 @@ func routineAreas(areas []string) []string {
 // counts in the system's area alone.
 func RoutineDefinition(root, area, id string) (string, error) {
 	names := []string{RoutineFile}
-	if area == SystemArea {
+	if area == SystemArea && id == NightRoutineID {
+		names = []string{RoutineLocalFile}
+	} else if area == SystemArea {
 		names = append(names, RoutineLocalFile)
 	}
 	for _, name := range names {
@@ -73,6 +76,9 @@ func RoutineDefinition(root, area, id string) (string, error) {
 // findRoutine finds the area of a routine by stable ID. For a routine that
 // comes with lacia, the system's area is before the others.
 func findRoutine(root string, areas []string, id string) (string, error) {
+	if id == NightRoutineID {
+		return SystemArea, nil
+	}
 	var found string
 	for _, area := range routineAreas(areas) {
 		file, err := RoutineDefinition(root, area, id)

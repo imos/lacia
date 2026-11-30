@@ -12,13 +12,38 @@ import (
 
 	"github.com/imos/lacia/internal/handover"
 	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/schedule"
 	"github.com/imos/lacia/internal/task"
 )
 
 func (s *Server) setStatus(w http.ResponseWriter, r *http.Request) {
-	before, _ := s.Store.Get(r.PathValue("id"))
-	t, changed, err := s.Store.SetStatus(r.PathValue("id"), task.Status(r.FormValue("status")), "Web", r.FormValue("note"))
+	id := r.PathValue("id")
+	before, err := s.Store.Get(id)
+	if err != nil || before.Routine {
+		s.fail(w, http.StatusNotFound, "タスクが見つかりませんでした。")
+		return
+	}
+	back := "/tasks/" + before.ID
+	home := r.FormValue("back") == "home"
+	if home {
+		back = "/"
+	}
+	from := task.Status(r.FormValue("from"))
+	version := r.FormValue("version")
+	var t task.Task
+	var changed bool
+	var operation string
+	switch action := r.FormValue("status"); {
+	case action == "done" && (!home || from == task.Closing):
+		t, operation, err = s.Store.Complete(id, from, version, "Web")
+		changed = operation != ""
+	case action == "undo":
+		t, changed, err = s.Store.UndoCompletion(id, r.FormValue("operation"), "Web")
+	case action == "cancelled" && !home && from.Valid() && !from.Closed():
+		t, changed, err = s.Store.SetStatusFrom(id, from, task.Cancelled, version, "Web")
+	default:
+		s.fail(w, http.StatusBadRequest, "いまの画面から操作してください。")
+		return
+	}
 	switch {
 	case errors.Is(err, task.ErrNotFound):
 		s.fail(w, http.StatusNotFound, "タスクが見つかりませんでした。")
@@ -27,18 +52,37 @@ func (s *Server) setStatus(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	message := currentTaskStatus(t)
 	if changed {
-		s.statusChanged(t)
+		s.statusChanged(t, operation)
 		s.changed()
+		message = t.ID + "を「" + taskListLabel(t.Status) + "」にしました。"
 	}
-	back, undo := "/tasks/"+t.ID, ""
-	if r.FormValue("back") == "home" {
-		back = "/"
-		if changed && before.Status == task.Closing && t.Status == task.Done {
-			undo = "&undo=" + url.QueryEscape(t.ID)
-		}
+	query := url.Values{"flash": {message}}
+	if operation != "" {
+		query.Set("undo", t.ID)
+		query.Set("operation", operation)
 	}
-	http.Redirect(w, r, back+"?flash="+url.QueryEscape(t.ID+" を「"+taskListLabel(t.Status)+"」にしました。")+undo, http.StatusSeeOther)
+	http.Redirect(w, r, back+"?"+query.Encode(), http.StatusSeeOther)
+}
+
+func currentTaskStatus(t task.Task) string {
+	return t.ID + "はいま「" + taskListLabel(t.Status) + "」です。"
+}
+
+type completionUndo struct {
+	ID, From, Operation string
+	Home                bool
+}
+
+func undoView(t task.Task, lines []task.Line, operation string, home bool) *completionUndo {
+	if t.Status != task.Done {
+		return nil
+	}
+	if from := task.CompletionOrigin(lines, operation); from != "" {
+		return &completionUndo{ID: t.ID, From: taskListLabel(from), Operation: operation, Home: home}
+	}
+	return nil
 }
 
 // upload saves files chosen in the browser into the task's files/ or
@@ -170,72 +214,19 @@ func (s *Server) apiWriteDoc(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"task": t, "advice": advice, "warning": ownedByOther(before, sess, known)})
 }
 
-// setAfter sets or clears the tasks a task waits for.
-func (s *Server) setAfter(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	t, _, err := s.Store.SetField(id, "after", r.FormValue("after"), "Web")
-	switch {
-	case errors.Is(err, task.ErrNotFound):
-		s.fail(w, http.StatusNotFound, "タスクが見つかりませんでした。")
-		return
-	case err != nil:
-		s.fail(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	s.changed()
-	message := "待つタスクに" + strings.Join(t.After, "、") + "を指定しました。"
-	if len(t.After) == 0 {
-		message = "待つタスクの指定を外しました。"
-	}
-	http.Redirect(w, r, "/tasks/"+t.ID+"?flash="+url.QueryEscape(message), http.StatusSeeOther)
-}
-
-func (s *Server) setAfterRun(w http.ResponseWriter, r *http.Request) {
-	name, err := schedule.ResolveWait(s.Store.Root(), r.FormValue("after_run"))
-	if err != nil {
-		s.fail(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	t, changed, err := s.Store.SetField(r.PathValue("id"), "after_run", name, "Web")
-	switch {
-	case errors.Is(err, task.ErrNotFound):
-		s.fail(w, http.StatusNotFound, "タスクが見つかりませんでした。")
-		return
-	case err != nil:
-		s.fail(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if changed {
-		s.changed()
-	}
-	message := "定期タスクの指定を外しました。"
-	if name != "" {
-		message = "定期タスク" + name + "の次の実行を待ちます。"
-	}
-	http.Redirect(w, r, "/tasks/"+t.ID+"?flash="+url.QueryEscape(message), http.StatusSeeOther)
-}
-
-// start asks Lacia to begin a task that became ready, without the user
-// having to write a request.
-func (s *Server) start(w http.ResponseWriter, r *http.Request) {
-	saved, _, err := s.accept(request.Request{Source: "Web", TaskID: r.PathValue("id"), ReplyTo: request.Chat, Text: "Webの「着手を頼む」からの依頼です。このタスクに着手してください。"}, "")
-	if err != nil {
-		s.fail(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	back := "/tasks/" + saved.TaskID
-	if r.FormValue("back") == "home" {
-		back = "/"
-	}
-	http.Redirect(w, r, back+"?flash="+url.QueryEscape("着手の依頼を受け付けました（"+saved.TaskID+"）。"), http.StatusSeeOther)
-}
-
 // StartReady asks Lacia to begin a task whose conditions were met and that
-// was marked to start by itself (on_ready), as the button on its page does
-// for the user. If the request cannot be queued, the task asks for review
-// instead, so that it is not forgotten.
+// was marked to start by itself (on_ready). If the request cannot be queued,
+// the task asks for review instead, so that it is not forgotten.
 func (s *Server) StartReady(t task.Task) {
-	req := request.Request{Source: request.Scheduled, TaskID: t.ID, ReplyTo: request.Chat, Text: "タスクの着手条件がそろったので、サーバーがこの依頼を送りました。タスクの「次にすること」と補足を読んで進めてください。待っていた条件は履歴で確かめられます。指定の日時を大きく過ぎているときは、いま始めても依頼の目的を果たせるか、先に確かめてください。"}
+	req := request.Request{Source: request.Scheduled, TaskID: t.ID, ReplyTo: request.Chat, Text: `タスクの着手条件がそろったので、サーバーがこの依頼を送りました。先にタスクの本文、補足（notes.md）、履歴を読み、待っていたタスクや定期タスクの該当回の結果を確かめてください。
+続きの作業は、` + task.OwnerName + `からいただいた許可が補足にあり、いまもその許可の範囲で進められると確かめたときだけ始めてください。指定の日時を大きく過ぎているときは、いま始めても目的を果たせるか確かめてください。
+許可、条件、結果のどれかを確かめられなければ、作業は始めず、本文の「次にすること」と履歴を更新して、確認待ちに戻してください。取りやめになった依存先の結果も読んで判断します。ほかの会話がすでに進めているときは、そのままお任せください。`}
+	if t.ReadyWake != nil {
+		req.Text += "\n条件がそろった記録: " + t.ReadyWake.Text
+	}
+	if t.ReadyRunRef != "" {
+		req.Text += "\n該当する定期タスクの実行への参照: " + t.ReadyRunRef
+	}
 	to, err := s.targetReady(t)
 	if err == nil {
 		if to.Place != "" && to.Place != s.Place {
@@ -251,73 +242,4 @@ func (s *Server) StartReady(t task.Task) {
 	if err != nil {
 		s.Store.Ready(t.ID, "条件がそろいましたが、着手の依頼を出せませんでした（"+err.Error()+"）。", false)
 	}
-}
-
-// setOnReady sets or clears the mark that makes Lacia begin the task when
-// its conditions are met.
-func (s *Server) setOnReady(w http.ResponseWriter, r *http.Request) {
-	value, ok := s.setReadyValue(w, r)
-	if !ok {
-		return
-	}
-	message := "条件がそろったら、「要対応」へ出します。"
-	if value != "" {
-		message = "条件がそろったら、わたしが着手します。"
-		if to, _ := task.ReadyDestination(value); to != "" {
-			message = "条件がそろったら、" + to + "の会話へ着手を頼みます。"
-		}
-	}
-	t, _, err := s.Store.SetField(r.PathValue("id"), "on_ready", value, "Web")
-	switch {
-	case errors.Is(err, task.ErrNotFound):
-		s.fail(w, http.StatusNotFound, "タスクが見つかりませんでした。")
-		return
-	case err != nil:
-		s.fail(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	s.changed()
-	http.Redirect(w, r, "/tasks/"+t.ID+"?flash="+url.QueryEscape(message), http.StatusSeeOther)
-}
-
-// setSchedule sets or clears the time at which a task asks for review. With
-// "hide" the task also stays out of the lists until then.
-func (s *Server) setSchedule(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	when := strings.TrimSpace(r.FormValue("date") + " " + r.FormValue("time"))
-	set, clear := "review_at", "resume_on"
-	if r.FormValue("hide") != "" {
-		set, clear = clear, set
-	}
-	if r.FormValue("clear") != "" {
-		when = ""
-	}
-	_, _, err := s.Store.SetField(id, set, when, "Web")
-	if err == nil {
-		_, _, err = s.Store.SetField(id, clear, "", "Web")
-	}
-	switch {
-	case errors.Is(err, task.ErrNotFound):
-		s.fail(w, http.StatusNotFound, "タスクが見つかりませんでした。")
-		return
-	case err != nil:
-		s.fail(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	s.changed()
-	message := "着手の条件に" + when + "を指定しました。"
-	if when == "" {
-		message = "日時の指定を外しました。"
-	}
-	http.Redirect(w, r, "/tasks/"+strings.ToUpper(id)+"?flash="+url.QueryEscape(message), http.StatusSeeOther)
-}
-
-func (s *Server) create(w http.ResponseWriter, r *http.Request) {
-	t, err := s.Store.Create(task.NewTask{Area: r.FormValue("area"), Title: r.FormValue("title"), Parent: strings.ToUpper(strings.TrimSpace(r.FormValue("parent"))), Actor: "Web"})
-	if err != nil {
-		s.fail(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	s.changed()
-	http.Redirect(w, r, "/tasks/"+t.ID+"?flash="+url.QueryEscape(t.ID+" を作りました。"), http.StatusSeeOther)
 }

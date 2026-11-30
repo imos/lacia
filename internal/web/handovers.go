@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,6 +22,7 @@ func (s *Server) apiAddHandover(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Task        string `json:"task"`
 		Next        string `json:"next"`
+		Kind        string `json:"kind"`
 		Then        string `json:"then"`
 		OwnerAction string `json:"owner_action"`
 	}
@@ -46,12 +48,16 @@ func (s *Server) apiAddHandover(w http.ResponseWriter, r *http.Request) {
 			next = "claude"
 		}
 	}
-	next, err = s.resolveHandover(next)
+	next, target, err := s.handoverDestination(next)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	item, added, err := s.addHandover(handover.Handover{TaskID: t.ID, Next: next, Then: in.Then, OwnerAction: summary(in.OwnerAction, 300), From: actor, FromKey: sess.Key})
+	h := handover.Handover{TaskID: t.ID, Next: next, Kind: in.Kind, Then: in.Then, OwnerAction: summary(in.OwnerAction, 300), From: actor, FromKey: sess.Key}
+	if target.Key != "" {
+		h.Conversation, h.ConversationLabel = target.Key, target.Label()
+	}
+	item, added, err := s.addHandover(h)
 	if err != nil {
 		writeJSON(w, 400, map[string]string{"error": err.Error()})
 		return
@@ -59,13 +65,45 @@ func (s *Server) apiAddHandover(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 201, map[string]any{"handover": item, "added": added})
 }
 
+func (s *Server) handoverDestination(value string) (string, caller.Session, error) {
+	parts := strings.Fields(value)
+	if len(parts) != 2 {
+		next, err := s.resolveHandover(value)
+		return next, caller.Session{}, err
+	}
+	number, err := strconv.Atoi(parts[1])
+	if err != nil || number < 1 || parts[0] != "local-codex" {
+		return "", caller.Session{}, errors.New("会話を指定するときは、local-codex 2のように会話の名前と番号を書いてください")
+	}
+	if s.Sessions != nil {
+		for _, candidate := range s.Sessions.List() {
+			if candidate.Name == parts[0] && candidate.Number == number && s.Now().Sub(candidate.Last) < caller.Active {
+				next, err := s.resolveHandover(parts[0])
+				return next, candidate, err
+			}
+		}
+	}
+	return "", caller.Session{}, fmt.Errorf("%sの会話が見つかりません。lacia whoで会話の名前を確かめてください", value)
+}
+
 func (s *Server) addHandover(h handover.Handover) (handover.Handover, bool, error) {
 	if s.Handovers == nil {
 		return handover.Handover{}, false, errors.New("申し送りを受け付けていません")
 	}
+	if h.Next == "local-codex" && !h.IsNotice() {
+		n, err := s.Store.HandoverCheckpoint(h.TaskID, h.FromKey)
+		if err != nil {
+			return handover.Handover{}, false, err
+		}
+		h.OwnerChanges = &n
+	}
 	item, added, err := s.Handovers.Add(h)
 	if err == nil && added {
-		s.Store.Log(item.TaskID, task.Event{Type: task.EventHandover, Handover: item.ID, By: item.From, Text: fmt.Sprintf("%sから%sへの申し送り%sを預かりました。\n%s", item.From, nextLabel(item.Next), item.ID, summary(item.Then, 200))})
+		label := nextLabel(item.Next)
+		if item.ConversationLabel != "" {
+			label = item.ConversationLabel
+		}
+		s.Store.Log(item.TaskID, task.Event{Type: task.EventHandover, Handover: item.ID, By: item.From, Text: fmt.Sprintf("%sから%sへの%s%sを預かりました。\n%s", item.From, label, messageType(item), item.ID, summary(item.Then, 200))})
 		s.changed()
 	}
 	return item, added, err
@@ -112,6 +150,8 @@ type handoverUpdate struct {
 	End         *int   // exit code of the runner's process
 	Tail        string // last words of that process
 	Via         string // where the runner delivered the continuation
+	Attempt     string // identifies a dispatch attempt across connection failures
+	TargetEnded bool   `json:"target_ended"`
 	Ack, Cancel bool
 }
 
@@ -137,15 +177,17 @@ func (s *Server) apiUpdateHandover(w http.ResponseWriter, r *http.Request) {
 	case in.Start != "":
 		item, replied, err = s.startHandover(w, r, id, in, now)
 	case in.Via != "":
-		item, replied, err = s.recordHandoverVia(w, r, id, in.Via)
+		item, replied, err = s.recordHandoverVia(w, r, id, in, now)
+	case in.TargetEnded:
+		item, replied, err = s.recordHandoverTargetEnded(w, r, id, now)
 	case in.End != nil:
-		item, replied, err = s.recordHandoverEnd(w, r, id, *in.End, in.Tail, now)
+		item, replied, err = s.recordHandoverEnd(w, r, id, in, now)
 	case in.Ack:
 		item, replied, err = s.ackHandover(w, id, sess, known, actor, now)
 	case in.Cancel:
 		item, err = s.cancelHandover(id, actor)
 	default:
-		err = errors.New("start、via、end、ack、cancelのどれかを指定してください")
+		err = errors.New("start、via、end、target_ended、ack、cancelのどれかを指定してください")
 	}
 	if replied {
 		return
@@ -172,6 +214,13 @@ func (s *Server) startHandover(w http.ResponseWriter, r *http.Request, id string
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "登録した端末の認証が必要です"})
 		return handover.Handover{}, true, nil
 	}
+	if in.Attempt != "" && existing.Attempt == in.Attempt {
+		if existing.Runner == in.Start && (in.Place == to.Place || to.Place == "") &&
+			!existing.Closed() && !existing.Runnable() && existing.Ended.IsZero() {
+			return existing, false, nil
+		}
+		return staleHandoverAttempt(w, existing)
+	}
 	if existing.Stale(now) && (to.Place == "" || to.Place == in.Place && to.Place != s.Place) {
 		if err := s.expireHandover(existing, now); err != nil {
 			slog.Warn("record expired handover", "id", id, "error", err)
@@ -180,6 +229,14 @@ func (s *Server) startHandover(w http.ResponseWriter, r *http.Request, id string
 		}
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "申し送りから24時間を過ぎたため、続きを始めません"})
 		return handover.Handover{}, true, nil
+	}
+	if existing.Next == "local-codex" && !existing.IsNotice() &&
+		len(s.Handovers.List(func(other handover.Handover) bool {
+			return other.ID != id && other.TaskID == existing.TaskID && !other.IsNotice() &&
+				!other.Closed() && !other.Runnable() && !other.Started.IsZero() && other.Ended.IsZero()
+		})) > 0 {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "このタスクの別の申し送りが受け取りを待っています"})
+		return existing, true, nil
 	}
 	skipped := ""
 	item, changed, err := s.Handovers.Update(id, func(item *handover.Handover) bool {
@@ -197,11 +254,22 @@ func (s *Server) startHandover(w http.ResponseWriter, r *http.Request, id string
 		}
 		// One conversation at a time works on a task. While another
 		// is at it, the continuation waits its turn.
-		if t.Status == task.Doing && item.WaitID != "" {
+		if t.Status == task.Doing && !item.IsNotice() && (item.WaitID != "" || item.Next == "local-codex" && t.OwnerSession != "") {
 			return false
+		}
+		if item.OwnerChanges != nil {
+			changes, err := s.Store.HandoverCheckpoint(item.TaskID, item.FromKey)
+			if err != nil || changes != *item.OwnerChanges {
+				return false
+			}
 		}
 		item.State = handover.Delivered
 		item.Started, item.Runner = now, in.Start
+		item.Attempt, item.Via = in.Attempt, ""
+		if in.Attempt != "" {
+			item.Attempts++
+		}
+		item.DeliveredAt, item.Ended, item.ExitCode = time.Time{}, time.Time{}, 0
 		return true
 	})
 	if err == nil && skipped != "" {
@@ -216,17 +284,20 @@ func (s *Server) startHandover(w http.ResponseWriter, r *http.Request, id string
 	return item, false, err
 }
 
-func (s *Server) recordHandoverVia(w http.ResponseWriter, r *http.Request, id, via string) (handover.Handover, bool, error) {
+func (s *Server) recordHandoverVia(w http.ResponseWriter, r *http.Request, id string, in handoverUpdate, now time.Time) (handover.Handover, bool, error) {
 	if !s.handoverReportAllowed(w, r, id) {
 		return handover.Handover{}, true, nil
 	}
 	item, changed, err := s.Handovers.Update(id, func(item *handover.Handover) bool {
-		if item.Started.IsZero() || item.Via != "" {
+		if item.Attempt != in.Attempt || item.Started.IsZero() || !item.Ended.IsZero() || item.Via != "" {
 			return false
 		}
-		item.Via = summary(via, 200)
+		item.Via, item.DeliveredAt = summary(in.Via, 200), now
 		return true
 	})
+	if err == nil && item.Attempt != in.Attempt {
+		return staleHandoverAttempt(w, item)
+	}
 	if err == nil && changed {
 		s.Store.Log(item.TaskID, task.Event{Type: task.EventHandover, Handover: item.ID, Text: fmt.Sprintf("%sの届け方を記録しました。\n%s", subject(item), item.Via)})
 		s.changed()
@@ -234,20 +305,31 @@ func (s *Server) recordHandoverVia(w http.ResponseWriter, r *http.Request, id, v
 	return item, false, err
 }
 
-func (s *Server) recordHandoverEnd(w http.ResponseWriter, r *http.Request, id string, exitCode int, tail string, now time.Time) (handover.Handover, bool, error) {
+func (s *Server) recordHandoverEnd(w http.ResponseWriter, r *http.Request, id string, in handoverUpdate, now time.Time) (handover.Handover, bool, error) {
 	if !s.handoverReportAllowed(w, r, id) {
 		return handover.Handover{}, true, nil
 	}
 	item, changed, err := s.Handovers.Update(id, func(item *handover.Handover) bool {
-		if item.Started.IsZero() || !item.Ended.IsZero() {
+		if item.Attempt != in.Attempt || item.Started.IsZero() || !item.Ended.IsZero() {
 			return false
 		}
-		item.Ended, item.ExitCode = now, exitCode
+		item.Ended, item.ExitCode = now, *in.End
+		if item.Attempt != "" && item.Attempts < 2 && item.IsMacCodex() && !item.Closed() &&
+			(item.Conversation == "" || item.Via == "") {
+			if item.Told.IsZero() {
+				item.State = handover.Queued
+			} else {
+				item.State = handover.Told
+			}
+		}
 		return true
 	})
+	if err == nil && item.Attempt != in.Attempt {
+		return staleHandoverAttempt(w, item)
+	}
 	if err == nil && changed {
 		entry := fmt.Sprintf("%sのために始めた会話が、終了コード%dで終わりました。", subject(item), item.ExitCode)
-		if tail := summary(tail, 300); tail != "" && item.Acked.IsZero() {
+		if tail := summary(in.Tail, 300); tail != "" && item.Acked.IsZero() {
 			entry += "最後の出力は、次のとおりです。\n" + tail
 		}
 		s.Store.Log(item.TaskID, task.Event{Type: task.EventHandover, Handover: item.ID, Text: entry})
@@ -257,37 +339,89 @@ func (s *Server) recordHandoverEnd(w http.ResponseWriter, r *http.Request, id st
 	return item, false, err
 }
 
-func (s *Server) ackHandover(w http.ResponseWriter, id string, sess caller.Session, known bool, actor string, now time.Time) (handover.Handover, bool, error) {
+func staleHandoverAttempt(w http.ResponseWriter, item handover.Handover) (handover.Handover, bool, error) {
+	writeJSON(w, http.StatusConflict, map[string]string{"error": "この配送の試行はすでに終わっています"})
+	return item, true, nil
+}
+
+func (s *Server) recordHandoverTargetEnded(w http.ResponseWriter, r *http.Request, id string, now time.Time) (handover.Handover, bool, error) {
+	if !s.handoverReportAllowed(w, r, id) {
+		return handover.Handover{}, true, nil
+	}
+	item, err := s.Handovers.Get(id)
+	if err != nil || item.Closed() || item.Conversation == "" {
+		return item, false, err
+	}
+	why := fmt.Sprintf("%sの宛先に指定した%sは、受け取る前に終了しました。", subject(item), item.ConversationLabel)
+	if err := s.recordHandoverIssue(item, "target_ended", why); err != nil {
+		return item, false, err
+	}
 	item, changed, err := s.Handovers.Update(id, func(item *handover.Handover) bool {
-		to, err := caller.ParseDestination(item.Next)
-		if item.Closed() || err != nil || to.Place != "" && (!known || sess.Caller.Name() != to.String()) {
-			return false
+		item.State, item.Skipped, item.TargetEnded = handover.Skipped, why, now
+		if item.Told.IsZero() {
+			item.Told = now
 		}
-		t, err := s.Store.Get(item.TaskID)
-		if err != nil || t.Status.Closed() {
-			return false
+		return true
+	})
+	if changed {
+		s.changed()
+	}
+	return item, false, err
+}
+
+func (s *Server) ackHandover(w http.ResponseWriter, id string, sess caller.Session, known bool, actor string, now time.Time) (handover.Handover, bool, error) {
+	item, err := s.Handovers.Get(id)
+	if err != nil {
+		return item, false, err
+	}
+	to, err := caller.ParseDestination(item.Next)
+	if item.Closed() || err != nil || to.Place != "" && (!known || sess.Caller.Name() != to.String()) ||
+		item.Conversation != "" && item.Conversation != sess.Key {
+		s.refuseHandoverAck(w, item, sess, actor)
+		return item, true, nil
+	}
+	guarded := item.Next == "local-codex" && !item.IsNotice()
+	if guarded {
+		_, changed, err := s.Store.ClaimHandover(item.TaskID, task.Owner{Label: sess.Label(), Session: sess.Key}, actor, id, item.OwnerChanges)
+		if changed {
+			s.changed()
 		}
-		item.ClaimPending = known
+		if err != nil {
+			if errors.Is(err, task.ErrHandoverClosed) {
+				s.skipClosedHandover(item, now)
+			}
+			if errors.Is(err, task.ErrHandoverBusy) || errors.Is(err, task.ErrHandoverChanged) || errors.Is(err, task.ErrHandoverClosed) {
+				writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+			} else {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			}
+			return item, true, nil
+		}
+	} else if t, err := s.Store.Get(item.TaskID); err != nil || t.Status.Closed() {
+		s.refuseHandoverAck(w, item, sess, actor)
+		return item, true, nil
+	}
+	item, changed, err := s.Handovers.Update(id, func(item *handover.Handover) bool {
+		item.ClaimPending = known && !guarded && !item.IsNotice()
 		item.AckedLabel = sess.Label()
 		item.State = handover.Acked
 		item.AckedKey = sess.Key
 		item.Acked, item.AckedBy = now, actor
 		return true
 	})
-	if err == nil && !changed {
-		s.refuseHandoverAck(w, item, sess, actor)
+	if err != nil {
+		slog.Warn("save handover receipt", "id", id, "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "申し送りの受け取りを保存できませんでした。同じ会話から受け取りを再試行してください"})
 		return item, true, nil
 	}
-	if err == nil && changed {
-		note := subject(item) + " を受け取りました。"
-		if known {
-			if err := s.applyHandoverClaim(item); err != nil {
-				writeJSON(w, 500, map[string]string{"error": err.Error()})
-				return item, true, nil
-			}
+	if changed {
+		if err := s.applyHandoverClaim(item); err != nil {
+			writeJSON(w, 500, map[string]string{"error": err.Error()})
+			return item, true, nil
 		}
-		s.Store.Log(item.TaskID, task.Event{Type: task.EventHandover, Handover: item.ID, By: actor, Text: note})
-
+		if !guarded {
+			s.Store.Log(item.TaskID, task.Event{Type: task.EventHandover, Handover: item.ID, By: actor, Text: subject(item) + " を受け取りました。"})
+		}
 		s.changed()
 	}
 	return item, false, err
@@ -301,7 +435,14 @@ func (s *Server) refuseHandoverAck(w http.ResponseWriter, item handover.Handover
 		message = subject(item) + " は、取り消されています。続きを始めないでください。"
 	case item.State == handover.Skipped:
 		message = subject(item) + " は、見送りになりました。続きを始めないでください。"
-	case item.State == handover.Acked && item.AckedKey == sess.Key && item.AckedBy == actor:
+	case item.State == handover.Acked && item.AckedKey == sess.Key && (sess.Key != "" || item.AckedBy == actor):
+		if item.Next == "local-codex" && !item.IsNotice() {
+			t, err := s.Store.Get(item.TaskID)
+			if err != nil || t.Status != task.Doing || t.OwnerSession != sess.Key {
+				writeJSON(w, http.StatusConflict, map[string]string{"error": "受け取りは記録されています。タスクの現在の担当と状態を確かめてください"})
+				return
+			}
+		}
 		if err := s.applyHandoverClaim(item); err != nil {
 			writeJSON(w, 500, map[string]string{"error": err.Error()})
 			return
@@ -345,7 +486,14 @@ func (s *Server) handoverReportAllowed(w http.ResponseWriter, r *http.Request, i
 	return false
 }
 
-func subject(item handover.Handover) string { return "申し送り " + item.ID }
+func messageType(item handover.Handover) string {
+	if item.IsNotice() {
+		return "連絡"
+	}
+	return "申し送り"
+}
+
+func subject(item handover.Handover) string { return messageType(item) + " " + item.ID }
 func (s *Server) applyHandoverClaim(h handover.Handover) error {
 	if !h.ClaimPending {
 		return nil
@@ -354,19 +502,56 @@ func (s *Server) applyHandoverClaim(h handover.Handover) error {
 	if err != nil {
 		return err
 	}
-	if !t.Status.Closed() {
-		if _, _, err = s.Store.Claim(h.TaskID, task.Owner{Label: h.AckedLabel, Session: h.AckedKey}, h.AckedBy, subject(h)+" を受け取りました。"); err != nil {
-			return err
+	owner := task.Owner{Label: h.AckedLabel, Session: h.AckedKey}
+	var skipped string
+	switch {
+	case h.IsNotice():
+	case h.Next == "local-codex" && (t.Status != task.Doing || t.OwnerSession != h.AckedKey):
+		_, _, err = s.Store.ClaimHandover(h.TaskID, owner, h.AckedBy, h.ID, h.OwnerChanges)
+		if errors.Is(err, task.ErrHandoverBusy) || errors.Is(err, task.ErrHandoverClosed) || errors.Is(err, task.ErrHandoverChanged) {
+			skipped, err = err.Error()+"。", nil
 		}
+	case h.Next != "local-codex" && !t.Status.Closed():
+		_, _, err = s.Store.Claim(h.TaskID, owner, h.AckedBy, subject(h)+" を受け取りました。")
 	}
-	_, _, err = s.Handovers.Update(h.ID, func(h *handover.Handover) bool {
+	if err != nil {
+		return err
+	}
+	_, changed, err := s.Handovers.Update(h.ID, func(h *handover.Handover) bool {
 		if !h.ClaimPending {
 			return false
 		}
 		h.ClaimPending = false
+		if skipped != "" {
+			h.State, h.Skipped = handover.Skipped, skipped
+			if h.Told.IsZero() {
+				h.Told = s.Now()
+			}
+		}
 		return true
 	})
+	if changed {
+		s.changed()
+	}
 	return err
+}
+
+func (s *Server) skipClosedHandover(item handover.Handover, now time.Time) {
+	why := "タスクは、すでに閉じていました。"
+	_, changed, err := s.Handovers.Update(item.ID, func(item *handover.Handover) bool {
+		if item.Closed() {
+			return false
+		}
+		item.State, item.Skipped, item.Told = handover.Skipped, why, now
+		return true
+	})
+	if err != nil {
+		slog.Warn("record closed handover", "id", item.ID, "error", err)
+	}
+	if changed {
+		s.Store.Log(item.TaskID, task.Event{Type: task.EventHandover, Handover: item.ID, Text: subject(item) + "を見送りました。" + why})
+		s.changed()
+	}
 }
 func (s *Server) tickHandovers(now time.Time) {
 	s.handoverMu.Lock()
@@ -397,11 +582,11 @@ func (s *Server) tickHandoversLocked(now time.Time) {
 		}
 		why := subject(item) + " の受け取りの知らせが、まだ届いていません。"
 		switch {
-		case item.Via != "":
-			why += "\n届け方の記録\n" + item.Via
 		case !item.Ended.IsZero():
 			why += "続きの会話は、受け取りを知らせないまま終わりました。"
-		case item.Runnable() && s.doing(item.TaskID):
+		case item.Via != "":
+			why += "\n届け方の記録\n" + item.Via
+		case item.Runnable() && !item.IsNotice() && s.doing(item.TaskID):
 			why += "タスクが進行中なので、続きの会話は始めていません。lacia wait ack " + item.ID + " で受け取れます。"
 		default:
 			why += "宛先の会話へまだ届けられていません。"
@@ -420,7 +605,9 @@ func (s *Server) tickHandoversLocked(now time.Time) {
 			} else {
 				h.State = handover.Told
 			}
-			h.Told = now
+			if h.Told.IsZero() {
+				h.Told = now
+			}
 			return true
 		}); err != nil {
 			slog.Warn("save delayed handover", "id", item.ID, "error", err)
@@ -495,6 +682,9 @@ func (s *Server) deliverServerHandover(h handover.Handover) handover.Handover {
 			return h
 		}
 		text := fmt.Sprintf("タスク%sについて、%sから申し送りが届きました。最初にlacia wait ack %sを実行してください。受け付けられなかったら、作業を始めないでください。受け取れたら、タスクの本文、補足、直近の履歴を読み、補足にある許可の範囲で続きを進めてください。\n\n%s", h.TaskID, h.From, h.ID, h.Then)
+		if h.IsNotice() {
+			text = fmt.Sprintf("タスク%sについて、%sから連絡が届きました。最初にlacia wait ack %sを実行して受け取りを知らせてください。連絡を受け取っても、タスクの担当と状態は変わりません。作業の調整が必要なら、担当と確かめてください。\n\n%s", h.TaskID, h.From, h.ID, h.Then)
+		}
 		run, _, err = s.Requests.Add(request.Request{ID: id, TaskID: h.TaskID, Kind: request.System, Source: "申し送り", Agent: to.Kind, Side: true, Text: text})
 		if err != nil {
 			slog.Error("queue server handover", "id", h.ID, "error", err)
@@ -536,6 +726,6 @@ func (s *Server) handoversOf(id string) []handover.Handover {
 		return nil
 	}
 	return s.Handovers.List(func(h handover.Handover) bool {
-		return h.TaskID == id && (!h.Closed() || h.State == handover.Skipped && !h.Told.IsZero())
+		return h.TaskID == id
 	})
 }

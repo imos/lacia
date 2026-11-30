@@ -5,7 +5,6 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,7 +15,7 @@ import (
 	"github.com/imos/lacia/internal/task"
 )
 
-func TestRequestResumeAPIAndWeb(t *testing.T) {
+func TestRequestResumeAPI(t *testing.T) {
 	store, _ := setup(t)
 	q, _ := request.Open(testDir(t, t.TempDir()))
 	s := &Server{Store: store, Requests: q}
@@ -34,16 +33,19 @@ func TestRequestResumeAPIAndWeb(t *testing.T) {
 	if saved.ResumeOf != "original-request" || current.Status != task.Doing {
 		t.Fatalf("bad recovery: %+v %s", saved, current.Status)
 	}
-	// The form and API share durable deduplication even when they use different IDs.
-	rec = post(h, "/requests/original-request/resume", "", url.Values{})
-	if rec.Code != http.StatusSeeOther || q.Pending() != 1 {
-		t.Fatal("duplicate form recovery")
+	// Retrying with a different ID still returns the first continuation.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("POST", "/api/requests", strings.NewReader(`{"resume":"original-request","id":"retry-command"}`)))
+	var retried request.Request
+	json.Unmarshal(rec.Body.Bytes(), &retried)
+	if rec.Code != http.StatusOK || retried.ID != saved.ID || q.Pending() != 1 {
+		t.Fatal("duplicate API recovery")
 	}
-	_, body, _ := get(t, h, "/requests/"+saved.ID)
-	if !strings.Contains(body, "/requests/original-request") || !strings.Contains(body, "private-original") {
-		t.Fatal("missing original link")
+	_, body, _ := get(t, h, "/api/requests/"+saved.ID)
+	if !strings.Contains(body, `"resume_of":"original-request"`) || !strings.Contains(body, "private-original") {
+		t.Fatal("missing original request information")
 	}
-	_, body, _ = get(t, h, "/requests/original-request")
+	_, body, _ = get(t, h, "/api/requests/original-request")
 	if !strings.Contains(body, "partial-result") {
 		t.Fatal("missing previous result")
 	}
@@ -88,10 +90,6 @@ func TestRequestAdmissionDoesNotCopyTextAndDeduplicates(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest("POST", "/api/requests", strings.NewReader(`{"resume":"stopped-original"}`)))
 	if rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("resume bypassed API write stop: %d", rec.Code)
-	}
-	rec = post(h, "/requests/stopped-original/resume", "", url.Values{})
-	if rec.Code != http.StatusTooManyRequests {
-		t.Fatalf("resume bypassed Web write stop: %d", rec.Code)
 	}
 	filepath.WalkDir(store.Root(), func(path string, d fs.DirEntry, err error) error {
 		if err != nil {

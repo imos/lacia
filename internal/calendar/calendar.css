@@ -110,6 +110,11 @@
 .calendar-week-date{margin:0;padding-top:4px}
 }
 
+@media(max-width:42rem){
+.calendar-card{border-inline:0;border-radius:0}
+.calendar-section>:is(h2,.calendar-status,.calendar-legend,.calendar-details){margin-inline:.8rem}
+}
+
 /* Detail pane: a radio group picks the visible entry, so no script is needed. */
 .calendar-detail-item,.calendar-detail-blank{display:none}
 .calendar-detail-radio:checked+.calendar-detail-item,.calendar-detail-radio:checked+.calendar-detail-blank{display:block}

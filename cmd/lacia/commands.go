@@ -42,6 +42,7 @@ func commandTable() []command {
 		{name: "task", group: groupTasks, run: runTask, uses: []use{
 			{"list [--status 状態,...] [--area 領域] [--all] [--json]", "タスクの一覧を表示します。"},
 			{"show <ID> [--json]", "タスクの本文、成果物、子のタスクを表示します。"},
+			{"matters <定期タスクID> [解決した用件の印...]", "現在の用件と印を表示します。印を指定すると、その用件の解決を記録します。"},
 			{"log <ID> [--tail N]", "タスクの履歴を表示します。"},
 			{"new --area 領域 --title 題名 [--parent ID]", "タスクを作ります。"},
 			{"set <ID> <状態> [--note 補足]", "タスクの状態を変えます。\nwaiting（外部待ち）にするには、先に、戻る条件（resume_on、review_at、after、after_run、lacia wait addのどれか）を登録します。\n外部の変化を繰り返し確かめながら待つときは、task recheckを使います。"},
@@ -51,7 +52,7 @@ func commandTable() []command {
 			{"claim <ID> [--note 補足]", "この会話がタスクを引き継ぎ、状態を「進行中」にします。"},
 			{"note <ID> <文章>", "タスクの履歴に書き足します。"},
 			{"write <ID> <task.md|notes.md> [ファイル]", "ファイルか標準入力から新しい文章を読み込み、タスクの本文か補足を書き換えます。\ntask.mdの冒頭の項目（状態など）はそのままです。読み取り専用のコピーからも使えます。"},
-			{"attach <ID> <ファイル>... [--to artifacts]", "タスクに成果物を置きます。既定のfiles/はGitの管理外です。"},
+			{"attach <ID> <ファイル>... [--to artifacts]", "タスクに成果物を置きます。--toを省くと、Gitの管理外のfiles/に置きます。"},
 			{"lint [--state DIR] [ID...]", "タスクの文章と状態を点検します。"},
 			{"path <ID>", "タスクのディレクトリーを表示します。"},
 		}},
@@ -60,11 +61,11 @@ func commandTable() []command {
 
 		{name: "ask", group: groupAsk, run: runAsk, uses: []use{
 			{"[--task ID] [--keep-status] [--wait] <文章>", "わたしの窓口に依頼を送ります。"},
-			{"--resume <依頼ID> [--wait]", "ご本人が窓口に直接送ったタスクの依頼は、状態が「結果不明」か「失敗」なら続きを頼めます。\n元の依頼に--keep-statusを付けた場合や、タスクが完了か取りやめになったあとは再開できません。"},
+			{"--resume <依頼ID> [--wait]", "窓口が持ち主から直接受け付けたタスクの依頼は、状態が「結果不明」か「失敗」なら続きを頼めます。\n元の依頼に--keep-statusを付けた場合や、タスクが完了か取りやめになったあとは再開できません。"},
 		}},
 		{name: "chat", group: groupAsk, run: runChat, uses: []use{{"[--before 日時] [--limit 件数]", "Webのチャットのやり取りを、古い順に読みます。"}}},
 		{name: "tell", group: groupAsk, run: runTell, uses: []use{
-			{"--task ID [--to 宛先] [--owner-action 操作] <文章>", "指定した会話に申し送りを届けます。同じ端末でも、別の端末でも受け取れます。\n相手が受け取ったかはlacia wait show <ID> で確かめられます。"},
+			{"--task ID [--to 宛先] [--notice | --owner-action 操作] <文章>", "指定した会話に申し送りを届けます。同じ端末でも、別の端末でも受け取れます。\n相手が受け取ったかはlacia wait show <ID> で確かめられます。"},
 			{"--request 依頼ID --to 宛先 [--profile 名前] <頼むこと>", "Webのチャットの発言から、登録した端末の会話に頼みます。結果は、その依頼の続きとして窓口に届きます。"},
 		}},
 		{name: "handoff", group: groupAsk, run: runHandoff, uses: []use{
@@ -85,7 +86,7 @@ func commandTable() []command {
 		{name: "job", group: groupAsk, run: runJob, uses: []use{{"run --task ID --context <context> -f <YAML> --by <期限> <終わったらすること>", "クラスタにJobの実行を依頼し、その終了を待つよう登録します。"}}},
 		{name: "run", group: groupAsk, run: runRoutine, uses: []use{{"report <定期タスクID> <実行ID> <JSONファイル|->", "定期タスクの実行の結果を保存します。定期タスクを受け持つ会話が使います。"}}},
 
-		{name: "notice", group: groupSelfCmds, run: runNotice, uses: []use{{"[--task ID] <文章>", "心が動いたことを書き留めます。夜の書き直しの材料になります。"}}},
+		{name: "notice", group: groupSelfCmds, run: runNotice, uses: []use{{"[--task ID] <文章>", "思っていたことと違ったこと、相手について見えたこと、気づいた手間、心が動いたことを書き留めます。夜の書き直しの材料になります。"}}},
 		{name: "self", group: groupSelfCmds, run: runSelf, uses: []use{
 			{"[show]", "自分についての記録と、次の書き直しに使う書き留めを表示します。"},
 			{"tidy YYYY-MM-DD", "指定した日の話題と覚えておく候補を表示します。"},
@@ -103,15 +104,16 @@ func commandTable() []command {
 		}},
 
 		{name: "setup", group: groupStart, run: runSetup, uses: []use{{"[--repo URL] [--dir 場所] [--name 呼び名] [--notifier] [--no-autostart]", "この端末を、レイシアを使える状態にそろえます。何度実行してもかまいません。\nはじめは、記録のリポジトリーのURL、記録を置く場所、呼び名を尋ね、空のリポジトリーに記録の初期の中身を置いてプッシュします。\n実行ファイルを ~/.lacia/binに置き、ログインのときにサーバーが起動するよう登録します（macOS）。--notifierで通知アプリも入れます。\n予定の連携に使うOAuthクライアントは、--google-client-idと--google-client-secretか、環境変数LACIA_GOOGLE_CLIENT_IDとLACIA_GOOGLE_CLIENT_SECRETで渡します。"}}},
-		{name: "update", group: groupStart, run: runUpdate, uses: []use{{"", "導入のときと同じ入口をもう1度実行して、新しい版にします。~/.lacia/srcにクローンがあればそこでビルドし、なければ導入のスクリプトを使います。"}}},
+		{name: "update", group: groupStart, run: runUpdate, uses: []use{{"", "導入のときと同じ手順をもう1度実行して、更新します。~/.lacia/srcにクローンがあればそこでビルドし、なければ導入のスクリプトを使います。"}}},
 		{name: "uninstall", group: groupStart, run: runUninstall, uses: []use{{"[--yes]", "サーバーの登録、通知アプリ、~/.local/bin/laciaのリンク、~/.laciaを消します。記録は残します。"}}},
 		{name: "calendar", group: groupStart, run: runCalendar, uses: []use{{"list [--period today|tomorrow|week] [--json]", "サーバーが保存した予定と取得状況を読みます。日付は--from、--untilで指定できます。"}}},
 		{name: "init", group: groupStart, run: runInit, uses: []use{{"[--user 名前] [--calendar メール]", "記録に、呼び名と、予定を読むアカウントを設定します。"}}},
 		{name: "config", group: groupStart, run: runConfig, uses: []use{{"[serve の引数]", "lacia serveの設定ごとに、いまの値と、その値を決めた場所を表示します。夜の処理が動くかも分かります。読むだけです。"}}},
-		{name: "version", group: groupStart, run: runVersion, uses: []use{{"", "版と、もとになったコミットを表示します。"}}},
+		{name: "version", group: groupStart, run: runVersion, uses: []use{{"", "バージョンと、もとになったコミットを表示します。"}}},
 		{name: "rules", group: groupStart, run: runRules, uses: []use{{"[名前 | list]", "会話が従う決まりを表示します。名前を省くと、いつも守る決まり（core）を表示します。\n記録にrules/<名前>.mdがあれば、その文書を使います。"}}},
+		{name: "words", group: groupStart, run: runWords, uses: []use{{"check <ファイル>...", "聞きなじみのない言葉とたとえの言葉がある箇所を、言い換えの候補と一緒に表示します。言葉の一覧はlacia rules wordsで読めます。"}}},
 		{name: "docs", group: groupStart, run: runDesignDocs, uses: []use{{"[名前]", "実行ファイルに入っている設計文書を読みます。名前を省くと一覧を出します。"}}},
-		{name: "codex", group: groupStart, run: func(args []string) error { return runLaunch("codex", "", args) }, uses: []use{{"[--here] [--login 名前] [--memory] [引数]", "Codexでわたしとの会話を始めます。決まりと、きょうの状況を渡します。\n記録の外で実行すると、記録の場所へ移って始めます。--hereを付けると、その場で始めます。\n--login <名前> かcodex-<名前> でログインを選べます。--yoloは承認とサンドボックスを外します。\n自動メモリーは既定で無効です。--memoryを付けると、この起動で有効になります。--memory=falseで無効を指定できます。\n残りの引数は、起動するコマンドに渡します。"}}},
+		{name: "codex", group: groupStart, run: func(args []string) error { return runLaunch("codex", "", args) }, uses: []use{{"[--here] [--login 名前] [--memory] [引数]", "Codexでわたしとの会話を始めます。決まりと、きょうの状況を渡します。\n記録の外で実行すると、記録の場所へ移って始めます。--hereを付けると、その場で始めます。\n--login <名前> かcodex-<名前> でログインを選べます。--yoloは承認とサンドボックスを外します。\n自動メモリーは、指定しなければ無効です。--memoryを付けると、この起動で有効になります。--memory=falseで無効を指定できます。\n残りの引数は、起動するコマンドに渡します。"}}},
 		{name: "claude", group: groupStart, run: func(args []string) error { return runLaunch("claude", "", args) }, uses: []use{{"[--here] [--login 名前] [--memory] [引数]", "Claude Codeでわたしとの会話を始めます。引数はcodexと同じです。ログインはclaude-<名前> でも選べます。"}}},
 		{name: "codex-login", group: groupStart, run: runCodexLogin, uses: []use{{"<名前> [--yolo] [引数]", "LACIA_LOGINSのファイルから指定したログインを選び、Codexを起動します。"}}},
 		{name: "open", group: groupStart, run: runOpen, uses: []use{{"[タスクのID]", "ブラウザーで、Webのホームの画面を開きます。タスクのIDを付けると、そのタスクのページを開きます。"}}},
@@ -126,7 +128,7 @@ func commandTable() []command {
 			{"local [--root DIR] [--json]", "この端末にあるlocal/の使用量を読み取ります。"},
 		}},
 		{name: "agent", group: groupStart, run: runAgent, uses: []use{{"--config FILE --state DIR", "macOSの通知アプリが使います。設定で指定したサーバーに接続します。接続先を省くと、手元のサーバーを使います。"}}},
-		{name: "serve", group: groupStart, run: runServe, uses: []use{{"[--config FILE [--profile 名前]] [--root DIR] [--state DIR] [--addr HOST:PORT]", "Webサーバーを起動します。既定のアドレスは127.0.0.1:10148です。--configを省くと、~/.lacia/config/lacia.confがあれば読みます。\nほかの設定はlacia serve -hで、いまの値はlacia configで見られます。"}}},
+		{name: "serve", group: groupStart, run: runServe, uses: []use{{"[--config FILE [--profile 名前]] [--root DIR] [--state DIR] [--addr HOST:PORT]", "Webサーバーを起動します。アドレスを指定しなければ、127.0.0.1:10148で待ち受けます。--configを省くと、~/.lacia/config/lacia.confがあれば読みます。\nほかの設定はlacia serve -hで、いまの値はlacia configで見られます。"}}},
 		{name: "shims", group: groupStart, run: runShims, uses: []use{{"<DIR>", "lacia-browseなど、実行ファイルに含まれるコマンドを書き出します。"}}},
 
 		// Run by the server and by checks of a machine, not by people.

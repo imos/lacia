@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/imos/lacia/internal/request"
 	"github.com/imos/lacia/internal/routine"
 	"github.com/imos/lacia/internal/schedule"
 	"github.com/imos/lacia/internal/task"
@@ -104,11 +105,12 @@ func (s *Server) oldRoutineID(id string) (schedule.Job, bool) {
 
 type routineRow struct {
 	schedule.Job
-	Snapshot   routine.Snapshot
-	Problem    schedule.Run
-	Missed     int
-	Next       time.Time
-	TaskStatus string
+	Snapshot     routine.Snapshot
+	Problem      schedule.Run
+	Missed       int
+	Next         time.Time
+	MatterStatus string
+	Execution    routineExecutionView
 }
 
 func receiptBrief(receipt routine.Receipt) string {
@@ -159,6 +161,8 @@ type routinePage struct {
 	Receipts       []routineReceiptRow
 	Health         schedule.Health
 	Executions     []schedule.Execution
+	Requests       []request.Exchange
+	Handoffs       []task.Task
 	PromptHTML     template.HTML
 	DefinitionURL  string
 	// Definition tells which parts come with lacia and which are the records'.
@@ -176,27 +180,15 @@ type routinePage struct {
 // routineTaskPart is the part of a routine's page that shows its task, with
 // the same pieces as a task page.
 type routineTaskPart struct {
-	Task        task.Task
-	StatusLabel string
-	Since       string // when the task entered its status
-	Body        template.HTML
-	Notes       template.HTML
-	Artifacts   []artifactInfo
-	Stored      []artifactInfo
-	Warnings    []task.Warning
-	Actions     []Action
-}
-
-// routineActions are the status buttons of a routine's task: it only moves
-// between doing, waiting and review.
-func routineActions(st task.Status) []Action {
-	switch st {
-	case task.Review:
-		return []Action{{task.Waiting, "待機に戻す", true}, {task.Doing, "進行中にする", false}}
-	case task.Doing:
-		return []Action{{task.Waiting, "待機に戻す", false}, {task.Review, "確認待ちにする", false}}
-	}
-	return []Action{{task.Review, "確認待ちにする", false}, {task.Doing, "進行中にする", false}}
+	Task          task.Task
+	StatusLabel   string
+	StatusVersion string
+	Since         string // when the task entered its status
+	Body          template.HTML
+	Notes         template.HTML
+	Artifacts     []artifactInfo
+	Stored        []artifactInfo
+	Warnings      []task.Warning
 }
 
 // routineStatusLabel names the status of a routine's task. Waiting is the
@@ -220,7 +212,7 @@ func (s *Server) routineTask(id string) (task.Task, bool) {
 
 func (s *Server) routineTaskPart(t task.Task, lines []task.Line) *routineTaskPart {
 	root, loc := s.Store.Root(), s.Store.Location()
-	part := &routineTaskPart{Task: t, StatusLabel: routineStatusLabel(t.Status), Body: renderMarkdown(t.Body, t.Dir), Actions: routineActions(t.Status)}
+	part := &routineTaskPart{Task: t, StatusLabel: routineStatusLabel(t.Status), Body: renderMarkdown(t.Body, t.Dir), StatusVersion: task.RoutineReviewVersion(t, lines)}
 	if since := statusSince(lines, t.Status, loc); since != "日時不明" {
 		part.Since = since
 	}
@@ -250,9 +242,16 @@ func (s *Server) routineTaskPart(t task.Task, lines []task.Line) *routineTaskPar
 }
 
 // apiRoutineDefinition gives lacia schedules the definition this server runs.
+func (s *Server) routineDefinition(id string) (schedule.Definition, bool) {
+	if strings.EqualFold(id, task.NightRoutineID) && s.NightDefinition != nil {
+		return *s.NightDefinition, true
+	}
+	return schedule.Define(s.Store.Root(), id, s.Store.Location())
+}
+
 func (s *Server) apiRoutineDefinition(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	definition, ok := schedule.Define(s.Store.Root(), id, s.Store.Location())
+	definition, ok := s.routineDefinition(id)
 	if !ok {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": fmt.Sprintf("%sという定期タスクは見つかりません", id)})
 		return
@@ -268,17 +267,19 @@ type routineList struct {
 func (s *Server) routines(w http.ResponseWriter, r *http.Request) {
 	list := routineList{ActionsEnabled: s.routineActions()}
 	var rows []routineRow
+	executions := s.activeRoutineDispatches()
+	now := s.Now()
 	for _, job := range s.routineJobs() {
 		if job.ID == "" {
-			rows = append(rows, routineRow{Job: job, Next: job.Next(s.Now())})
+			rows = append(rows, routineRow{Job: job, Next: job.Next(now)})
 			continue
 		}
 		health := schedule.HealthOf(s.Store.Root(), job.Name)
-		row := routineRow{Job: job, Problem: health.LatestExecution, Missed: health.Missed, Next: job.Next(s.Now())}
+		row := routineRow{Job: job, Problem: health.LatestExecution, Missed: health.Missed, Next: job.Next(now), Execution: s.routineExecutions(job, executions)}
 		if list.ActionsEnabled {
 			if s.Store.KeepsTasks() {
 				if t, ok := s.routineTask(job.Name); ok {
-					row.TaskStatus = routineStatusLabel(t.Status)
+					row.MatterStatus = routineMatterStatus(t.Status)
 				}
 			}
 		} else {
@@ -294,7 +295,7 @@ func (s *Server) routines(w http.ResponseWriter, r *http.Request) {
 	list.Rows = rows
 	s.render(w, 200, "routines", "定期タスク", list)
 }
-func addReviewRow(sec *Section, row Row) {
+func addSectionRow(sec *Section, row Row) {
 	for i := range sec.Blocks {
 		if sec.Blocks[i].Area == row.Area {
 			sec.Blocks[i].Rows = append(sec.Blocks[i].Rows, row)
@@ -306,7 +307,7 @@ func addReviewRow(sec *Section, row Row) {
 	sec.Count++
 }
 
-func (s *Server) addRoutineTaskReviews(sec *Section) {
+func (s *Server) addRoutineTaskReviews(sec *Section, now time.Time) {
 	seen := map[string]bool{}
 	for _, job := range s.routineJobs() {
 		if !task.ValidRoutineID(job.ID) || seen[job.ID] {
@@ -325,11 +326,13 @@ func (s *Server) addRoutineTaskReviews(sec *Section) {
 		if next == "" {
 			next = "タスクの本文で、お願いしたいことを確かめてください。"
 		}
-		addReviewRow(sec, Row{Task: t, Routine: true, URL: schedule.RoutineURL(t.ID), RoutineTaskNext: next})
+		row := Row{Task: t, Routine: true, URL: schedule.RoutineURL(t.ID), RoutineTaskNext: next}
+		row.setStatusAge(now, recordedStatusTime(taskEvents(s.Store.Root(), t), task.Review))
+		addSectionRow(sec, row)
 	}
 }
 
-func (s *Server) addRoutineReview(sec *Section, troubles []schedule.Trouble) error {
+func (s *Server) addRoutineReview(sec *Section, troubles []schedule.Trouble, now time.Time) error {
 	byRoutine := map[string][]string{}
 	for _, trouble := range troubles {
 		if task.ValidRoutineID(trouble.Name) {
@@ -340,7 +343,7 @@ func (s *Server) addRoutineReview(sec *Section, troubles []schedule.Trouble) err
 		if trouble.Name != "" {
 			link = schedule.RoutineURL(trouble.Name)
 		}
-		addReviewRow(sec, Row{Task: task.Task{Title: trouble.Title, Status: task.Review}, URL: link, Next: trouble.Text})
+		addSectionRow(sec, Row{Task: task.Task{Title: trouble.Title, Status: task.Review}, URL: link, Next: trouble.Text})
 	}
 	seen := map[string]bool{}
 	for _, job := range s.routineJobs() {
@@ -369,12 +372,17 @@ func (s *Server) addRoutineReview(sec *Section, troubles []schedule.Trouble) err
 		row := Row{Task: task.Task{ID: job.ID, Title: title, Area: job.Area, Status: task.Review}, Routine: true,
 			URL: schedule.RoutineURL(job.ID), RoutineIssues: issues}
 		if asks {
+			row.setStatusAge(now, recordedStatusTime(taskEvents(s.Store.Root(), routineTask), task.Review))
 			row.RoutineTaskNext = summary(routineTask.Next(), 110)
 			if row.RoutineTaskNext == "" {
 				row.RoutineTaskNext = "タスクの本文で、お願いしたいことを確かめてください。"
 			}
 		}
 		if len(snap.Pending) > 0 {
+			first := snap.Pending[0].AcceptedAt
+			if row.StatusSince.IsZero() || first.Before(row.StatusSince) {
+				row.setStatusAge(now, first)
+			}
 			latest := snap.Pending[len(snap.Pending)-1]
 			row.Next = fmt.Sprintf("未確認の結果が%d回分あります。", len(snap.Pending))
 			if latest.ProblemKey == "" {
@@ -401,7 +409,7 @@ func (s *Server) addRoutineReview(sec *Section, troubles []schedule.Trouble) err
 				}
 			}
 		}
-		addReviewRow(sec, row)
+		addSectionRow(sec, row)
 	}
 	return nil
 }
@@ -436,16 +444,20 @@ func (s *Server) routine(w http.ResponseWriter, r *http.Request) {
 	if definition != "" {
 		page.DefinitionURL = "/files/" + escapePath(definition)
 	}
-	if page.Definition, ok = schedule.Define(s.Store.Root(), job.Name, s.Store.Location()); ok {
+	if page.Definition, ok = s.routineDefinition(job.Name); ok {
 		page.Source = page.Definition.Source(s.Version)
 	}
 	if t, ok := s.routineTask(job.Name); ok && (!page.ActionsEnabled || s.Store.KeepsTasks()) {
 		lines := taskEvents(s.Store.Root(), t)
 		page.RoutineTask = s.routineTaskPart(t, lines)
+		page.MatterStatus = routineMatterStatus(t.Status)
 		page.HistoryURL = "/tasks/" + t.ID + "/log"
 	}
-	if definition != "" {
+	if definition != "" || job.ID == task.NightRoutineID {
 		dir := path.Dir(definition)
+		if job.ID == task.NightRoutineID {
+			dir = filepath.ToSlash(filepath.Join(task.RoutineBase(task.SystemArea), job.ID))
+		}
 		if lines, err := task.ReadEvents(filepath.Join(s.Store.Root(), filepath.FromSlash(dir), task.HistoryFile)); err == nil && len(lines) > 0 {
 			page.History = groupedHistory(lines, dir, s.Store.Location())
 		}
@@ -478,11 +490,12 @@ func (s *Server) routine(w http.ResponseWriter, r *http.Request) {
 		page.Runs = append(page.Runs, routineRunRow{Run: run, Receipt: sequence})
 	}
 	if s.ScheduleDispatch != nil {
-		name := job.Name
-		if job.LegacyName != "" {
-			name = job.LegacyName
-		}
-		page.Executions = s.ScheduleDispatch.List(name)
+		page.Executions = s.ScheduleDispatch.List(job.OccurrenceName())
+	}
+	page.Execution = s.routineExecutions(job, page.Executions)
+	page.Handoffs = s.routineHandoffs(job.ID, page.Months, unfinishedTasks(s.Store.List()))
+	if s.Requests != nil {
+		page.Requests = s.Requests.Exchanges(s.Requests.Recent(0, job.Name, false))
 	}
 	s.render(w, 200, "routine", job.Title, page)
 }
@@ -527,15 +540,19 @@ func (s *Server) routineReceiptRows(name string, months []string, receipts []rou
 	return rows
 }
 
-// setRoutineStatus moves the routine's task between doing, waiting and
-// review from its page. Completing receipts does not touch it.
+// setRoutineStatus returns the routine's task to waiting after review.
+// Completing receipts does not touch it.
 func (s *Server) setRoutineStatus(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if job, ok := s.findRoutine(id); !ok || id != job.Name {
 		s.fail(w, http.StatusNotFound, "その定期タスクはありません。")
 		return
 	}
-	t, changed, err := s.Store.SetStatus(id, task.Status(r.FormValue("status")), "Web", r.FormValue("note"))
+	if r.FormValue("status") != string(task.Waiting) {
+		s.fail(w, http.StatusBadRequest, "定期タスクの画面から操作してください。")
+		return
+	}
+	t, changed, err := s.Store.CompleteRoutineReview(id, r.FormValue("version"), "Web")
 	switch {
 	case errors.Is(err, task.ErrNotFound):
 		s.fail(w, http.StatusNotFound, "この定期タスクには、状態を変えるためのtask.mdがまだありません。")
@@ -547,7 +564,10 @@ func (s *Server) setRoutineStatus(w http.ResponseWriter, r *http.Request) {
 	if changed {
 		s.changed()
 	}
-	flash := "タスクを「" + routineStatusLabel(t.Status) + "」にしました。"
+	flash := "タスクはいま「" + routineStatusLabel(t.Status) + "」です。"
+	if changed {
+		flash = "用件への対応を完了し、次の実行を待ちます。"
+	}
 	http.Redirect(w, r, schedule.RoutineURL(id)+"?flash="+url.QueryEscape(flash)+"#task", http.StatusSeeOther)
 }
 

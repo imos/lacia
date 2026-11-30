@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/imos/lacia/internal/caller"
 )
 
 // fakeKubectl writes a script that prints the given output.
@@ -66,7 +68,16 @@ func TestTellAndWaitCommandsUseSeparateAPIs(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 				t.Error(err)
 			}
-			if in["kind"] != "" || in["then"] != "依頼です。" {
+			switch in["then"] {
+			case "依頼です。":
+				if in["kind"] != "" || in["next"] != "claude" {
+					t.Errorf("handover body = %#v", in)
+				}
+			case "連絡です。":
+				if in["kind"] != "notice" || in["next"] != "local-codex 22" {
+					t.Errorf("notice body = %#v", in)
+				}
+			default:
 				t.Errorf("tell body = %#v", in)
 			}
 			io.WriteString(w, `{"handover":{"id":"H123","task_id":"T1","next":"claude"}}`)
@@ -87,6 +98,9 @@ func TestTellAndWaitCommandsUseSeparateAPIs(t *testing.T) {
 	t.Setenv("LACIA_API", srv.URL)
 	for _, run := range []func() error{
 		func() error { return runTell([]string{"--task", "T1", "--to", "claude", "依頼です。"}) },
+		func() error {
+			return runTell([]string{"--task", "T1", "--to", "local-codex 22", "--notice", "連絡です。"})
+		},
 		func() error { return runWait([]string{"ack", "H123"}) },
 		func() error { return runWait([]string{"ack", "W123"}) },
 		func() error { return runWait([]string{"cancel", "H123"}) },
@@ -97,8 +111,36 @@ func TestTellAndWaitCommandsUseSeparateAPIs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	want := []string{"POST /api/handovers", "PATCH /api/handovers/H123", "PATCH /api/waits/W123", "PATCH /api/handovers/H123", "GET /api/waits/W123", "GET /api/handovers/H123", "GET /api/waits?task=T1&all=1", "GET /api/handovers?task=T1&all=1"}
+	want := []string{"POST /api/handovers", "POST /api/handovers", "PATCH /api/handovers/H123", "PATCH /api/waits/W123", "PATCH /api/handovers/H123", "GET /api/waits/W123", "GET /api/handovers/H123", "GET /api/waits?task=T1&all=1", "GET /api/handovers?task=T1&all=1"}
 	if !reflect.DeepEqual(calls, want) {
 		t.Fatalf("API calls = %q, want %q", calls, want)
+	}
+}
+
+func TestWaitAckRetriesWhenResponseIsLost(t *testing.T) {
+	var calls int
+	var identity string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.Method != http.MethodPatch || r.URL.Path != "/api/handovers/H123" {
+			t.Errorf("unexpected ack request: %s %s", r.Method, r.URL.Path)
+		}
+		if calls == 1 {
+			identity = r.Header.Get(caller.Header)
+			io.WriteString(w, `{"id":"H123",`)
+			return
+		}
+		if r.Header.Get(caller.Header) != identity {
+			t.Error("the retry changed the caller")
+		}
+		io.WriteString(w, `{"id":"H123","task_id":"T1","acked":"2026-11-24T00:00:00Z","state":"acked"}`)
+	}))
+	defer srv.Close()
+	t.Setenv("LACIA_API", srv.URL)
+	if err := runWait([]string{"ack", "H123"}); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 {
+		t.Fatalf("got %d ack requests, want 2", calls)
 	}
 }

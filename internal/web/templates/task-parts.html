@@ -7,3 +7,11 @@
 {{define "task-warnings"}}{{if .}}<details class="notes"><summary>書き方の点検で気になる点（{{len .}}件）</summary><ul class="warnings">{{range .}}<li>{{.}}</li>{{end}}</ul><p class="hint">書き方は、<code>lacia rules tasks</code>で読めます。</p></details>{{end}}{{end}}
 
 {{define "history-groups"}}{{range .}}<details class="history-group"><summary>{{.Label}}（{{len .Entries}}件）</summary><ul>{{range .Entries}}<li>{{.Text}}{{if .Body}}<details><summary>このときの本文</summary><article class="markdown">{{.Body}}</article></details>{{end}}</li>{{end}}</ul></details>{{end}}{{end}}
+
+{{define "completion-undo"}}{{with .}}
+<form method="post" action="/tasks/{{.ID}}/status" class="undo">
+  {{if .Home}}<input type="hidden" name="back" value="home">{{end}}
+  <input type="hidden" name="operation" value="{{.Operation}}">
+  <button name="status" value="undo">取り消す</button> <span class="hint">{{.ID}}を「{{.From}}」へ戻します。</span>
+</form>
+{{end}}{{end}}

@@ -72,11 +72,10 @@ func (r Request) classifyReply(reply string) (ReplyStage, string) {
 
 type Exchange struct {
 	Request
-	OriginalID string
-	Notices    []Request
-	Result     *Request
-	Progress   *Request
-	Label      string
+	Notices  []Request
+	Result   *Request
+	Progress *Request
+	Label    string
 }
 
 func (r Request) ReplyLabel() string {
@@ -98,11 +97,9 @@ func (q *Queue) Exchanges(requests []Request) []Exchange {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	notices := make(map[string][]Request)
-	origins := make(map[string]string)
 	for _, r := range q.items {
 		if original := q.original(r); original != "" {
 			notices[original] = append(notices[original], *r)
-			origins[r.ID] = original
 		}
 	}
 	out := make([]Exchange, 0, len(requests))
@@ -114,7 +111,7 @@ func (q *Queue) Exchanges(requests []Request) []Exchange {
 			}
 			return children[i].Finished.After(children[j].Finished)
 		})
-		ex := Exchange{Request: r, OriginalID: origins[r.ID], Notices: children}
+		ex := Exchange{Request: r, Notices: children}
 		if current, ok := q.items[r.ID]; ok {
 			ex.Request = *current
 		}
@@ -146,6 +143,16 @@ func (q *Queue) original(r *Request) string {
 		return ""
 	}
 	return r.ID
+}
+
+// OriginalUserRequest looks up the user request a trusted child notice answers.
+func (q *Queue) OriginalUserRequest(notice Request) (Request, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if original := q.items[q.original(&notice)]; original != nil && original.Kind == User {
+		return *original, true
+	}
+	return Request{}, false
 }
 
 func (ex *Exchange) setOutcome(opened time.Time) {

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -19,27 +20,6 @@ import (
 	"github.com/imos/lacia/internal/wait"
 )
 
-// Action is a button on the task page.
-type Action struct {
-	Status  task.Status
-	Label   string
-	Primary bool
-}
-
-func actions(st task.Status) []Action {
-	switch st {
-	case task.Review, task.Closing:
-		return []Action{{task.Done, "完了にする", true}, {task.Doing, "進行中へ戻す", false}, {task.Cancelled, "取りやめる", false}}
-	case task.Doing:
-		return []Action{{task.Waiting, "待機にする", false}, {task.Review, "確認待ちにする", false}, {task.Done, "完了にする", true}, {task.Cancelled, "取りやめる", false}}
-	case task.Waiting:
-		return []Action{{task.Doing, "進行中にする", false}, {task.Review, "確認待ちにする", false}, {task.Done, "完了にする", true}, {task.Cancelled, "取りやめる", false}}
-	case task.Todo:
-		return []Action{{task.Doing, "進行中にする", true}, {task.Done, "完了にする", false}, {task.Cancelled, "取りやめる", false}}
-	}
-	return []Action{{task.Todo, "やり直す", false}}
-}
-
 type taskData struct {
 	Plan        *project.Plan  // the project the task belongs to
 	Entry       *project.Entry // the task's place in it
@@ -47,7 +27,6 @@ type taskData struct {
 	Task        task.Task
 	ListStatus  task.Status
 	Conditions  Row
-	RoutineJobs []schedule.Job
 	Owner       *ownerInfo // the conversation working on the task, if known
 	LastNote    *lastNote  // the newest line a conversation wrote to the history
 	Body        template.HTML
@@ -66,7 +45,8 @@ type taskData struct {
 	Recent        []string // latest entries of the history
 	HasLog        bool
 	LogName       string // log.md or log.jsonl
-	Actions       []Action
+	Undo          *completionUndo
+	StatusVersion string
 	Stored        []task.StoredFile // files/ of the task, which Git does not hold
 	StoredSum     string
 	Pinned        bool
@@ -76,6 +56,7 @@ type taskData struct {
 	Requests      []request.Exchange
 	Warnings      []task.Warning // shape and wording problems, for whoever edits the task next
 	Handovers     []handover.Handover
+	PastHandovers []handover.Handover
 	Waits         []wait.Wait // what the task waits for outside a conversation
 }
 
@@ -86,12 +67,14 @@ func (s *Server) task(w http.ResponseWriter, r *http.Request) {
 	}
 	dir := filepath.Join(s.Store.Root(), t.Dir)
 	watched := s.waitsOf(t.ID)
-	row := s.taskListContext().row(t)
-	data := taskData{Task: t, ListStatus: row.ListStatus, Conditions: row, Owner: s.ownerOf(t), Waits: watched,
-		Body: renderMarkdown(t.Body, t.Dir), Children: s.Store.Children(t.ID), Actions: actions(t.Status), Flash: r.URL.Query().Get("flash")}
-	if !t.Status.Closed() {
-		data.RoutineJobs = s.routineJobs()
+	list := s.taskListContext()
+	row := list.row(t)
+	if t.Status.Closed() {
+		row.HandoverConditions = nil
 	}
+	row.ReadyReviewPending = s.readyReviewPending(t)
+	data := taskData{Task: t, ListStatus: row.ListStatus, Conditions: row, Owner: s.ownerOf(t), Waits: watched,
+		Body: renderMarkdown(t.Body, t.Dir), Children: s.Store.Children(t.ID), Flash: r.URL.Query().Get("flash")}
 	if parent, err := s.Store.Get(t.Parent); t.Parent != "" && err == nil {
 		data.Parent = &parent
 	}
@@ -113,7 +96,17 @@ func (s *Server) task(w http.ResponseWriter, r *http.Request) {
 	if s.Peer != nil && t.Area == s.Store.HandoffArea() {
 		data.CanTellPeer, data.Told = true, s.told(5, t.ID)
 	}
-	data.Handovers = s.handoversOf(t.ID)
+	for _, h := range s.handoversOf(t.ID) {
+		// The task list already determines which skipped handovers still need reassignment.
+		if !t.Status.Closed() && (!h.Closed() || h.ClaimPending ||
+			h.State == handover.Skipped && slices.ContainsFunc(list.handovers[t.ID], func(current handover.Handover) bool {
+				return current.ID == h.ID
+			})) {
+			data.Handovers = append(data.Handovers, h)
+		} else {
+			data.PastHandovers = append(data.PastHandovers, h)
+		}
+	}
 	data.Stored, data.Pinned, data.ExpiresOn = s.Store.StoredFiles(t), s.Store.Pinned(t), s.Store.ExpiresOn(t)
 	var sum int64
 	for _, f := range data.Stored {
@@ -121,6 +114,13 @@ func (s *Server) task(w http.ResponseWriter, r *http.Request) {
 	}
 	data.StoredSum = task.HumanSize(sum)
 	lines := taskEvents(s.Store.Root(), t)
+	data.StatusVersion = task.StatusVersion(lines)
+	if operation := r.URL.Query().Get("operation"); operation != "" {
+		data.Undo = undoView(t, lines, operation, false)
+		if data.Undo == nil {
+			data.Flash = currentTaskStatus(t)
+		}
+	}
 	data.LastNote = latestNote(lines)
 	data.ReviewSince = s.taskReviewSince(t, lines)
 	data.PastMaterials = pastMaterials(t, lines, s.Store.Location())

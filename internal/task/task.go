@@ -102,9 +102,10 @@ type Task struct {
 	ReadySince string   // when the server moved the task to review because its conditions were met
 	StoppedAt  string   // when the server stopped taking writes because the same one kept coming
 
-	AfterRun      string // routine whose next finished run this task waits for
-	AfterRunSince string // UTC RFC3339Nano timestamp of the registration
-	ReadyRunRef   string // local link to the run that released the wait
+	AfterRun      string     // routine whose next finished run this task waits for
+	AfterRunSince string     // UTC RFC3339Nano timestamp of the registration
+	ReadyRunRef   string     // local link to the run that released the wait
+	ReadyWake     *ReadyWake `json:"-"` // transient details returned by WakeWithRuns
 
 	// A waiting task that is looked at again and again (recheck.go). The
 	// next round is ResumeOn. The server writes the last three.
@@ -164,7 +165,7 @@ func (t Task) StartsWhenReady() bool {
 	return err == nil
 }
 
-var knownKeys = []string{"id", "title", "status", "created", "done", "due", "parent", "priority", "project", "resume_on", "review_at", "after", "after_run", "after_run_since", "on_ready", "ready_since", "ready_run_ref", "stopped_at", "owner", "owner_session", "recheck_every", "recheck_until", "recheck_asked", "recheck_missed", "recheck_last"}
+var knownKeys = []string{"id", "title", "status", "created", "done", "due", "parent", "priority", "project", "resume_on", "review_at", "after", "after_run", "after_run_since", "on_ready", "ready_since", "ready_run_ref", "stopped_at", "owner", "owner_session", ownerHandoverField, "recheck_every", "recheck_until", "recheck_asked", "recheck_missed", "recheck_last"}
 
 var (
 	idPattern    = regexp.MustCompile(`^[A-Z][0-9]{1,6}$`)
@@ -176,7 +177,7 @@ func validAfterRun(value string) bool {
 	return ValidRoutineID(value) || afterRunSlug.MatchString(value)
 }
 
-// ValidID reports whether s looks like a task ID such as T1001 or L24.
+// ValidID reports whether s looks like a task ID such as T0000.
 func ValidID(s string) bool { return idPattern.MatchString(s) }
 
 // parseTask reads a task.md. The task of a routine takes its title from
@@ -266,7 +267,7 @@ func parseTask(d Doc, routine bool) (Task, error) {
 		}
 	}
 	if t.AfterRun != "" && !validAfterRun(t.AfterRun) {
-		return t, fmt.Errorf("%s: after_runには定期タスクのID（例S1001）か従来の名前を指定してください", t.ID)
+		return t, fmt.Errorf("%s: after_runには実行を待つ定期タスクのIDか従来の名前を指定してください", t.ID)
 	}
 	if _, err := ReadyDestination(t.OnReady); err != nil {
 		return t, fmt.Errorf("%s: %w", t.ID, err)
@@ -342,10 +343,9 @@ func docHasReadyConditions(d *Doc) bool {
 // conversation that has never seen the rule has to be able to act on it.
 func waitingConditionHelp(id string) string {
 	return recheckHelp(id) + fmt.Sprintf("- 決めた日時に「要対応」へ出す: lacia task field %[1]s review_at \"2026-12-10 15:00\"（その日時まで一覧から外すときは resume_on）\n"+
-		"- ほかのタスクの完了を待つ: lacia task field %[1]s after T1002\n"+
-		"- 定期タスクの次の実行を待つ: lacia task field %[1]s after_run S1001\n"+
+		"- ほかのタスクの完了を待つ: lacia task field %[1]s after <待つタスクのID>\n"+
+		"- 定期タスクの次の実行を待つ: lacia task field %[1]s after_run <定期タスクのID>\n"+
 		"- クラスタのJobの終了を待つ: lacia wait add --task %[1]s ...（登録すると、外部待ちになります）\n"+
-		"Webでは、タスクのページの「着手の条件」で同じ指定ができます。\n"+
 		"%[2]sの判断や操作を待つときは、外部待ちではなく確認待ちにします: lacia task set %[1]s review", id, OwnerName)
 }
 

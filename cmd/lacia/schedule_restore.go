@@ -26,14 +26,22 @@ func restoreScheduledExecution(queue *request.Queue, dispatch *schedule.Dispatch
 				return true, runs.Begin(e.Job, id, now)
 
 			}
-			label := e.Job.Title
-			if label == "" {
-				label = e.Job.Name
-			}
-			if _, _, err := queue.Add(request.Request{ID: id, Kind: request.System, Source: "予約「" + label + "」", Side: e.Job.Side, Agent: e.Kind, ReplyTo: e.Job.ReplyTo, Text: e.Prompt}); err != nil {
+			if _, _, err := queue.Add(scheduledRequest(id, e.Job, e.Kind, e.Prompt)); err != nil {
 				return true, err
 			}
 		}
 	}
 	return true, runs.Begin(e.Job, id, now)
+}
+
+func scheduledRequest(id string, job schedule.Job, kind, prompt string) request.Request {
+	label := job.Title
+	if label == "" {
+		label = job.Name
+	}
+	r := request.Request{ID: id, Kind: request.System, Source: "予約「" + label + "」", Side: job.Side, Agent: kind, ReplyTo: job.ReplyTo, Text: prompt}
+	if job.Command {
+		r.DeliveryBefore = job.Slot.Add(job.Every)
+	}
+	return r
 }

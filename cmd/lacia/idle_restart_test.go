@@ -116,7 +116,7 @@ func TestRestartCommandAsksTheRunningServer(t *testing.T) {
 	defer old.Close()
 	t.Setenv("LACIA_API", old.URL)
 	err := runIdleRestart([]string{"--when-idle"})
-	if err == nil || !strings.Contains(err.Error(), "対応していない版") {
+	if err == nil || !strings.Contains(err.Error(), "対応していないバージョン") {
 		t.Fatalf("an older server = %v", err)
 	}
 }

@@ -54,7 +54,7 @@ type snapshot struct {
 }
 
 func main() {
-	base := flag.String("base", "", "比べる版（Gitのコミットやブランチ）。省くと、いまの数だけを出します")
+	base := flag.String("base", "", "比べる相手（Gitのコミットやブランチ）。省くと、いまの数だけを出します")
 	flag.Parse()
 	if err := run(*base, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "metrics: "+err.Error())
@@ -72,7 +72,7 @@ func run(base string, out io.Writer) error {
 		if before, err = measureRevision(base); err != nil {
 			// A push that starts a branch has no usable base; the numbers
 			// of the head are still worth showing.
-			fmt.Fprintf(out, "比べる版%sを読めなかったので、いまの数だけを出します（%v）。\n\n", base, err)
+			fmt.Fprintf(out, "比べる相手の%sを読めなかったので、いまの数だけを出します（%v）。\n\n", base, err)
 			before = nil
 		}
 	}
@@ -264,7 +264,7 @@ func format(head, before *snapshot, base string) string {
 		fmt.Fprintf(&b, "| %d行以上の関数 | %d |\n", longFunction, len(head.Long))
 		fmt.Fprintf(&b, "| %d行以上のファイル | %d |\n", longFile, len(head.Files))
 	} else {
-		fmt.Fprintf(&b, "比べた版は`%s`です。\n\n", base)
+		fmt.Fprintf(&b, "比べた相手は`%s`です。\n\n", base)
 		b.WriteString("| 見るもの | 前 | いま | 増減 |\n| --- | ---: | ---: | ---: |\n")
 		row := func(name string, was, now int) {
 			fmt.Fprintf(&b, "| %s | %d | %d | %+d |\n", name, was, now, now-was)

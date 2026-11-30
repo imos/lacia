@@ -54,10 +54,10 @@ func (j Job) ReportInstruction(runID string, collected bool) string {
 `
 		if collected {
 			text += task.OwnerName + `にお願いすることや、この回が終わっても対応が必要な用件は、mattersに1件ずつ書きます。mattersの各項目にはkeyとrevisionを入れ、お願いすることをsummaryに具体的に書きます。同じ用件の同じ更新には同じkeyとrevisionを使います。サーバーが、mattersの用件を定期タスクのタスクへ集めます。通常のタスクは新しく作りません。
-handoffsを使うのは、同じ用件をすでに追っている通常のタスクがあるときと、定義の「すること」が通常のタスクを作ると名前を挙げて書いているときだけです。そのときは、通常のタスクへの記録を読み戻してから、handoffsの各項目にkey、revision、summary、task_idを書きます。
+handoffsを使うのは、同じ用件をすでに追っている通常のタスクがあるときと、定義の「すること」が通常のタスクを作ると名前を挙げて書いているときだけです。そのときは、通常のタスクへの記録を読み直して確かめてから、handoffsの各項目にkey、revision、summary、task_idを書きます。
 `
 		} else {
-			text += `通常のタスクで用件を知らせる手順の場合は、そこへの記録を読み戻してから、handoffsの各項目にkey、revision、summary、task_idを書きます。
+			text += `通常のタスクで用件を知らせる手順の場合は、そこへの記録を読み直して確かめてから、handoffsの各項目にkey、revision、summary、task_idを書きます。
 `
 		}
 		text += `一部だけ確認できたときはcheck_statusをpartialにし、どの範囲も確認できなかったときはunavailableにします。

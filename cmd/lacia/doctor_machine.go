@@ -37,7 +37,7 @@ func machineIssues(ctx context.Context, c *serveConfig, terminal bool) []web.Mac
 		issues = append(issues, web.MachineIssue{Problem: problem, Fix: fix, Guide: guide(section)})
 	}
 	if moves := home.Moves(os.Getenv); len(moves) > 0 {
-		add("端末の設定を、以前の版の置き場所から読んでいます。", strings.Join(moves, "\n"), "moves")
+		add("端末の設定を、以前のバージョンの置き場所から読んでいます。", strings.Join(moves, "\n"), "moves")
 	}
 	path := os.Getenv("PATH")
 	if terminal && runtime.GOOS == "darwin" {
@@ -148,7 +148,7 @@ func machineReport(out io.Writer, c *serveConfig) int {
 	if release != "" {
 		rev = release + "（" + rev + "）"
 	}
-	fmt.Fprintf(out, "  版: %s\n  記録: %s\n  端末の設定: %s\n  ログ: %s\n", rev, c.root, *c.str("config"), serveLog())
+	fmt.Fprintf(out, "  バージョン: %s\n  記録: %s\n  端末の設定: %s\n  ログ: %s\n", rev, c.root, *c.str("config"), serveLog())
 	state := "応えません"
 	if serving(c) {
 		state = "動いています"

@@ -428,6 +428,9 @@ func (w *Worker) connectionError(err error) error {
 }
 
 func (w *Worker) execute(ctx context.Context, execution Execution) (string, error) {
+	if execution.Request != "" && execution.OwnerInput != "" {
+		return w.RunConversation(ctx, execution, execution.OwnerInput)
+	}
 	label := execution.Job.Title
 	if label == "" {
 		label = execution.Job.Name

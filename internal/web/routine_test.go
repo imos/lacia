@@ -207,42 +207,41 @@ func TestRoutineLegacyURLPreservesHistoryFilter(t *testing.T) {
 	}
 }
 
-func TestTaskAfterRunFormAPIAndFailedResult(t *testing.T) {
+func TestTaskAfterRunAPIAndFailedResult(t *testing.T) {
 	s, h := setupRoutine(t)
 	tk, err := s.Store.Create(task.NewTask{Area: "work", Title: "定期タスクを待つ"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	page := "/tasks/" + tk.ID
-	form := page + "/after-run"
-	if rec := post(h, form, "", url.Values{"after_run": {"no-such-job"}}); rec.Code != http.StatusBadRequest {
-		t.Fatalf("unknown routine form status = %d", rec.Code)
+	update := func(body string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/api"+page, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
 	}
-	if rec := post(h, form, "", url.Values{"after_run": {"S1001"}}); rec.Code != http.StatusSeeOther {
-		t.Fatalf("after-run form = %d: %s", rec.Code, rec.Body)
+	if rec := update(`{"field":"after_run","value":"no-such-job"}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("unknown routine: %d", rec.Code)
 	}
-	if rec := post(h, form, "", nil); rec.Code != http.StatusSeeOther {
-		t.Fatalf("after-run clear = %d: %s", rec.Code, rec.Body)
+	for _, value := range []string{"github", "", "github"} {
+		if rec := update(`{"field":"after_run","value":"` + value + `"}`); rec.Code != http.StatusOK {
+			t.Fatalf("after_run=%q: %d %s", value, rec.Code, rec.Body)
+		}
+		if got, _ := s.Store.Get(tk.ID); value == "" && (got.AfterRun != "" || got.AfterRunSince != "") {
+			t.Fatalf("after_run clear left %q and %q", got.AfterRun, got.AfterRunSince)
+		}
 	}
-	if got, _ := s.Store.Get(tk.ID); got.AfterRun != "" || got.AfterRunSince != "" {
-		t.Fatalf("after-run clear left %q and %q", got.AfterRun, got.AfterRunSince)
-	}
-	req := httptest.NewRequest(http.MethodPost, "/api"+page, strings.NewReader(`{"field":"after_run","value":"github"}`))
-	req.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("after_run API = %d: %s", rec.Code, rec.Body)
-	}
-	if rec := post(h, page+"/on-ready", "", url.Values{"start": {"1"}}); rec.Code != http.StatusSeeOther {
-		t.Fatalf("on-ready form = %d: %s", rec.Code, rec.Body)
+	if rec := update(`{"field":"on_ready","value":"start"}`); rec.Code != http.StatusOK {
+		t.Fatalf("on_ready: %d %s", rec.Code, rec.Body)
 	}
 	started, _ := s.Store.Get(tk.ID)
 	since, err := time.Parse(time.RFC3339Nano, started.AfterRunSince)
 	if started.AfterRun != "S1001" || err != nil {
 		t.Fatalf("after_run = %q, registration = %q (%v)", started.AfterRun, started.AfterRunSince, err)
 	}
-	if _, body, _ := get(t, h, page); !strings.Contains(body, `value="S1001">GitHubの確認`) || !strings.Contains(body, `href="/routines/S1001">S1001</a>次回終了後再開`) {
+	if _, body, _ := get(t, h, page); !strings.Contains(body, `href="/routines/S1001">S1001</a>次回終了後再開`) {
 		t.Fatalf("task page lacks configured routine: %s", body)
 	}
 	if body := todo.Render(s.Store, since); !strings.Contains(body, "定期タスク S1001次回終了後再開") {

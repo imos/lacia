@@ -1,0 +1,7 @@
+{{define "routine-setting"}}{{if .Err}}定義を読めません{{else if .Enabled}}オン{{else}}オフ{{end}}{{end}}
+
+{{define "routine-execution"}}{{.Execution.Label}}<br>
+<span class="hint">{{if not .Problem.At.IsZero}}前回は{{clock .Problem.At}}の回で、{{.Problem.OutcomeLabel}}。{{else}}前回の実行記録はありません。{{end}}
+{{if .Next.IsZero}}次回の予定はありません。{{else}}次の予定は{{clock .Next}}です。{{end}}</span>{{end}}
+
+{{define "routine-matter"}}{{if and .MatterStatus (ne .MatterStatus "なし")}}<a href="{{routineURL .Name}}#task">{{.MatterStatus}}</a>{{else}}なし{{end}}{{end}}

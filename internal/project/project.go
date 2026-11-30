@@ -58,7 +58,7 @@ type Project struct {
 const OrderHeading = "取りかかる順"
 
 var (
-	// "1. X62 — 理由" or "- X62"
+	// "1. T0000 — 理由" or "- T0000"
 	itemLine = regexp.MustCompile(`^\s*(?:[0-9]+\.|[-*])\s+([A-Z][0-9]{1,6})\b(.*)$`)
 	requires = regexp.MustCompile(`[（(]\s*前提\s*[:：]\s*([^）)]*)[）)]`)
 )

@@ -14,6 +14,7 @@
 {{range .Rows}}<tr class="{{.ListStatus}}">
   <td class="task-ref"><a href="{{taskURL .ID}}">{{.ID}}</a>{{template "task-list-age" .}}</td><td><span class="status {{.ListStatus}}">{{taskListLabel .ListStatus}}</span></td>
   <td class="task-list-body"><a href="{{taskURL .ID}}">{{.Title}}</a>
+    {{template "routine-origin-tags" .RoutineOrigins}}
     {{if .Owner}}<span class="task-owner">担当{{.Owner}}</span>{{end}}
     <span class="task-detail-inline">{{areaLabel .Area}} ・ 作成{{.Created}}{{if .Done}} ・ 終了{{.Done}}{{end}}</span>
     {{template "task-list-conditions" .}}{{if and (eq .ListStatus "waiting") .Next}}<p class="next">{{.Next}}</p>{{end}}

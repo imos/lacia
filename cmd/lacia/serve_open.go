@@ -88,6 +88,11 @@ func openServe(c *serveConfig) (*serveRun, error) {
 	if s.state, err = disk.OpenTools(s.stateDir); err != nil {
 		return nil, err
 	}
+	if s.server.WebOwnerALBObserve != "" {
+		s.server.RecordALBObservation = func(data []byte) error {
+			return s.state.CreateNewSync("web-owner-alb-observation.json", data, 0o600)
+		}
+	}
 	return s, nil
 }
 
@@ -142,6 +147,10 @@ func (s *serveRun) newWebServer() {
 	c := s.c
 	// Without pages, only the doors for the peer are open from outside.
 	s.server = &web.Server{Store: s.store, Version: version(), Label: *c.str("label"), PeerLabel: s.peerLabel, PeerURL: s.peerURL, People: *c.str("people"), Site: *c.str("site"), DoorOnly: !*c.on("pages"), CalendarPath: *c.str("calendar"),
+		WebOwnerAuth:         *c.on("web-owner-auth"),
+		WebOwnerALB:          *c.str("web-owner-alb"),
+		WebOwnerALBObserve:   *c.str("web-owner-alb-observe"),
+		ListenAddr:           *c.str("addr"),
 		HideCalendarHolidays: s.hideCalendarHolidays,
 		Place:                s.here, ResolveDestination: s.routing.Resolve, AuthorizeHandover: func(place, token string) bool {
 			_, device, err := s.routing.Route(place)

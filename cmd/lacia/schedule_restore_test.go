@@ -154,3 +154,32 @@ func TestScheduleRunnerUsesPinnedConversationKind(t *testing.T) {
 		}
 	}
 }
+
+func TestScheduleRestoreKeepsCommandDeliveryDeadline(t *testing.T) {
+	dir := routineRecords(t, "S1003")
+	routing, err := schedule.LoadRouting("", "", "home", "", "codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dispatch, err := schedule.OpenDispatch(stateFile(t, filepath.Join(dir, "dispatch.json")), routing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Truncate(time.Minute)
+	id := "sched-S1003-fixture"
+	job := schedule.Job{ID: "S1003", Name: "S1003", Slot: now, Every: 10 * time.Minute, Command: true, ReplyTo: "discord:123"}
+	if err := dispatch.Enqueue(id, job, "prompt", now); err != nil {
+		t.Fatal(err)
+	}
+	q, err := request.Open(testDir(t, filepath.Join(dir, "requests")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs := &schedule.RunLog{Root: dir, State: stateFile(t, filepath.Join(dir, "runs.json"))}
+	if restored, err := restoreScheduledExecution(q, dispatch, runs, id, now.Add(time.Minute)); err != nil || !restored {
+		t.Fatal(restored, err)
+	}
+	if r, ok := q.Get(id); !ok || !r.DeliveryBefore.Equal(now.Add(10*time.Minute)) {
+		t.Fatalf("command deadline was lost on restore: %+v", r)
+	}
+}

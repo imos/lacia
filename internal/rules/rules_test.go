@@ -2,6 +2,8 @@ package rules
 
 import (
 	"github.com/imos/lacia/internal/chat"
+	"github.com/imos/lacia/internal/rules/docs"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -35,6 +37,18 @@ func TestEmbeddedRulesAreForAnyOwner(t *testing.T) {
 	}
 	if !strings.Contains(voice, "この記録の持ち主に呼びかけるときは「田中さん」を使います") {
 		t.Error("voice must use the configured name for the record owner")
+	}
+}
+
+func TestReportsNamesTheReader(t *testing.T) {
+	for _, owner := range []string{DefaultOwner, "設定名さん", "別の名前さん"} {
+		text, err := Load("", "reports", owner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(text, "資料を読むのは"+owner+"なので") || strings.Contains(text, "ご本人") {
+			t.Errorf("reports does not address %q by name", owner)
+		}
 	}
 }
 
@@ -207,12 +221,12 @@ func TestFit(t *testing.T) {
 // Every embedded document and the instructions are read with the marks in
 // pairs, so that a mistake cannot leave half of a block in either use.
 func TestEmbeddedMarksArePaired(t *testing.T) {
-	entries, err := docs.ReadDir("docs")
+	entries, err := fs.ReadDir(docs.FS, ".")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range entries {
-		data, _ := docs.ReadFile("docs/" + e.Name())
+		data, _ := fs.ReadFile(docs.FS, e.Name())
 		open := ""
 		for i, line := range strings.Split(string(data), "\n") {
 			switch strings.TrimSpace(line) {

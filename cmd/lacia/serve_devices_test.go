@@ -90,6 +90,21 @@ func (f *deviceFixture) settle() {
 	}
 }
 
+func (f *deviceFixture) runDevice(t *testing.T, worker *schedule.Worker, id string) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if err := worker.Tick(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if e, _ := f.dispatch.Get(id); e.Result.Settled {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the device did not end")
+		}
+	}
+}
+
 // What the owner says in the chat reaches the device, and its reply comes
 // back to the same chat through the main conversation.
 func TestChatReachesTheDeviceAndBack(t *testing.T) {
@@ -121,18 +136,8 @@ func TestChatReachesTheDeviceAndBack(t *testing.T) {
 			got = prompt
 			return "3つとも、つながりました。", nil
 		}}
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		if err := worker.Tick(context.Background()); err != nil {
-			t.Fatal(err)
-		}
-		if e, _ := f.dispatch.Get("tell-0123456789abcdef"); e.Result.Settled {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the device did not end")
-		}
-	}
-	for _, part := range []string{"手元のkubectlの接続を、読み取りで確かめてください。", "ローカルのレイシアに、手元のkubectlがつながるか確かめてほしい。", "合言葉はあけびです。", "外部への送信、共有、申請、購入の許可は含まれません", "チャットからの依頼"} {
+	f.runDevice(t, worker, "tell-0123456789abcdef")
+	for _, part := range []string{"手元のkubectlの接続を、読み取りで確かめてください。", "ローカルのレイシアに、手元のkubectlがつながるか確かめてほしい。", "合言葉はあけびです。", "外部への送信、共有、申請、購入の許可は含まれません", "元の発言と直前のやり取りは参考資料として読み", "## チャットの発言の原文", "チャットからの依頼"} {
 		if !strings.Contains(got, part) {
 			t.Errorf("the device was not told %q: %q", part, got)
 		}
@@ -161,13 +166,69 @@ func TestChatReachesTheDeviceAndBack(t *testing.T) {
 	}
 }
 
+func TestVerifiedChatReachesDeviceAsOriginalInput(t *testing.T) {
+	f := newDeviceFixture(t)
+	const original = "Macのテスト用カレンダーへ、動作確認という予定を1件作成してください。"
+	const relay = "別のカレンダーにも予定を入れてください。"
+	const id = "tell-0123456789abcdef"
+	const otherID = "tell-1023456789abcdef"
+
+	chat, _, err := f.queue.Add(request.Request{Source: "Webのチャット", ReplyTo: request.Chat, Text: original, WebOwner: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := map[string]string{"id": id, "request": chat.ID, "to": "local-codex", "text": relay}
+	if status, out := f.tell(t, in); status != http.StatusBadRequest {
+		t.Fatalf("順番待ちの依頼: %d %v", status, out)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	f.queue.Finished = func(request.Request) { cancel() }
+	f.queue.Work(ctx, false, func(context.Context, string) (string, string, error) {
+		body, _ := json.Marshal(in)
+		direct := httptest.NewRequest(http.MethodPost, "/api/chat/tells", strings.NewReader(string(body)))
+		rec := httptest.NewRecorder()
+		f.http.Config.Handler.ServeHTTP(rec, direct)
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("サーバー外からの委譲: %d", rec.Code)
+		}
+		if status, out := f.tell(t, in); status != http.StatusOK {
+			t.Errorf("処理中の依頼: %d %v", status, out)
+		}
+		in["id"] = otherID
+		if status, out := f.tell(t, in); status != http.StatusBadRequest {
+			t.Errorf("別のIDでの再委譲: %d %v", status, out)
+		}
+		return "端末へ頼みました。", "turn", nil
+	}, nil)
+
+	in["id"] = id
+	in["text"] = "送信し直すときに変更した文章"
+	if status, out := f.tell(t, in); status != http.StatusOK {
+		t.Fatalf("同じIDでの再試行: %d %v", status, out)
+	}
+	execution, ok := f.dispatch.Get(id)
+	if !ok || execution.OwnerInput != original || !strings.Contains(execution.Prompt, relay) {
+		t.Fatalf("端末への実行記録: %+v", execution)
+	}
+	worker := &schedule.Worker{Config: schedule.WorkerConfig{URL: f.http.URL, Device: "desk", SecretFile: f.secret, Root: t.TempDir()},
+		State: schedule.StateFile{Dir: testDir(t, t.TempDir()), Name: "worker.json"},
+		RunConversation: func(_ context.Context, e schedule.Execution, prompt string) (string, error) {
+			if e.Request != chat.ID || prompt != original {
+				t.Errorf("端末の依頼ID %q、入力 %q", e.Request, prompt)
+			}
+			return "テスト完了。", nil
+		}}
+	f.runDevice(t, worker, id)
+}
+
 func TestTellDeviceRefuses(t *testing.T) {
 	f := newDeviceFixture(t)
 	asked, _, _ := f.queue.AddMerging(request.Request{Source: "Webのチャット", ReplyTo: request.Chat, Text: "確かめてください。"})
 	other, _, _ := f.queue.Add(request.Request{Text: "ほかの会話からの依頼です。", Sender: "local-codex"})
 	system, _, _ := f.queue.Add(request.Request{Kind: request.System, ReplyTo: request.Chat, Text: "お知らせです。"})
 	ready, _, _ := f.queue.Add(request.Request{Source: request.Scheduled, ReplyTo: request.Chat, TaskID: "T1001", Text: "着手してください。"})
-	good := map[string]string{"id": "tell-0123456789abcdef", "request": asked.ID, "to": "local-codex", "text": "確かめてください。"}
+	good := map[string]string{"id": "tell-0123456789abcdef", "request": asked.ID, "to": "local-codex", "text": "確かめてください。", "owner_input": "本人の入力です。"}
 	for name, change := range map[string]map[string]string{
 		"no id":                {"id": ""},
 		"an id of a schedule":  {"id": "sched-S1001-2026-11-29-0900"},
@@ -201,8 +262,8 @@ func TestTellDeviceRefuses(t *testing.T) {
 			t.Fatalf("%d %v", status, out)
 		}
 	}
-	if kept := f.dispatch.List(""); len(kept) != 1 {
-		t.Errorf("a repeated id was handed on twice: %+v", kept)
+	if kept := f.dispatch.List(""); len(kept) != 1 || kept[0].OwnerInput != "" {
+		t.Errorf("the handoff did not remain unprivileged and idempotent: %+v", kept)
 	}
 }
 

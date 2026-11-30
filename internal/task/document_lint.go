@@ -9,6 +9,7 @@ import (
 
 	"github.com/imos/lacia/internal/jaspacing"
 	"github.com/imos/lacia/internal/mdlink"
+	"github.com/imos/lacia/internal/words"
 )
 
 var headingDate = regexp.MustCompile(`\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}月\d{1,2}日`)
@@ -34,7 +35,7 @@ func proseLines(body string) []string {
 
 // LintContent checks the length of the sections and the links of いまの資料.
 func LintContent(body string) []Warning {
-	out := spacingWarnings(body)
+	out := append(spacingWarnings(body), wordWarnings(body)...)
 	summary := strings.Join(proseLines(Section(body, "ひとことで")), "\n")
 	if strings.Count(summary, "。")+strings.Count(summary, "！")+strings.Count(summary, "？") > 3 {
 		out = append(out, Warning{0, "「ひとことで」が3文を超えています。詳しい内容は「いまの状況」へ移してください。"})
@@ -58,7 +59,7 @@ func LintContent(body string) []Warning {
 		}
 	}
 	if count > 12 {
-		out = append(out, Warning{0, "「いまの資料」のリンク数が12個を超えています。古い版へのリンクが残っていないか確かめてください。"})
+		out = append(out, Warning{0, "「いまの資料」のリンク数が12個を超えています。古い資料へのリンクが残っていないか確かめてください。"})
 	}
 	return out
 }
@@ -115,6 +116,7 @@ func LintDocument(kind, source string) []Warning {
 		}
 	}
 	out = append(out, spacingWarnings(body)...)
+	out = append(out, wordWarnings(body)...)
 	lines := proseLines(body)
 	switch kind {
 	case "notes":
@@ -175,6 +177,24 @@ func spacingWarnings(body string) []Warning {
 			line = edit.Line
 			out = append(out, Warning{line, "日本語と英数字、コード、リンクなどのあいだに空白があります。記法に必要な空白を除き、詰めて書いてください。"})
 		}
+	}
+	return out
+}
+
+// wordsRoot is the repository whose list of words is used (SetOwner).
+var wordsRoot string
+
+// wordWarnings points at the words that are always replaced. The ones that
+// need a reading first (words.Term.Replace is false) often stay, so they are
+// told only to the writer, by the command that saves the text.
+func wordWarnings(body string) []Warning {
+	terms, err := words.Load(wordsRoot)
+	if err != nil {
+		return []Warning{{0, err.Error()}}
+	}
+	var out []Warning
+	for _, hit := range words.Find(words.Of(terms, true), body) {
+		out = append(out, Warning{hit.Line, hit.Term.Word + "は聞きなじみのない言葉です。" + hit.Term.Advice() + "。"})
 	}
 	return out
 }

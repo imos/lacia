@@ -26,6 +26,9 @@ func runTask(args []string) error {
 			return err
 		}
 	}
+	if c.name == "matters" && c.api != "" {
+		return c.routineMatters()
+	}
 	if err := c.open(); err != nil {
 		return err
 	}
@@ -34,6 +37,8 @@ func runTask(args []string) error {
 		return outputTaskList(c.store.List(), *c.status, *c.area, *c.all, *c.asJSON)
 	case "show":
 		return c.showTask()
+	case "matters":
+		return c.routineMatters()
 	case "log":
 		return c.printHistory()
 	case "new":
@@ -306,6 +311,17 @@ func resumeReminder(t task.Task) string {
 	return ""
 }
 
+// bodyReminder is the line shown with resumeReminder after a note or an
+// artifact. Answering a question about a task often ends with a note, while
+// the page keeps showing what was asked before. It names no date: direct
+// edits to task.md leave none, so the age of the body cannot be told.
+func bodyReminder(t task.Task) string {
+	if resumeReminder(t) == "" {
+		return ""
+	}
+	return fmt.Sprintf("お伝えした見立てや案、お尋ねすること、決まったことが変わったときは、%sの`task.md`の「次にすること」と「今回したこと」も直してください。読み取り専用のコピーでは、`lacia task write %s task.md <ファイル>`で保存します。", t.ID, t.ID)
+}
+
 // reviewStatusReminder explains which status to use when waiting on the owner.
 func reviewStatusReminder(t task.Task) string {
 	if t.Routine {
@@ -316,6 +332,19 @@ func reviewStatusReminder(t task.Task) string {
 		return fmt.Sprintf("調査や確認の答えを読んでいただくときや、判断、回答、操作をお願いするときは、このままでかまいません。作ったものや変えたものを渡し、完了にしてよいかだけをうかがうときは、`lacia task set %s closing`で「完了確認待ち」にしてください。", t.ID)
 	case task.Closing:
 		return fmt.Sprintf("調査や確認の答えを読んでいただく必要があるときは、`lacia task set %s review`で「確認待ち」にしてください。", t.ID)
+	}
+	return ""
+}
+
+// noticeReminder is the line shown when a piece of work reaches the owner. The
+// rules alone did not prompt every kind of conversation to look back on it.
+func noticeReminder(t task.Task) string {
+	if t.Routine {
+		return ""
+	}
+	switch t.Status {
+	case task.Review, task.Closing, task.Done:
+		return fmt.Sprintf("このタスクで、思っていたことと違ったこと、相手について見えたこと、気づいた手間、心が動いたことのうち、まだ書き留めていないことがあれば、`lacia notice --task %s \"（文章）\"`で書き留めてください。なければ、書かなくてかまいません。", t.ID)
 	}
 	return ""
 }
@@ -369,5 +398,6 @@ func remindToResume(api apiClient, store *task.Store, ref string) {
 	}
 	if line := resumeReminder(t); line != "" {
 		fmt.Println(line)
+		fmt.Println(bodyReminder(t))
 	}
 }

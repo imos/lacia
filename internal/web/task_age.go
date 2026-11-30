@@ -13,6 +13,9 @@ func (s *Server) setStatusAge(row *Row, list taskListContext) {
 		return
 	}
 	lines := taskEvents(s.Store.Root(), t)
+	if row.ListStatus == task.Closing {
+		row.StatusVersion = task.StatusVersion(lines)
+	}
 	since := scheduledStatusTime(lines, t, row.ListStatus, list.now)
 	if row.Queued || row.ListStatus == task.Doing {
 		if requestTime, applies := s.requestStatusTime(*row, lines, list.now); applies {
@@ -22,9 +25,13 @@ func (s *Server) setStatusAge(row *Row, list taskListContext) {
 			since = requestTime
 		}
 	}
-	if !since.IsZero() && !since.After(list.now) {
+	row.setStatusAge(list.now, since)
+}
+
+func (row *Row) setStatusAge(now, since time.Time) {
+	if !since.IsZero() && !since.After(now) {
 		row.StatusSince = since
-		row.StatusAge = taskStatusAge(list.now.Sub(since))
+		row.StatusAge = taskStatusAge(now.Sub(since))
 	}
 }
 

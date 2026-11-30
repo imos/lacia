@@ -52,7 +52,7 @@ const defaultBusyWindow = 5 * time.Minute
 // moment ago. It fails when there is any, so that a script can stop there.
 func runBusy(args []string) error {
 	fs := commandFlags("busy")
-	within := fs.Duration("within", defaultBusyWindow, "サーバーの会話一覧から、最近コマンドを使ったほかの会話を探す期間。0以下を指定すると既定の5分です")
+	within := fs.Duration("within", defaultBusyWindow, "サーバーの会話一覧から、最近コマンドを使ったほかの会話を探す期間。省くか0以下を指定すると、5分になります")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}

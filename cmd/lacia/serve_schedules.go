@@ -23,23 +23,20 @@ type serveSchedules struct {
 	actions  routineActionRuntime
 	runs     *schedule.RunLog
 	runner   *schedule.Runner
+	commands routineCommands
 }
 
 // startSchedules starts answering the requests of the queue and running the
 // scheduled jobs.
-func (s *serveRun) startSchedules(agents requestRunners) error {
-	dispatch, err := s.openDispatch()
-	if err != nil {
-		return err
-	}
+func (s *serveRun) startSchedules(agents requestRunners, commands routineCommands, dispatch *schedule.Dispatch) error {
 	server, store := s.server, s.store
 	reviews := routine.NewStore(s.dir)
 	server.Routines = reviews
-	sc := &serveSchedules{serveRun: s, dispatch: dispatch, reviews: reviews,
+	sc := &serveSchedules{serveRun: s, dispatch: dispatch, reviews: reviews, commands: commands,
 		actions: routineActionRuntime{state: s.state, tasks: store, receipts: reviews, queue: s.queue}}
 	server.RoutineActionsEnabled = sc.actions.enabled
 	sc.runs = sc.newRunLog()
-	sc.runner = &schedule.Runner{Root: s.dir, Location: store.Location(), State: schedule.StateFile{Dir: s.state, Name: "schedules.json"}, Check: s.routing.Check, TaskClosed: func(id string) bool {
+	sc.runner = &schedule.Runner{Root: s.dir, Location: store.Location(), State: schedule.StateFile{Dir: s.state, Name: "schedules.json"}, Check: sc.checkJobs, TaskClosed: func(id string) bool {
 		t, err := store.Get(id)
 		return err == nil && t.Status.Closed()
 	}, Submit: sc.submit}
@@ -61,7 +58,7 @@ func (s *serveRun) startSchedules(agents requestRunners) error {
 	return nil
 }
 
-func (s *serveRun) openDispatch() (*schedule.Dispatch, error) {
+func (s *serveRun) openDispatch(commands routineCommands) (*schedule.Dispatch, error) {
 	dir, store, queue := s.dir, s.store, s.queue
 	dispatch, err := schedule.OpenDispatch(schedule.StateFile{Dir: s.state, Name: "schedule-dispatch.json"}, s.routing)
 	if err != nil {
@@ -75,12 +72,15 @@ func (s *serveRun) openDispatch() (*schedule.Dispatch, error) {
 	dispatch.StartsPaused = s.restart.pending
 	s.restartBusy = func() bool { return s.draining() || queue.Working() || dispatch.RunningRemotely() }
 	dispatch.Active = func(current schedule.Job) bool {
+		if current.ID == task.NightRoutineID || commands.check(current) != nil {
+			return false
+		}
 		for _, job := range schedule.LoadIn(dir, store.Location()) {
-			if job.ID != "" && job.OccurrenceName() == current.OccurrenceName() && job.Err == "" {
-				return job.Enabled
+			if job.ID != "" && job.OccurrenceName() == current.OccurrenceName() && (job.Err == "" || current.Command) {
+				return job.Err == "" && job.Enabled && commands.check(job) == nil && job.Command == current.Command && (!job.Command || job.ID == current.ID && job.ReplyTo == current.ReplyTo)
 			}
 		}
-		return true
+		return !current.Command
 	}
 	s.server.ScheduleDispatch = dispatch
 	return dispatch, nil
@@ -136,10 +136,6 @@ func (sc *serveSchedules) submit(id string, job schedule.Job) error {
 	nowPath := *sc.c.str("now")
 	job.ExplicitMatters = *sc.c.on("routine-explicit-matters") && job.ID != ""
 
-	label := job.Title
-	if label == "" {
-		label = job.Name
-	}
 	// Once the server reads the calendars itself, the Codex job that
 	// used to produce the same file must not overwrite it.
 	if job.OccurrenceName() == "calendar" && sc.calendarIsDirect() {
@@ -184,7 +180,7 @@ func (sc *serveSchedules) submit(id string, job schedule.Job) error {
 	if err := dispatch.Enqueue(id, job, prompt, time.Now()); err != nil {
 		return err
 	}
-	if _, _, err := queue.Add(request.Request{ID: id, Kind: request.System, Source: "予約「" + label + "」", Side: job.Side, Agent: to.Kind, ReplyTo: job.ReplyTo, Text: prompt}); err != nil {
+	if _, _, err := queue.Add(scheduledRequest(id, job, to.Kind, prompt)); err != nil {
 		return err
 	}
 	// The log is a record of what ran; failing to write it must
@@ -217,7 +213,7 @@ func (sc *serveSchedules) settle(now time.Time) {
 	if err != nil {
 		slog.Error("schedule run log", "detail", "定期タスクの実行履歴を記録できませんでした。", "error", err)
 	}
-	jobs := sc.routing.Check(schedule.LoadIn(sc.dir, sc.store.Location()))
+	jobs, _ := sc.list()
 	if err := routineActions.applyBaseline(); err != nil {
 		slog.Error("routine action baseline", "detail", "定期タスクで対応する用件の移行を終えられませんでした。", "error", err)
 	}
@@ -240,6 +236,7 @@ func (sc *serveSchedules) syncLocalResults() {
 		if !ok {
 			continue
 		}
+		sc.recordCommandReceipt(sc.ctx, execution, r)
 		if err := sc.dispatch.SyncLocal(execution.ID, r.Status, schedule.Result{Settled: r.Status != request.Queued && r.Status != request.Running, Failed: r.Status != request.Done, Reply: r.Reply, Error: r.Error, Started: r.Started, Finished: r.Finished}); err != nil {
 			slog.Error("schedule local result", "detail", "このサーバーで動く定期タスクの実行状況を記録できませんでした。", "id", execution.ID, "error", err)
 		}
@@ -277,7 +274,10 @@ func (sc *serveSchedules) importRemoteResults() {
 
 // list returns the scheduled jobs and when each last ran.
 func (sc *serveSchedules) list() ([]schedule.Job, map[string]string) {
-	jobs, last := sc.routing.Check(schedule.LoadIn(sc.dir, sc.store.Location())), sc.runner.Last()
+	jobs, last := sc.checkJobs(schedule.LoadIn(sc.dir, sc.store.Location())), sc.runner.Last()
+	if nightly := sc.server.NightDefinition; nightly != nil {
+		jobs = append([]schedule.Job{nightly.Job}, jobs...)
+	}
 	for _, job := range jobs {
 		last[job.Name] = max(last[job.Name], last[job.OccurrenceName()])
 	}
@@ -298,6 +298,18 @@ func (sc *serveSchedules) unlessStopped(run request.Runner) request.Runner {
 		}
 		if e, ok := dispatch.Get(request.Current(ctx).ID); ok && e.Device == schedule.LocalDevice {
 			device, _ := os.Hostname()
+			if e.Job.Command {
+				if err := dispatch.SelectLocal(e.ID, device, "command", ""); err != nil {
+					return "", "", err
+				}
+				if sc.commands[e.Job.ID].DeliveryReceipts {
+					if err := sc.queue.RequireDeliveryReceipt(e.ID); err != nil {
+						return "", "", err
+					}
+				}
+				reply, err := sc.commands.run(ctx, e, sc.store.Location(), sc.routineCalendarReader(), sc.dir)
+				return reply, "", err
+			}
 			if e.Job.Profile != "" {
 				list, err := login.LoadList(login.ListPath(os.Getenv))
 				if err != nil {

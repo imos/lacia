@@ -3,7 +3,6 @@ package codex
 import (
 	"context"
 	"crypto/sha256"
-	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -17,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/imos/lacia/docs/builtin"
 	"github.com/imos/lacia/internal/chat"
 	"github.com/imos/lacia/internal/effect/disk"
 	"github.com/imos/lacia/internal/effect/network"
@@ -27,9 +27,7 @@ import (
 
 // Instructions is what the conversation is told about its role. The owner's
 // name is still to be filled in where rules.OwnerMark stands.
-//
-//go:embed instructions.md
-var Instructions string
+var Instructions = builtin.CodexInstructions
 
 // SideInstructions is for the second conversation, which runs scheduled
 // jobs in parallel with the main one. Like Instructions, it marks the lines

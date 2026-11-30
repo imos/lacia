@@ -2,12 +2,14 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -15,6 +17,8 @@ import (
 
 	"github.com/imos/lacia/internal/caller"
 	"github.com/imos/lacia/internal/effect/network"
+	"github.com/imos/lacia/internal/effect/program"
+	"github.com/imos/lacia/internal/task"
 )
 
 // localAPI is the default loopback port for a read-only mirror that
@@ -56,6 +60,38 @@ func apiForRoot(root string) apiClient {
 func readOnlyCopy(root string) bool {
 	config, err := os.ReadFile(filepath.Join(root, ".git", "config"))
 	return err == nil && strings.Contains(string(config), "disabled://")
+}
+
+// copyEditWarnings tells, by task, which documents were edited in a read-only
+// copy. Such an edit never reaches the server. A copy that merely lags behind
+// matches its own commit and gives no warning.
+func copyEditWarnings(root string, tasks ...task.Task) map[string]string {
+	if !readOnlyCopy(root) || len(tasks) == 0 {
+		return nil
+	}
+	ids := map[string]string{}
+	// The copy is synced by another process, so its index is not locked.
+	args := []string{"--no-optional-locks", "status", "--porcelain", "-z", "--untracked-files=all", "--"}
+	for _, t := range tasks {
+		ids[filepath.ToSlash(t.Dir)] = t.ID
+		args = append(args, path.Join(filepath.ToSlash(t.Dir), task.TaskFile), path.Join(filepath.ToSlash(t.Dir), task.NotesFile))
+	}
+	out, err := program.Git().Output(context.Background(), root, args...)
+	if err != nil {
+		return nil
+	}
+	edited := map[string][]string{}
+	for _, entry := range strings.Split(string(out), "\x00") {
+		if len(entry) > 3 {
+			id := ids[path.Dir(entry[3:])]
+			edited[id] = append(edited[id], path.Base(entry[3:]))
+		}
+	}
+	warnings := map[string]string{}
+	for id, names := range edited {
+		warnings[id] = fmt.Sprintf("読み取り専用のコピーで、%sが書き換えられています。この書き換えはサーバーに届いていません。残す内容を別のファイルに写し、`lacia task write`で保存してください。", strings.Join(names, "と"))
+	}
+	return warnings
 }
 
 // me is the conversation that ran this command, found once.

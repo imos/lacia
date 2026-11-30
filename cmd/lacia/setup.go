@@ -144,10 +144,10 @@ func parseSetup(args []string) (setupOptions, error) {
 	fs := commandFlags("setup")
 	o := setupOptions{}
 	fs.StringVar(&o.repo, "repo", "", "記録のリポジトリーのURLです。GitHubで作った、空の非公開のリポジトリーを指定します")
-	fs.StringVar(&o.dir, "dir", "", "記録を置く場所です。既定は、ホームの下の、リポジトリーと同じ名前のフォルダーです")
+	fs.StringVar(&o.dir, "dir", "", "記録を置く場所です。省くと、ホームの下の、リポジトリーと同じ名前のフォルダーに置きます")
 	fs.StringVar(&o.name, "name", "", "わたしに呼んでほしい名前です（例：田中さん）。新しい記録のときだけ使います")
 	fs.StringVar(&o.agents, "agents", "", "使う会話の道具です。recommended（おすすめ）、claude、codexのどれかを指定します。省くと、両方が入っているときだけ尋ねます。新しく書く端末の設定に入れます")
-	fs.StringVar(&o.addr, "addr", "", "サーバーが待ち受けるアドレスです。新しく書く端末の設定に入れます。既定は127.0.0.1:10148です")
+	fs.StringVar(&o.addr, "addr", "", "サーバーが待ち受けるアドレスです。新しく書く端末の設定に入れます。省くと127.0.0.1:10148になります")
 	fs.StringVar(&o.clientID, "google-client-id", os.Getenv("LACIA_GOOGLE_CLIENT_ID"), "予定の連携に使うOAuthクライアントのIDです。環境変数LACIA_GOOGLE_CLIENT_IDでも渡せます")
 	fs.StringVar(&o.clientSecret, "google-client-secret", os.Getenv("LACIA_GOOGLE_CLIENT_SECRET"), "OAuthクライアントのシークレットです。環境変数LACIA_GOOGLE_CLIENT_SECRETでも渡せます")
 	noAutostart := fs.Bool("no-autostart", false, "ログインのときにサーバーを起動する登録をしません。登録があれば外します")
@@ -228,7 +228,7 @@ func writeGoogleClient(tools *disk.Dir, id, secret string) error {
 	// the old settings from being moved in whole (home.Moves).
 	settings := home.Settings(os.Getenv)
 	if settings.Stale() {
-		return fmt.Errorf("端末の設定が、以前の版の置き場所（%s）にあります。lacia doctorに出る手順で移してから、もう1度実行してください", settings.Old)
+		return fmt.Errorf("端末の設定が、以前のバージョンの置き場所（%s）にあります。lacia doctorに出る手順で移してから、もう1度実行してください", settings.Old)
 	}
 	data := fmt.Sprintf(`{"installed":{"client_id":%q,"client_secret":%q,"auth_uri":"https://accounts.google.com/o/oauth2/auth","token_uri":"https://oauth2.googleapis.com/token","redirect_uris":["http://localhost"]}}`+"\n", id, secret)
 	if err := tools.WriteFile("config/google-client.json", []byte(data), 0o600); err != nil {
@@ -307,7 +307,7 @@ func setupSummary(out io.Writer, c *serveConfig, notifier, welcome bool, talk, n
 	}
 	fmt.Fprintf(out, "  設定のファイルは%sに、サーバーの動きの記録（ログ）は%sにあります。\n", *c.str("config"), serveLog())
 	if c.stale {
-		fmt.Fprintln(out, "  設定のファイルは、以前の版の置き場所にあります。いまのままでも動きます。新しい置き場所（~/.lacia/config）へ移すコマンドは、lacia doctorが表示します。")
+		fmt.Fprintln(out, "  設定のファイルは、以前のバージョンの置き場所にあります。いまのままでも動きます。新しい置き場所（~/.lacia/config）へ移すコマンドは、lacia doctorが表示します。")
 	}
 	switch {
 	case talk != "":

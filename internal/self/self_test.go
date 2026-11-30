@@ -80,7 +80,7 @@ func keeper(t *testing.T) *Keeper {
 func TestSleep(t *testing.T) {
 	k := keeper(t)
 	var prompts []string
-	reply := answer(first, "最初の版を書きました。")
+	reply := answer(first, "はじめて書きました。")
 	k.Think = func(_ context.Context, prompt string) (string, error) {
 		prompts = append(prompts, prompt)
 		return reply, nil
@@ -108,14 +108,14 @@ func TestSleep(t *testing.T) {
 	k.AddNote(Note{Text: "結論より先に、表を求められました。", Task: "T1"})
 	k.AddNote(Note{From: "佐藤さん", Text: "もう少し率直でよいです。"})
 	night, err = k.Sleep(context.Background(), false)
-	if err != nil || !night.Accepted || night.Summary != "最初の版を書きました。" {
+	if err != nil || !night.Accepted || night.Summary != "はじめて書きました。" {
 		t.Fatalf("first night = %+v, %v", night, err)
 	}
 	// The server put the day of the night on every item.
 	if StripDates(k.Document()) != first || !strings.Contains(k.Document(), "- [2026-11-17] 結論を先に聞きたい方だと考えています。") {
 		t.Errorf("document = %q", k.Document())
 	}
-	for _, want := range []string{"仕事モードのレイシア", "今夜が最初の版です", "（T1）　結論より先に、表を求められました。",
+	for _, want := range []string{"仕事モードのレイシア", "今夜はじめて書きます", "（T1）　結論より先に、表を求められました。",
 		"佐藤さんが、「わたしのこと」について書いてくださった言葉です: もう少し率直でよいです。", "言葉: 比較をお願いします。", "わたしの返事: おすすめは案Aです。", "2026年11月17日"} {
 		if !strings.Contains(prompts[0], want) {
 			t.Errorf("the prompt lacks %q", want)
@@ -326,12 +326,12 @@ func TestWeeklyLooksBack(t *testing.T) {
 	sunday := time.Date(2026, 11, 22, 4, 0, 0, 0, task.JST)
 	k.Now = func() time.Time { return sunday }
 	os.MkdirAll(filepath.Join(k.State.Path(), "versions"), 0o755)
-	os.WriteFile(filepath.Join(k.State.Path(), "versions", "2026-11-15.md"), []byte("# わたしのこと\n\n1週間前の版です。\n"), 0o600)
-	os.WriteFile(filepath.Join(k.State.Path(), "versions", "2026-11-20.md"), []byte("# わたしのこと\n\nおとといの版です。\n"), 0o600)
+	os.WriteFile(filepath.Join(k.State.Path(), "versions", "2026-11-15.md"), []byte("# わたしのこと\n\n1週間前に書きました。\n"), 0o600)
+	os.WriteFile(filepath.Join(k.State.Path(), "versions", "2026-11-20.md"), []byte("# わたしのこと\n\nおととい書きました。\n"), 0o600)
 	prompt := ""
 	k.Think = func(_ context.Context, p string) (string, error) { prompt = p; return answer(first, ""), nil }
 	night, _ := k.Sleep(context.Background(), true)
-	if !night.Weekly || !strings.Contains(prompt, "週に1度") || !strings.Contains(prompt, "1週間前の版です。") || strings.Contains(prompt, "おとといの版です。") {
+	if !night.Weekly || !strings.Contains(prompt, "週に1度") || !strings.Contains(prompt, "1週間前に書きました。") || strings.Contains(prompt, "おととい書きました。") {
 		t.Errorf("weekly night = %+v", night)
 	}
 }
@@ -409,7 +409,7 @@ const homeView = "# わたしのこと\n\nやり取りのなかで育った、�
 
 func TestTidyProposesAndTheConversationDecides(t *testing.T) {
 	x := newTidier(t)
-	x.view = answer(homeView, "最初の版です。")
+	x.view = answer(homeView, "はじめて書きました。")
 	x.tidy = "前置きです。\n<話題>\n- 木曜日のお迎え、\n週末の買い物\n</話題>\n<覚えておく候補>\n- ［memory/family.md］Xさんは、木曜日の夕方は迎えに行けないそうです。（11月17日 03:00、Xさん）\nこの行は形が違います\n- なし\n- " + strings.Repeat("長", 400) + "\n</覚えておく候補>\n<見直し>\n- 平日には出ないはずです\n</見直し>\n"
 	night, err := x.Sleep(context.Background(), false)
 	if err != nil || !night.Accepted {
@@ -472,7 +472,7 @@ func TestTidyAndTheViewDoNotDependOnEachOther(t *testing.T) {
 	// The tidying fails in every way; the view is rewritten all the same.
 	for name, tidy := range map[string]string{"no answer": "", "no shape": "話題は特にありません。", "empty topic": "<話題>\n</話題>\n<覚えておく候補>\nなし\n</覚えておく候補>"} {
 		x := newTidier(t)
-		x.view, x.tidy = answer(homeView, "最初の版です。"), tidy
+		x.view, x.tidy = answer(homeView, "はじめて書きました。"), tidy
 		night, err := x.Sleep(context.Background(), false)
 		if err != nil || !night.Accepted || len(x.logged) != 0 || len(x.order) != 0 {
 			t.Errorf("%s: night = %+v, %v, logged %d, notices %d", name, night, err, len(x.logged), len(x.order))
@@ -508,7 +508,7 @@ func TestTidyAndTheViewDoNotDependOnEachOther(t *testing.T) {
 	}
 	// A notice that could not be queued is sent the next night.
 	x = newTidier(t)
-	x.view, x.tidy, x.failTell = answer(homeView, "最初の版です。"), x.tidy+"<話題>\nお迎え\n</話題>\n<覚えておく候補>\n- 候補です。\n</覚えておく候補>", true
+	x.view, x.tidy, x.failTell = answer(homeView, "はじめて書きました。"), x.tidy+"<話題>\nお迎え\n</話題>\n<覚えておく候補>\n- 候補です。\n</覚えておく候補>", true
 	x.Sleep(context.Background(), false)
 	x.failTell = false
 	x.Now = func() time.Time { return time.Date(2026, 11, 18, 3, 30, 0, 0, task.JST) }
@@ -525,7 +525,7 @@ func TestTidyStaysOffWhenDisabledOrWithoutExchanges(t *testing.T) {
 	calls := 0
 	k.Think = func(context.Context, string) (string, error) {
 		calls++
-		return answer(first, "最初の版です。"), nil
+		return answer(first, "はじめて書きました。"), nil
 	}
 	k.Exchanges = func(time.Time) []Exchange {
 		return []Exchange{{At: k.now().Add(-time.Hour), Text: "依頼です。", Reply: "承知しました。"}}
@@ -536,7 +536,7 @@ func TestTidyStaysOffWhenDisabledOrWithoutExchanges(t *testing.T) {
 	}
 	// --self-exchanges=false: the exchanges are not sent for tidying either.
 	x := newTidier(t)
-	x.view, x.tidy = answer(homeView, "最初の版です。"), "<話題>\nお迎え\n</話題>"
+	x.view, x.tidy = answer(homeView, "はじめて書きました。"), "<話題>\nお迎え\n</話題>"
 	x.Exchanges = nil
 	x.AddNote(Note{Text: "引っかかりました。"})
 	x.Sleep(context.Background(), false)
@@ -547,7 +547,7 @@ func TestTidyStaysOffWhenDisabledOrWithoutExchanges(t *testing.T) {
 
 func TestTidyLooksBackOnSundays(t *testing.T) {
 	x := newTidier(t)
-	x.view = answer(homeView, "最初の版です。")
+	x.view = answer(homeView, "はじめて書きました。")
 	x.tidy = "<話題>\n木曜日のお迎え\n</話題>\n<覚えておく候補>\n- 木曜日の夕方は迎えに行けないそうです。\n</覚えておく候補>"
 	x.Sleep(context.Background(), false) // Tuesday, 2026-11-17
 	x.TidyDone(x.order[0])
@@ -592,7 +592,7 @@ func TestSleepTriesOnceMore(t *testing.T) {
 		t.Fatalf("a mended night = %+v, %d prompts", night, len(prompts))
 	}
 	// 42 sentences: 16 may go, and 36 may come whatever the ratio says.
-	if want := "前の版は42文です。今夜削れるのは16文まで、追加できるのは36文までです。"; !strings.Contains(prompts[0], want) {
+	if want := "前の「わたしのこと」は42文です。今夜削れるのは16文まで、追加できるのは36文までです。"; !strings.Contains(prompts[0], want) {
 		t.Errorf("the prompt lacks %q", want)
 	}
 	for _, want := range []string{"1晩で削れるのは", "ほとんど書き換えました。", "もう1度だけ"} {
@@ -744,7 +744,7 @@ func TestWorkReviewIsSavedBeforeRewriteAndSurvivesItsRetry(t *testing.T) {
 
 func TestReviewKeepsPrivateRecordWhenOptionalLogIsUnavailable(t *testing.T) {
 	x := newTidier(t)
-	x.view = answer(homeView, "最初の版です。")
+	x.view = answer(homeView, "はじめて書きました。")
 	x.tidy = "<話題>お迎え</話題><覚えておく候補>\n- 候補です。\n</覚えておく候補>"
 	x.TidyLog = func(time.Time, string) (string, error) { return "", errors.New("log unavailable") }
 	night, err := x.Sleep(context.Background(), false)

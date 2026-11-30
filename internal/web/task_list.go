@@ -13,9 +13,12 @@ import (
 )
 
 type Row struct {
-	RoutineReceiptURL string
-	RoutineIssues     []string
-	RoutineTaskNext   string // the first paragraph of a routine's task in review
+	RoutineReceiptURL    string
+	RoutineIssues        []string
+	RoutineOrigins       []string
+	RoutineExecution     string
+	RoutineMatterOngoing bool
+	RoutineTaskNext      string // the first paragraph of a routine's task in review
 	task.Task
 	Next               string
 	Routine            bool
@@ -26,11 +29,13 @@ type Row struct {
 	Waits              wait.TaskWaits
 	HandoverConditions []taskHandoverCondition
 	RequestFinished    bool
+	ReadyReviewPending bool
 	RequestRunning     bool
 	Queued             bool
 	ListStatus         task.Status
 	StatusSince        time.Time
 	StatusAge          string
+	StatusVersion      string
 }
 
 func taskListLabel(status task.Status) string {
@@ -70,6 +75,7 @@ type taskListContext struct {
 	waits     map[string]wait.TaskWaits
 	activity  map[string]string
 	handovers map[string][]handover.Handover
+	origins   map[string][]string
 }
 
 func (s *Server) taskListContext() taskListContext {
@@ -86,13 +92,13 @@ func (c taskListContext) status(t task.Task) task.Status {
 func (c taskListContext) row(t task.Task) Row {
 	status := c.status(t)
 	r := Row{
-		Task: t, Next: summary(t.Next(), 110), ListStatus: status,
+		Task: t, Next: summary(t.Next(), 110), ListStatus: status, RoutineOrigins: c.origins[t.ID],
 		Waits:          c.waits[t.ID],
 		Queued:         status == task.Waiting && c.activity[t.ID] == request.Queued,
 		RequestRunning: status == task.Waiting && c.activity[t.ID] == request.Running,
 	}
 	for _, h := range c.handovers[t.ID] {
-		r.HandoverConditions = append(r.HandoverConditions, taskHandoverCondition{Next: h.Next, Text: h.ConditionText(c.now)})
+		r.HandoverConditions = append(r.HandoverConditions, taskHandoverCondition{Next: h.DestinationLabel(), Text: h.ConditionText(c.now)})
 	}
 	r.RequestFinished = t.Status == task.Doing && t.Owner == "" && t.OwnerSession == "" &&
 		c.activity[t.ID] == request.Done && !t.HasReadyConditions() && len(r.Waits) == 0 && len(r.HandoverConditions) == 0
@@ -107,11 +113,12 @@ type Block struct {
 
 // Section is one of the lists on the home page.
 type Section struct {
-	Key    string
-	Title  string
-	Hint   string
-	Count  int
-	Blocks []Block
+	Key             string
+	Title           string
+	Hint            string
+	Count           int
+	Blocks          []Block
+	MoreRoutineRuns int
 }
 
 func (s *Server) section(key, title, hint string, tasks []task.Task, list taskListContext) Section {
@@ -144,6 +151,7 @@ func (s *Server) section(key, title, hint string, tasks []task.Task, list taskLi
 // homeRow adds the parent as context without changing the task's position.
 func (s *Server) homeRow(t task.Task, list taskListContext) Row {
 	row := list.row(t)
+	row.ReadyReviewPending = s.readyReviewPending(t)
 	s.setStatusAge(&row, list)
 	row.Project = s.projectOf(t)
 	if t.Parent != "" {
@@ -171,6 +179,7 @@ func (s *Server) tasks(w http.ResponseWriter, r *http.Request) {
 	list := s.taskListContext()
 	all := s.Store.List()
 	data.Total = len(all)
+	list.origins = s.routineOrigins(all, s.routineJobs())
 	for _, t := range all {
 		switch {
 		case data.Status != "" && string(list.status(t)) != data.Status:

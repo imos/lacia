@@ -3,24 +3,23 @@
 // template repository before; the binary carries them now, so that the
 // owner's records hold no tools.
 //
-// The files under files/ are under the MIT No Attribution license (LICENSE
-// beside this file), not the license of the rest of lacia: what lacia
+// The files under docs/builtin/starter/files/ are under the MIT No
+// Attribution license next to that directory: what lacia
 // writes into an owner's records is theirs to use as they like, with no
 // notice to keep.
 package starter
 
 import (
-	"embed"
 	"encoding/json"
 	"io/fs"
 	"strings"
 	"time"
 
+	"github.com/imos/lacia/docs/builtin"
 	"github.com/imos/lacia/internal/effect/disk"
 )
 
-//go:embed all:files
-var files embed.FS
+var files, _ = fs.Sub(builtin.Starter, "starter/files")
 
 // placeholder is the name the files call the owner by until one is set.
 const placeholder = "オーナーさん"
@@ -47,12 +46,11 @@ func Write(records *disk.Dir, name, agent string, now time.Time) error {
 	if agent == "" {
 		command = "`lacia codex`か`lacia claude`"
 	}
-	return fs.WalkDir(files, "files", func(path string, entry fs.DirEntry, err error) error {
+	return fs.WalkDir(files, ".", func(rel string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
 		}
-		data, _ := files.ReadFile(path)
-		rel := strings.TrimPrefix(path, "files/")
+		data, _ := fs.ReadFile(files, rel)
 		text := string(data)
 		switch {
 		case rel == ".lacia/config.json":

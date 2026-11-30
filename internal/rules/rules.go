@@ -9,9 +9,6 @@
 package rules
 
 import (
-	"embed"
-	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -20,11 +17,10 @@ import (
 	"strings"
 
 	"github.com/imos/lacia/internal/chat"
+	"github.com/imos/lacia/internal/rules/docs"
 	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia/internal/words"
 )
-
-//go:embed docs/*.md
-var docs embed.FS
 
 const (
 	// Core is the document a conversation reads first.
@@ -32,7 +28,7 @@ const (
 	// Local is the owner's own additions, appended to Core.
 	Local = "local"
 	// Dir is where a task repository keeps its own versions.
-	Dir = "rules"
+	Dir = docs.Dir
 	// OwnerMark stands for the name Lacia calls her owner by.
 	OwnerMark = chat.OwnerMark
 	// PeerMark stands for the label of the profile this one exchanges
@@ -108,27 +104,6 @@ type Doc struct {
 	Own bool
 }
 
-// read returns a document before the owner's name is filled in.
-func read(root, name string) (text string, own bool, err error) {
-	if name == "" || strings.ContainsAny(name, `/\.`) {
-		return "", false, fmt.Errorf("「%s」という決まりの文書はありません", name)
-	}
-	if root != "" {
-		data, err := os.ReadFile(filepath.Join(root, Dir, name+".md"))
-		if err == nil {
-			return string(data), true, nil
-		}
-		if !errors.Is(err, fs.ErrNotExist) {
-			return "", false, err
-		}
-	}
-	data, err := docs.ReadFile("docs/" + name + ".md")
-	if err != nil {
-		return "", false, fmt.Errorf("「%s」という決まりの文書はありません。lacia rules listで一覧を見られます", name)
-	}
-	return string(data), false, nil
-}
-
 func fill(text, owner string) string {
 	if owner == "" {
 		owner = DefaultOwner
@@ -160,21 +135,17 @@ func FillPeer(text, label string) string {
 // rules/<name>.local.md follows the document, and Core comes with the
 // repository's rules/local.md after that.
 func Load(root, name, owner string) (string, error) {
-	text, _, err := read(root, name)
+	text, err := docs.ReadAll(root, name)
 	if err != nil {
 		return "", err
 	}
-	if root != "" && name != Local {
-		if extra, err := os.ReadFile(filepath.Join(root, Dir, name+".local.md")); err == nil {
-			text = strings.TrimRight(text, "\n") + "\n\n" + strings.TrimSpace(string(extra)) + "\n"
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			return "", err
-		}
-	}
 	if name == Core {
-		if local, own, err := read(root, Local); err == nil && own {
+		if local, own, err := docs.Read(root, Local); err == nil && own {
 			text = strings.TrimRight(text, "\n") + "\n\n" + strings.TrimSpace(local) + "\n"
 		}
+	}
+	if text, err = words.Fill(root, text); err != nil {
+		return "", err
 	}
 	return fill(Fit(text, KeepsTasks(root)), owner), nil
 }
@@ -183,7 +154,7 @@ func Load(root, name, owner string) (string, error) {
 // with Core first. Local is part of Core and is not listed.
 func List(root, owner string) []Doc {
 	names := map[string]bool{}
-	entries, _ := docs.ReadDir("docs")
+	entries, _ := fs.ReadDir(docs.FS, ".")
 	for _, e := range entries {
 		names[strings.TrimSuffix(e.Name(), ".md")] = true
 	}
@@ -199,7 +170,7 @@ func List(root, owner string) []Doc {
 	keepsTasks := KeepsTasks(root)
 	var list []Doc
 	for name := range names {
-		text, own, err := read(root, name)
+		text, own, err := docs.Read(root, name)
 		if err != nil || (!keepsTasks && !own && slices.Contains(TaskDocs, name)) {
 			continue
 		}

@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -21,6 +20,8 @@ import (
 )
 
 const (
+	KindHandover  = "handover"
+	KindNotice    = "notice"
 	Queued        = "queued"
 	Delivered     = "delivered"
 	Acked         = "acked"
@@ -33,29 +34,37 @@ const (
 )
 
 type Handover struct {
-	Version      int       `json:"schema_version"`
-	ID           string    `json:"id"`
-	TaskID       string    `json:"task_id"`
-	WaitID       string    `json:"wait_id,omitempty"`
-	Next         string    `json:"next"`
-	Then         string    `json:"then"`
-	OwnerAction  string    `json:"owner_action,omitempty"`
-	From         string    `json:"from"`
-	FromKey      string    `json:"from_key,omitempty"`
-	Via          string    `json:"via,omitempty"`
-	State        string    `json:"state"`
-	Created      time.Time `json:"created"`
-	Started      time.Time `json:"started,omitzero"`
-	Runner       string    `json:"runner,omitempty"`
-	Acked        time.Time `json:"acked,omitzero"`
-	AckedBy      string    `json:"acked_by,omitempty"`
-	ClaimPending bool      `json:"claim_pending,omitempty"`
-	AckedLabel   string    `json:"acked_label,omitempty"`
-	AckedKey     string    `json:"acked_key,omitempty"`
-	Ended        time.Time `json:"ended,omitzero"`
-	ExitCode     int       `json:"exit_code,omitempty"`
-	Told         time.Time `json:"told,omitzero"`
-	Skipped      string    `json:"skipped,omitempty"`
+	Version           int       `json:"schema_version"`
+	ID                string    `json:"id"`
+	TaskID            string    `json:"task_id"`
+	WaitID            string    `json:"wait_id,omitempty"`
+	Next              string    `json:"next"`
+	Kind              string    `json:"kind,omitempty"`
+	Conversation      string    `json:"conversation,omitempty"`
+	ConversationLabel string    `json:"conversation_label,omitempty"`
+	Then              string    `json:"then"`
+	OwnerAction       string    `json:"owner_action,omitempty"`
+	From              string    `json:"from"`
+	FromKey           string    `json:"from_key,omitempty"`
+	OwnerChanges      *int      `json:"owner_changes,omitempty"`
+	Via               string    `json:"via,omitempty"`
+	State             string    `json:"state"`
+	Created           time.Time `json:"created"`
+	Started           time.Time `json:"started,omitzero"`
+	Runner            string    `json:"runner,omitempty"`
+	Attempt           string    `json:"attempt,omitempty"`
+	Attempts          int       `json:"attempts,omitempty"`
+	DeliveredAt       time.Time `json:"delivered_at,omitzero"`
+	Acked             time.Time `json:"acked,omitzero"`
+	AckedBy           string    `json:"acked_by,omitempty"`
+	ClaimPending      bool      `json:"claim_pending,omitempty"`
+	AckedLabel        string    `json:"acked_label,omitempty"`
+	AckedKey          string    `json:"acked_key,omitempty"`
+	Ended             time.Time `json:"ended,omitzero"`
+	TargetEnded       time.Time `json:"target_ended,omitzero"`
+	ExitCode          int       `json:"exit_code,omitempty"`
+	Told              time.Time `json:"told,omitzero"`
+	Skipped           string    `json:"skipped,omitempty"`
 }
 
 func (h Handover) Validate() error {
@@ -68,7 +77,23 @@ func (h Handover) Validate() error {
 	if strings.TrimSpace(h.Then) == "" {
 		return errors.New("申し送りの文章が空です")
 	}
+	if h.Kind != "" && h.Kind != KindHandover && !h.IsNotice() {
+		return errors.New("申し送りの種類は、handoverかnoticeを指定してください")
+	}
+	if h.IsNotice() && h.OwnerAction != "" {
+		return errors.New("連絡には、受け取りが遅れたときに確認待ちに出す操作を指定できません")
+	}
 	return nil
+}
+func (h Handover) IsNotice() bool { return h.Kind == KindNotice }
+
+func (h Handover) IsMacCodex() bool { return h.Next == "local-codex" || h.Next == "codex" }
+
+func (h Handover) DestinationLabel() string {
+	if h.ConversationLabel != "" {
+		return h.ConversationLabel
+	}
+	return h.Next
 }
 func (h Handover) Closed() bool {
 	return h.State == Acked || h.State == Skipped || h.State == Cancelled
@@ -78,11 +103,35 @@ func (h Handover) Late(now time.Time) bool {
 	return (h.State == Queued || h.State == Delivered) && (!h.Ended.IsZero() || now.Sub(h.Created) >= Grace)
 }
 func (h Handover) Stale(now time.Time) bool { return h.Runnable() && now.Sub(h.Created) >= StartWithin }
-func (h Handover) Target() string           { return fmt.Sprintf("%sからの申し送り", h.From) }
-func (h Handover) Outcome() string          { return h.Then }
+func (h Handover) Target() string {
+	if h.IsNotice() {
+		return h.From + "からの連絡"
+	}
+	return h.From + "からの申し送り"
+}
+func (h Handover) Outcome() string { return h.Then }
 
 // StatusText describes delivery without implying a change to the task.
 func (h Handover) StatusText() string {
+	if !h.TargetEnded.IsZero() {
+		return "指定した会話は、受け取る前に終了しました。"
+	}
+	if h.IsMacCodex() && !h.Closed() {
+		switch {
+		case !h.Ended.IsZero() && !h.Runnable():
+			return "会話が受け取る前に終了しました。宛先と続け方を確かめてください。"
+		case !h.Ended.IsZero():
+			return "会話が受け取る前に終了しました。"
+		case h.State == ToldDelivered && (!h.DeliveredAt.IsZero() || h.Via != ""):
+			return "MacのCodexが受け付けました。会話からの受け取りの知らせが遅れています。"
+		case !h.DeliveredAt.IsZero() || h.Via != "":
+			return "MacのCodexが受け付けました。会話の受け取りを待っています。"
+		case h.State == Told || h.State == ToldDelivered:
+			return "Macへの到着をまだ確認できていません。受け取りの知らせが遅れています。"
+		default:
+			return "Macへの到着をまだ確認できていません。"
+		}
+	}
 	switch h.State {
 	case Delivered:
 		return "受け取りの知らせを待っています。"
@@ -101,6 +150,19 @@ func (h Handover) StatusText() string {
 	}
 }
 
+func (h Handover) StatusAt() time.Time {
+	if h.State == Acked && !h.Acked.IsZero() {
+		return h.Acked
+	}
+	var latest time.Time
+	for _, at := range []time.Time{h.Acked, h.TargetEnded, h.Ended, h.DeliveredAt, h.Started, h.Told, h.Created} {
+		if at.After(latest) {
+			latest = at
+		}
+	}
+	return latest
+}
+
 // NeedsReassignment reports a handover that will not be delivered again
 // automatically, including an expiry the delivery loop has yet to record.
 func (h Handover) NeedsReassignment(now time.Time) bool {
@@ -110,11 +172,20 @@ func (h Handover) NeedsReassignment(now time.Time) bool {
 
 // ConditionText describes the handover as it appears among task conditions.
 func (h Handover) ConditionText(now time.Time) string {
+	if !h.TargetEnded.IsZero() {
+		return "指定した会話が終了しました。新しい宛先を決める必要があります。"
+	}
+	if h.IsMacCodex() && !h.Closed() && h.Attempt != "" {
+		return h.StatusText()
+	}
 	if h.NeedsReassignment(now) {
 		if h.State == Skipped || h.Stale(now) {
 			return "期限が過ぎました。再割り当てが必要です。"
 		}
 		return "受け取りが遅れています。再割り当てが必要です。"
+	}
+	if h.State == Queued {
+		return "宛先の会話に届くのを待っています。"
 	}
 	return h.StatusText()
 }
@@ -238,13 +309,16 @@ func (s *Store) ConditionsByTask() map[string][]Handover {
 	if s == nil {
 		return nil
 	}
-	type destination struct{ task, next, wait string }
+	type destination struct{ task, next, wait, conversation string }
 	seen := make(map[destination]bool)
 	conditions := make(map[string][]Handover)
 	items := s.List(nil)
 	for i := len(items) - 1; i >= 0; i-- {
 		h := items[i]
-		key := destination{h.TaskID, h.Next, h.WaitID}
+		if h.IsNotice() {
+			continue
+		}
+		key := destination{h.TaskID, h.Next, h.WaitID, h.Conversation}
 		if !h.Closed() || h.State == Skipped && !h.Told.IsZero() && !seen[key] {
 			conditions[h.TaskID] = append(conditions[h.TaskID], h)
 		}

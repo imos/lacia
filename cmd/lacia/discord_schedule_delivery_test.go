@@ -35,7 +35,7 @@ func TestDiscordScheduledResultsUseTheScheduleDestination(t *testing.T) {
 		t.Fatal(err)
 	}
 	bot := &recordingScheduledDiscord{}
-	q.Finished = func(r request.Request) { deliverDiscordResult(ctx, bot, q, r) }
+	q.Finished = func(r request.Request) { deliverDiscordResult(ctx, bot, q, r, nil) }
 	remote := request.Request{
 		ID: "sched-example-2026-11-25-0700", Kind: request.System, Source: "予約「例」",
 		ReplyTo: "discord:200", Text: "確認します。", Status: request.Done, Reply: "結果です。", Finished: time.Now(),
@@ -68,8 +68,8 @@ func TestDiscordScheduledResultsUseTheScheduleDestination(t *testing.T) {
 			t.Fatal(err)
 		}
 		saved.Status, saved.Reply = request.Done, test.text
-		deliverDiscordResult(ctx, bot, q, saved)
-		deliverDiscordResult(ctx, bot, q, saved)
+		deliverDiscordResult(ctx, bot, q, saved, nil)
+		deliverDiscordResult(ctx, bot, q, saved, nil)
 		stored, _ := q.Get(saved.ID)
 		if stored.Delivery != test.want {
 			t.Errorf("%s delivery = %q, want %q", stored.ID, stored.Delivery, test.want)
@@ -80,5 +80,26 @@ func TestDiscordScheduledResultsUseTheScheduleDestination(t *testing.T) {
 	}
 	if want := []string{"900", "100"}; !reflect.DeepEqual(bot.ordinary, want) {
 		t.Errorf("ordinary = %v, want %v", bot.ordinary, want)
+	}
+}
+
+func TestExpiredRoutineCommandDoesNotReachDiscord(t *testing.T) {
+	q, err := request.Open(testDir(t, t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bot := &recordingScheduledDiscord{}
+	q.Finished = func(r request.Request) { deliverDiscordResult(context.Background(), bot, q, r, nil) }
+	r := request.Request{
+		ID: "sched-S1003-fixture", Kind: request.System, Source: "予約「例」",
+		ReplyTo: "discord:200", Text: "確認します。", Status: request.Done, Reply: "結果です。", Finished: time.Now(),
+		DeliveryBefore: time.Now().Add(-time.Minute),
+	}
+	if err := q.RecordExternal(r); err != nil {
+		t.Fatal(err)
+	}
+	stored, _ := q.Get(r.ID)
+	if stored.Delivery != "expired" || len(bot.scheduled) != 0 {
+		t.Fatalf("old command result reached Discord: %s, %#v", stored.Delivery, bot.scheduled)
 	}
 }

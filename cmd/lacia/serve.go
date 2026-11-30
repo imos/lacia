@@ -60,6 +60,9 @@ func runServe(args []string) error {
 	s.restart = restart
 	s.server.RestartWhenIdle = func() error { return requestIdleRestart(s.state) }
 	s.restartBusy = func() bool { return fileExists(filepath.Join(s.stateDir, "drain")) }
+	if err := s.startCalendarFetcher(); err != nil {
+		return err
+	}
 	if s.takesRequests() {
 		requests, err := s.state.MakeSub("requests", 0o700)
 		if err != nil {
@@ -73,19 +76,33 @@ func runServe(args []string) error {
 		if err != nil {
 			return err
 		}
-		if err := s.startChat(); err != nil {
+		commands, err := parseRoutineCommands(*s.c.str("routine-commands"))
+		if err != nil {
 			return err
 		}
+		dispatch, err := s.openDispatch(commands)
+		if err != nil {
+			return err
+		}
+		if err := s.startChat(s.commandDiscordDelivery(commands, dispatch)); err != nil {
+			return err
+		}
+		def, err := nightDefinition(s.c, s.store.Location())
+		if err != nil {
+			return err
+		}
+		s.server.NightDefinition = &def
 		if err := s.startSelf(); err != nil {
 			return err
 		}
 		defer agents.close()
-		if err := s.startSchedules(agents); err != nil {
+		if err := s.startSchedules(agents, commands, dispatch); err != nil {
 			return err
 		}
-	}
-	if err := s.startCalendarFetcher(); err != nil {
-		return err
+		if keeper := s.server.Self; keeper != nil {
+			keeper.Finished = s.recordNight
+			go s.tickSelf(keeper)
+		}
 	}
 	s.followCalendarSnapshot()
 	s.server.Machine = machineWatch(c)
@@ -248,7 +265,7 @@ func guardCalendar(records *disk.Dir, path string) {
 	}
 	fixed, changed, err := calendar.Guard(previous, current)
 	if err != nil {
-		slog.Warn("calendar guard", "detail", "保存してあった予定と新しい一覧を照合できませんでした。", "error", err)
+		slog.Warn("calendar guard", "detail", "保存してあった予定と新しい一覧を比べられませんでした。", "error", err)
 		return
 	}
 	if changed {

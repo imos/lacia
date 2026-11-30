@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -59,11 +58,17 @@ func TestWaitingNeedsAConditionOnPageAndAPI(t *testing.T) {
 	check := func(warn bool) {
 		t.Helper()
 		code, body, _ := get(t, handler, path)
-		if code != http.StatusOK || strings.Contains(body, task.WaitingConditionWarning) != warn {
+		if code != http.StatusOK || strings.Contains(body, "再開条件が未登録です。") != warn {
 			t.Fatalf("detail did not match expected warning %v (status %d)", warn, code)
 		}
-		if warn && !strings.Contains(body, `<details class="schedule" open>`) {
-			t.Fatal("condition settings are hidden for a task that waits without a condition")
+		if warn {
+			advice := "lacia task field " + id + " review_at"
+			if s.Requests != nil {
+				advice = "条件の登録は、チャットでレイシアに頼めます。"
+			}
+			if !strings.Contains(body, advice) {
+				t.Fatalf("detail did not offer %q", advice)
+			}
 		}
 		code, body, _ = get(t, handler, "/api/tasks/waiting-warnings")
 		var warnings map[string]string
@@ -71,9 +76,10 @@ func TestWaitingNeedsAConditionOnPageAndAPI(t *testing.T) {
 			t.Fatalf("lint API did not match expected warning %v: %d %s", warn, code, body)
 		}
 	}
-	// Neither the page nor the API lets a task wait with nothing to bring it back.
-	rec := post(handler, path+"/status", "", url.Values{"status": {"waiting"}})
-	refused("the Web save", rec.Code, rec.Body.String())
+	queued, err := request.Open(testDir(t, t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
 	code, body := api(`{"status":"waiting"}`)
 	refused("the API save", code, body)
 	check(false)
@@ -121,11 +127,8 @@ func TestWaitingNeedsAConditionOnPageAndAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(true)
-	queued, err := request.Open(testDir(t, t.TempDir()))
-	if err != nil {
-		t.Fatal(err)
-	}
 	s.Requests = queued
+	check(true)
 	item, _, err := queued.Add(request.Request{TaskID: id, Text: "続けてください。"})
 	if err != nil {
 		t.Fatal(err)
@@ -153,7 +156,7 @@ func TestRegisteringAWaitLetsTheTaskWait(t *testing.T) {
 }
 
 func homeTaskSection(body, key string) string {
-	_, rest, _ := strings.Cut(body, `<section class="list `+key+`">`)
+	_, rest, _ := strings.Cut(body, `id="home-`+key+`"`)
 	section, _, _ := strings.Cut(rest, "</section>")
 	return section
 }

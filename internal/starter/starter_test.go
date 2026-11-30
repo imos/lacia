@@ -95,7 +95,7 @@ func TestWrite(t *testing.T) {
 	// Nothing is left for the owner to fill in by an example: the first
 	// task asks instead.
 	fs.WalkDir(files, "files", func(path string, entry fs.DirEntry, err error) error {
-		data, _ := files.ReadFile(path)
+		data, _ := fs.ReadFile(files, path)
 		for _, word := range []string{"記入例", "書き始める", "架空", "設定するときにここに"} {
 			if strings.Contains(string(data), word) {
 				t.Errorf("%s says %q", path, word)

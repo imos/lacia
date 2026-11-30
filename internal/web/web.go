@@ -50,6 +50,13 @@ type Server struct {
 	// Site is the configured browser-facing address. If set, loopback
 	// callers and requests for that host can reach the pages and APIs.
 	Site string
+	// WebOwnerAuth verifies the owner through the site's existing HTTPS login.
+	WebOwnerAuth                    bool
+	WebOwnerALB, WebOwnerALBObserve string
+	RecordALBObservation            func([]byte) error
+	ListenAddr                      string
+	loopbackOwner                   bool
+	ownerWebGate                    *ownerWebGate
 	// DoorOnly limits non-loopback callers to the peer endpoints even
 	// without Site. Profiles with pages disabled use this setting.
 	DoorOnly bool
@@ -72,7 +79,8 @@ type Server struct {
 	// Calendars enables the settings page for the direct calendar connection.
 	Calendars *Calendars
 	// Schedules returns the scheduled jobs and when each last ran.
-	Schedules func() ([]schedule.Job, map[string]string)
+	Schedules       func() ([]schedule.Job, map[string]string)
+	NightDefinition *schedule.Definition
 	// Routines preserves the acceptance and review history.
 	Routines *routine.Store
 	// RoutineActions displays owner actions from routine tasks. While disabled,
@@ -142,7 +150,6 @@ type page struct {
 	Version  string
 	Notice   string
 	HasChat  bool // requests are taken here
-	HasPeer  bool // the link to the chat side is set up
 	HasSelf  bool // the page of her own view is set up
 	Tasks    bool // the repository keeps tasks; without them, their links go
 	Problems []task.Problem
@@ -157,7 +164,7 @@ func (s *Server) routineActions() bool {
 }
 
 func (s *Server) render(w http.ResponseWriter, status int, name, title string, data any) {
-	p := page{Title: title, Version: s.Version, HasChat: s.Requests != nil, HasPeer: s.Peer != nil, HasSelf: s.Self != nil, Tasks: s.Store.KeepsTasks(), Problems: s.Store.Problems(), Data: data}
+	p := page{Title: title, Version: s.Version, HasChat: s.Requests != nil, HasSelf: s.Self != nil, Tasks: s.Store.KeepsTasks(), Problems: s.Store.Problems(), Data: data}
 	if s.Notice != nil {
 		p.Notice = s.Notice()
 	}

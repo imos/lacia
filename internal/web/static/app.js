@@ -35,6 +35,45 @@ document.querySelectorAll(".markdown pre").forEach(function (pre) {
   box.append(button, pre);
 });
 
+document.querySelectorAll("button[data-send-shortcut]").forEach(function (button) {
+  var form = button.form;
+  var text = form.elements.text;
+  text.addEventListener("keydown", function (event) {
+    // Some IMEs report the key that confirms a composition as key code 229.
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+        event.key !== "Enter" || event.altKey || event.shiftKey ||
+        event.metaKey === event.ctrlKey ||
+        (event.ctrlKey && button.dataset.sendShortcut !== "meta-or-control")) return;
+    event.preventDefault();
+    if (!event.repeat) button.click();
+  });
+});
+
+document.querySelectorAll("form[data-submit-once]").forEach(function (form) {
+  var text = form.elements.text;
+  var submitting = false;
+  text.addEventListener("input", function () {
+    text.setCustomValidity("");
+  });
+  form.addEventListener("submit", function (event) {
+    if (submitting) {
+      event.preventDefault();
+      return;
+    }
+    if (!text.value.trim()) {
+      event.preventDefault();
+      text.setCustomValidity("依頼の文章を入力してください");
+      text.reportValidity();
+      return;
+    }
+    submitting = true;
+  });
+  // A restored page can submit again after the user goes back.
+  window.addEventListener("pageshow", function (event) {
+    if (event.persisted) submitting = false;
+  });
+});
+
 // The chat follows new replies, and sends without leaving the page. Without
 // this script, the form is posted and the page is shown again.
 document.querySelectorAll("[data-chat-feed]").forEach(function (log) {
@@ -96,9 +135,6 @@ document.querySelectorAll("[data-chat-feed]").forEach(function (log) {
 
   var text = form.elements.text;
   var button = form.querySelector("button");
-  text.addEventListener("keydown", function (event) {
-    if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing) form.requestSubmit();
-  });
   form.addEventListener("submit", async function (event) {
     event.preventDefault();
     if (button.disabled) return;

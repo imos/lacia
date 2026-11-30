@@ -5,16 +5,15 @@
 package builtin
 
 import (
-	"embed"
+	"io/fs"
 	"strings"
-)
 
-//go:embed routines/*.md
-var routines embed.FS
+	builtinFiles "github.com/imos/lacia/docs/builtin"
+)
 
 // IDs lists the routines, in order.
 func IDs() []string {
-	entries, _ := routines.ReadDir("routines")
+	entries, _ := fs.ReadDir(builtinFiles.Defaults, "defaults/routines")
 	ids := make([]string, len(entries))
 	for i, entry := range entries {
 		ids[i] = strings.TrimSuffix(entry.Name(), ".md")
@@ -25,7 +24,7 @@ func IDs() []string {
 // Text is the definition of a routine before the owner's name is filled in,
 // or empty when none comes with lacia.
 func Text(id string) string {
-	data, err := routines.ReadFile("routines/" + id + ".md")
+	data, err := fs.ReadFile(builtinFiles.Defaults, "defaults/routines/"+id+".md")
 	if err != nil {
 		return ""
 	}

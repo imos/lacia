@@ -9,6 +9,7 @@ import (
 
 	"github.com/imos/lacia/internal/effect/disk"
 	"github.com/imos/lacia/internal/effect/program"
+	"github.com/imos/lacia/internal/schedule"
 	"github.com/imos/lacia/internal/self"
 )
 
@@ -144,25 +145,55 @@ func (n nightAgent) open(model, root string, readRecords bool, scratch *disk.Dir
 
 // nightOff tells why the nightly rewrite does not run with these settings,
 // or nothing when it is set to run.
-func nightOff(c *serveConfig) string {
-	switch at := *c.str("self-at"); {
+func nightUnavailable(c *serveConfig) string {
+	switch {
 	case *c.str("codex") == "" && *c.str("claude") == "" && *c.str("agents") != "":
 		return "会話に使うCodexもClaude Codeも見つからないので、依頼を受け付けず、夜の処理も動きません。どちらかを入れてログインを済ませたら、lacia restart --when-idleを実行してください。"
 	case *c.str("codex") == "" && *c.str("claude") == "":
 		return "依頼を受け付ける設定（codexかclaude）がないので、夜の処理は動きません。"
 	case *c.str("self") == "" || *c.str("self") == off:
 		return "self = offなので、夜の処理と、書き留めと、「レイシアのこと」のページを止めています。"
-	case at == "" || at == off:
-		return "self-at = offなので、夜の処理を止めています。書き留めとページは使えます。"
 	}
 	return ""
+}
+
+func nightOff(c *serveConfig) string {
+	def, err := nightDefinition(c, nil)
+	if err != nil {
+		return err.Error()
+	}
+	return nightStopped(c, def)
+}
+
+func nightStopped(c *serveConfig, def schedule.Definition) string {
+	if reason := nightUnavailable(c); reason != "" {
+		return reason
+	}
+	if def.Err != "" {
+		return def.Err
+	}
+	if def.Enabled {
+		return ""
+	}
+	if def.Daily == "" {
+		return "self-at = offなので、夜の処理を止めています。書き留めとページは使えます。"
+	}
+	return "S0001のroutine.local.mdで夜の処理を止めています。書き留めとページは使えます。"
 }
 
 // nightSummary tells people whether the nightly rewrite runs with these
 // settings, on what, what it sends where, and how to stop it.
 func nightSummary(c *serveConfig) string {
-	at := *c.str("self-at")
-	switch off := nightOff(c); {
+	def, err := nightDefinition(c, nil)
+	if err != nil {
+		return err.Error()
+	}
+	return nightSummaryFor(c, def)
+}
+
+func nightSummaryFor(c *serveConfig, def schedule.Definition) string {
+	at := def.Daily
+	switch off := nightStopped(c, def); {
 	case off != "":
 		return off
 	default:
@@ -170,14 +201,18 @@ func nightSummary(c *serveConfig) string {
 		if err != nil {
 			return "毎日" + at + "に夜の処理を行う設定ですが、いまは動きません。" + err.Error() + "。"
 		}
-		sent := "書き留めと、前の版の「わたしのこと」"
+		sent := "書き留めと、前の「わたしのこと」"
 		if *c.on("self-exchanges") {
 			sent = "最近のやり取り（最長72時間分）と、記録のフォルダーから読んだファイル"
 		}
-		name, provider, other := "Claude Code", "Anthropic（Claudeを作っている会社）", "Codexも入れていて、夜の処理をCodexで動かしたいときは、同じファイルに「self-agent = codex」と書きます。"
+		name, provider, other := "Claude Code", "Anthropic（Claudeを作っている会社）", "Codexも入れていて、夜の処理をCodexで動かしたいときは、サーバーの設定ファイルに「self-agent = codex」と書きます。"
 		if kind == nightCodex {
 			name, provider, other = "Codex", "OpenAI（ChatGPTとCodexを作っている会社）", "Codexが、記録のうち読ませない場所を守れない端末では、動かさずに、その理由を夜の記録に残します。"
 		}
-		return fmt.Sprintf("毎日%sに、わたし（レイシア）は最近の出来事を整理して、自分について書いている文書（「わたしのこと」、memory/self.md）を書き直します。そのために、%sを、%s（%s）を通して%sへ送ります。止めるときは、ターミナルで次の1行を実行してください。サーバーが、いまの処理を終えてから、設定を読み直します。\n    echo 'self-at = off' >> '%s' && lacia restart --when-idle\n  %s", at, sent, name, path, provider, filepath.Join(c.root, recordsConfig), other)
+		stop := fmt.Sprintf("ターミナルで次の1行を実行してください。サーバーが、いまの処理を終えてから、設定を読み直します。\n    echo 'self-at = off' >> '%s' && lacia restart --when-idle", filepath.Join(c.root, recordsConfig))
+		if def.Local != "" {
+			stop = "`" + def.Local + "`に`enabled: false`を書き、`lacia restart --when-idle`を実行してください。"
+		}
+		return fmt.Sprintf("毎日%sに、わたし（レイシア）は最近の出来事を整理して、自分について書いている文書（「わたしのこと」、memory/self.md）を書き直します。そのために、%sを、%s（%s）を通して%sへ送ります。止めるときは、%s\n  %s", at, sent, name, path, provider, stop, other)
 	}
 }

@@ -53,7 +53,7 @@ func TestALoopOfTheSameWritesIsStopped(t *testing.T) {
 	// The script of 2026-11-19: the same file and the same note, every ten seconds.
 	round := func() (int, int) {
 		file, _ := send(t, h, script, "PUT", "/api/tasks/"+doing.ID+"/files?name=result.json", `{"sharpe":1}`)
-		note, _ := send(t, h, script, "POST", "/api/tasks/"+doing.ID, `{"log":"結果を保存して読み戻しました。"}`)
+		note, _ := send(t, h, script, "POST", "/api/tasks/"+doing.ID, `{"log":"結果を保存して、読み直して確かめました。"}`)
 		now = now.Add(10 * time.Second)
 		return file, note
 	}
@@ -98,14 +98,17 @@ func TestALoopOfTheSameWritesIsStopped(t *testing.T) {
 	if code, _ := send(t, h, claude, "POST", "/api/tasks/"+doing.ID, `{"log":"登録を外して止めました。"}`); code != http.StatusOK {
 		t.Errorf("a conversation's write: %d", code)
 	}
-	form := httptest.NewRequest("POST", "/tasks/"+doing.ID+"/status", strings.NewReader("status=doing"))
+	form := httptest.NewRequest("POST", "/tasks/"+doing.ID+"/status", strings.NewReader("status=cancelled&from=review&version="+actionVersion(t, store, doing.ID)))
 	form.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, form)
-	if got, _ = store.Get(doing.ID); got.Status != task.Doing || got.StoppedAt != "" {
-		t.Errorf("after the user took it up again: %d status=%s stopped_at=%q", rec.Code, got.Status, got.StoppedAt)
+	if got, _ = store.Get(doing.ID); got.Status != task.Cancelled || got.StoppedAt != "" {
+		t.Errorf("after the user cancelled the task: %d status=%s stopped_at=%q", rec.Code, got.Status, got.StoppedAt)
 	}
 
+	if _, _, err := store.SetStatus(doing.ID, task.Doing, "テスト", ""); err != nil {
+		t.Fatal(err)
+	}
 	// After the pause the source may write again; a loop that still runs is stopped anew.
 	now = time.Date(2026, 11, 19, 0, 41, 0, 0, task.JST)
 	for i := 1; i < floodRepeats; i++ {

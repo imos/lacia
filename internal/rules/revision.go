@@ -69,7 +69,7 @@ func (rev Revision) Notice(previous Revision) string {
 	if len(rev) == 0 {
 		return ""
 	}
-	const message = "決まりの版が変わりました。"
+	const message = "決まりが変わりました。"
 	read := "`lacia rules`で読み直してください。"
 	if _, own := rev["AGENTS.md"]; own {
 		read = "`AGENTS.md`と参照先を読み直してください。"

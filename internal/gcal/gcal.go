@@ -314,11 +314,12 @@ func (c *Client) PrimaryID(ctx context.Context, access string) (string, error) {
 }
 
 type apiTime struct {
-	Date     string `json:"date"`
-	DateTime string `json:"dateTime"`
+	Date     string `json:"date,omitempty"`
+	DateTime string `json:"dateTime,omitempty"`
 }
 
 type apiEvent struct {
+	ETag             string   `json:"etag"`
 	ID               string   `json:"id"`
 	Status           string   `json:"status"`
 	Summary          string   `json:"summary"`
@@ -326,6 +327,7 @@ type apiEvent struct {
 	Start            apiTime  `json:"start"`
 	End              apiTime  `json:"end"`
 	RecurringEventID string   `json:"recurringEventId"`
+	OriginalStart    apiTime  `json:"originalStartTime"`
 	Recurrence       []string `json:"recurrence"`
 	Visibility       string   `json:"visibility"`
 	EventType        string   `json:"eventType"`
@@ -360,48 +362,9 @@ type Override struct {
 // own account, but a calendar shared with another connected account can be
 // read through that one.
 func (c *Client) Source(ctx context.Context, cred Credential, reader string, entry calendar.ScopeEntry, label string, from, to, now time.Time, overrides map[string]Override) (map[string]any, error) {
-	access, err := c.Access(ctx, cred)
+	all, access, path, err := c.listEvents(ctx, cred, reader, entry.CalendarID, from, to)
 	if err != nil {
 		return nil, err
-	}
-	owner, err := c.PrimaryID(ctx, access)
-	if err != nil {
-		return nil, err
-	}
-	if !strings.EqualFold(owner, reader) {
-		return nil, fmt.Errorf("Googleとの連携に使ったアカウントは%sです。予定を読む設定のアカウント%sと一致しません", owner, reader)
-	}
-	path := "/calendars/" + url.PathEscape(entry.CalendarID) + "/events"
-	query := url.Values{"singleEvents": {"true"}, "orderBy": {"startTime"}, "showDeleted": {"false"}, "maxResults": {"250"},
-		"timeMin": {from.Format(time.RFC3339)}, "timeMax": {to.Format(time.RFC3339)}, "timeZone": {from.Location().String()}}
-	var all []apiEvent
-	seenTokens := map[string]bool{}
-	var role string
-	for {
-		var page struct {
-			Items         []apiEvent `json:"items"`
-			NextPageToken string     `json:"nextPageToken"`
-			AccessRole    string     `json:"accessRole"`
-		}
-		if err := c.get(ctx, access, path, query, &page); err != nil {
-			return nil, calendarAccessError(err)
-		}
-		if err := checkCalendarRole(page.AccessRole); err != nil {
-			return nil, err
-		}
-		if role != "" && page.AccessRole != role {
-			return nil, errCalendarAccess
-		}
-		role = page.AccessRole
-		all = append(all, page.Items...)
-		if page.NextPageToken == "" {
-			break
-		}
-		if seenTokens[page.NextPageToken] {
-			return nil, errors.New("カレンダーの次のページを確かめられませんでした")
-		}
-		seenTokens[page.NextPageToken] = true
-		query.Set("pageToken", page.NextPageToken)
 	}
 	// Instances do not carry the rule of their series; the week view needs
 	// it to tell a weekly routine from a rarer event.
@@ -467,6 +430,54 @@ func (c *Client) Source(ctx context.Context, cred Credential, reader string, ent
 		"scope_basis": reader + " のアカウントから許可を受け、Google Calendar APIにカレンダーのIDを指定して予定を読み取りました。",
 		"events":      events,
 	}, nil
+}
+
+// listEvents verifies the bound account and reads every page or returns no observations.
+func (c *Client) listEvents(ctx context.Context, cred Credential, reader, calendarID string, from, to time.Time) ([]apiEvent, string, string, error) {
+	access, err := c.Access(ctx, cred)
+	if err != nil {
+		return nil, "", "", err
+	}
+	owner, err := c.PrimaryID(ctx, access)
+	if err != nil {
+		return nil, "", "", err
+	}
+	if !strings.EqualFold(owner, reader) {
+		return nil, "", "", fmt.Errorf("Googleとの連携に使ったアカウントは%sです。予定を読む設定のアカウント%sと一致しません", owner, reader)
+	}
+	path := "/calendars/" + url.PathEscape(calendarID) + "/events"
+	query := url.Values{"singleEvents": {"true"}, "orderBy": {"startTime"}, "showDeleted": {"false"}, "maxResults": {"250"},
+		"timeMin": {from.Format(time.RFC3339)}, "timeMax": {to.Format(time.RFC3339)}, "timeZone": {from.Location().String()}}
+	var all []apiEvent
+	seenTokens := map[string]bool{}
+	var role string
+	for {
+		var page struct {
+			Items         []apiEvent `json:"items"`
+			NextPageToken string     `json:"nextPageToken"`
+			AccessRole    string     `json:"accessRole"`
+		}
+		if err := c.get(ctx, access, path, query, &page); err != nil {
+			return nil, "", "", calendarAccessError(err)
+		}
+		if err := checkCalendarRole(page.AccessRole); err != nil {
+			return nil, "", "", err
+		}
+		if role != "" && page.AccessRole != role {
+			return nil, "", "", errCalendarAccess
+		}
+		role = page.AccessRole
+		all = append(all, page.Items...)
+		if page.NextPageToken == "" {
+			break
+		}
+		if seenTokens[page.NextPageToken] {
+			return nil, "", "", errors.New("カレンダーの次のページを確かめられませんでした")
+		}
+		seenTokens[page.NextPageToken] = true
+		query.Set("pageToken", page.NextPageToken)
+	}
+	return all, access, path, nil
 }
 
 // times returns start and end in the snapshot's form: {"date": ...} for an

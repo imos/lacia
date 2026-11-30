@@ -4,8 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -77,34 +75,4 @@ func recheckPrompt(t task.Task, asked string) string {
 
 結果を記録しなかった回も、確かめられなかった回に数えます。%[6]d回続くと、サーバーがタスクを「確認待ち」にします。返事では、記録した結果を1文で伝えてください。`,
 		id, asked, task.EveryLabel(t.RecheckEvery), t.RecheckUntil, owner, task.MaxRecheckMisses)
-}
-
-// setRecheck registers, from the task's page, how often and until when a
-// waiting task is looked at.
-func (s *Server) setRecheck(w http.ResponseWriter, r *http.Request) {
-	next := strings.TrimSpace(r.FormValue("date") + " " + r.FormValue("time"))
-	until := strings.TrimSpace(r.FormValue("until") + " " + r.FormValue("until_time"))
-	t, _, err := s.Store.SetRecheck(r.PathValue("id"), r.FormValue("every"), until, next, "Web")
-	switch {
-	case errors.Is(err, task.ErrNotFound):
-		s.fail(w, http.StatusNotFound, "タスクが見つかりませんでした。")
-		return
-	case err != nil:
-		s.fail(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	s.changed()
-	http.Redirect(w, r, "/tasks/"+t.ID+"?flash="+url.QueryEscape(task.EveryLabel(t.RecheckEvery)+"の確認を "+t.RecheckUntil+" まで続けます。最初の確認は "+t.ResumeOn+" です。"), http.StatusSeeOther)
-}
-
-// recheckChoice is one interval offered on the task's page. The command
-// takes any number of hours or days.
-type recheckChoice struct{ Value, Label string }
-
-func recheckChoices() []recheckChoice {
-	var out []recheckChoice
-	for _, value := range []string{"1d", "12h", "6h", "3h", "7d"} {
-		out = append(out, recheckChoice{value, task.EveryLabel(value)})
-	}
-	return out
 }

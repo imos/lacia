@@ -298,7 +298,7 @@ func TestConversationRefreshesRuleVersionBetweenTurns(t *testing.T) {
 		}
 		got := <-inputs
 		if i == 1 {
-			if !strings.Contains(got, "決まりの版が変わりました") || !strings.HasSuffix(got, message) {
+			if !strings.Contains(got, "決まりが変わりました") || !strings.HasSuffix(got, message) {
 				t.Fatalf("update not delivered: %q", got)
 			}
 		} else if got != message {

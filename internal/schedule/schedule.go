@@ -40,6 +40,7 @@ type Job struct {
 	Task        string        // the task the job belongs to; it stops when the task is closed
 	location    *time.Location
 	Side        bool   // use the side conversation, not the main one
+	Command     bool   `json:",omitempty"` // run the command configured for this routine on the server
 	ReplyTo     string // where the result goes: "chat" or "discord:<channel>"
 	Enabled     bool
 	Prompt      string
@@ -119,13 +120,16 @@ func loadIn(root string, cfg task.Config, loc *time.Location) []Job {
 	used, _ := placed(root, cfg)
 	for _, p := range used {
 		id, area := p.id, p.area
+		if id == task.NightRoutineID {
+			continue
+		}
 		job := Job{Name: id, ID: id, Enabled: true, location: loc, Path: p.path}
 		layers, err := p.read(root, cfg)
 		if err == nil {
 			err = parse(layers.merged().String(), &job)
 		}
 		if err == nil && !task.ValidRoutineID(id) {
-			err = fmt.Errorf("定期タスクのディレクトリー名にはS1001のような固定IDを使ってください")
+			err = fmt.Errorf("定期タスクのディレクトリー名には、Sで始まる定期タスクのIDを使ってください")
 		}
 		if err == nil && area == task.SystemArea && !slices.Contains(cfg.Areas, area) && !task.SystemRoutineID(id) {
 			err = fmt.Errorf("領域%qには、付属の定期タスク（S0001からS0999）だけを置けます。ほかの領域へ移してください", area)
@@ -210,6 +214,9 @@ func Resolve(root, name string) (Job, bool) {
 // ResolveWait accepts an empty value to clear a wait or resolves a routine,
 // also by its former name, to the ID used in its execution history.
 func ResolveWait(root, value string) (string, error) {
+	if strings.EqualFold(value, task.NightRoutineID) {
+		return task.NightRoutineID, nil
+	}
 	name := strings.TrimSpace(value)
 	if name == "" {
 		return "", nil
@@ -274,7 +281,7 @@ func parse(src string, job *Job) error {
 	if value := doc.Get("matters_task"); value != "" {
 		switch {
 		case !task.ValidRoutineID(value):
-			return fmt.Errorf("matters_taskにはS1001のような定期タスクのIDを指定してください")
+			return fmt.Errorf("matters_taskには用件を集める先の定期タスクのIDを指定してください")
 		case value == job.ID:
 			return fmt.Errorf("matters_taskに、この定期タスク自身は指定できません。自分のタスクへ集めるときは、項目を省いてください")
 		case job.Output != "matters":
@@ -353,6 +360,16 @@ func parse(src string, job *Job) error {
 	job.ReplyTo = doc.Get("reply")
 	if request.Posts(job.ReplyTo) && !strings.HasPrefix(job.ReplyTo, "discord:") {
 		return fmt.Errorf("reply %qにはchatかdiscord:<チャンネルのID>を指定してください", job.ReplyTo)
+	}
+	switch doc.Get("execution") {
+	case "", "conversation":
+	case "command":
+		if job.ID == "" || job.Every == 0 || !job.Side || job.To != "" || job.Profile != "" || job.CheckResult || job.Output != "none" {
+			return fmt.Errorf("execution: commandには、固定ID、every、conversation: side、output: noneを指定してください。to、profile、check_resultは使えません")
+		}
+		job.Command = true
+	default:
+		return fmt.Errorf("executionにはconversationかcommandを指定してください")
 	}
 	job.Task = doc.Get("task")
 	if job.Task != "" && !task.ValidID(job.Task) {

@@ -83,7 +83,7 @@ func (p placedRoutine) read(root string, cfg task.Config) (layers, error) {
 		return l, nil
 	}
 	if builtin.Text(p.id) == "" {
-		return l, fmt.Errorf("本体に%sの定義がないので、%sだけでは動かせません。番号を確かめてください。版を戻したときにも起きます", p.id, task.RoutineLocalFile)
+		return l, fmt.Errorf("本体に%sの定義がないので、%sだけでは動かせません。番号を確かめてください。本体を前のバージョンに戻したときにも起きます", p.id, task.RoutineLocalFile)
 	}
 	l.base, l.hasBase = builtinDoc(p.id, cfg), true
 	for _, field := range l.own.Fields {
@@ -113,6 +113,7 @@ func (l layers) overrides(key string) bool {
 type Field struct {
 	Key, Value string
 	Builtin    bool
+	From       string
 }
 
 // fields are the settings in effect.
@@ -123,13 +124,13 @@ func (l layers) fields() []Field {
 		if l.own.Has(field.Key) || retimed && slices.Contains(timings, field.Key) {
 			continue
 		}
-		out = append(out, Field{field.Key, field.Value, true})
+		out = append(out, Field{Key: field.Key, Value: field.Value, Builtin: true})
 	}
 	for _, field := range l.own.Fields {
 		if l.hasBase && !l.overrides(field.Key) {
 			continue
 		}
-		out = append(out, Field{field.Key, field.Value, false})
+		out = append(out, Field{Key: field.Key, Value: field.Value})
 	}
 	return out
 }
@@ -162,11 +163,14 @@ type Definition struct {
 	// Base is the text that comes with lacia, and Added what the records add
 	// to it. A routine of the records alone has only Prompt.
 	Base, Added string
+	Note        string
 	// Local is the file of the records, empty when they do not have the
 	// routine.
-	Local  string
-	unused string // the definition that comes with lacia, when the records run their own
-	root   string
+	Local          string
+	unused         string // the definition that comes with lacia, when the records run their own
+	root           string
+	tidyTemplate   *string
+	nightLocalText string
 }
 
 // Define reads the definition of a routine by its ID or former name. A routine
@@ -215,6 +219,8 @@ func (d Definition) Source(version string) string {
 	}
 	home := filepath.ToSlash(filepath.Join(task.RoutineBase(task.SystemArea), d.ID, task.RoutineLocalFile))
 	switch {
+	case d.ID == task.NightRoutineID && d.Local == "":
+		return "本体" + version + "にある夜の処理です"
 	case d.Local == "":
 		return fmt.Sprintf("本体%sにあります。この記録には入れていないので、動きません。入れるときは、%sの冒頭に「id: %s」を書いて置きます", version, home, d.ID)
 	case d.Base != "":
@@ -223,6 +229,17 @@ func (d Definition) Source(version string) string {
 		return fmt.Sprintf("%sだけで動いています。本体%sの定義は使っていません", d.Local, version)
 	}
 	return d.Local + "にあります"
+}
+
+// Source is where the effective value came from.
+func (f Field) Source() string {
+	if f.From != "" {
+		return f.From
+	}
+	if f.Builtin {
+		return "本体"
+	}
+	return "記録"
 }
 
 // Settings are the fields a reader asks about.
@@ -242,19 +259,21 @@ func (d Definition) Text(version string, now time.Time) string {
 		fmt.Fprintf(&b, "問題　　%s\n", d.Err)
 	}
 	for _, f := range d.Settings() {
-		from := "記録"
-		if f.Builtin {
-			from = "本体"
-		}
-		fmt.Fprintf(&b, "  %-24s%s\n", f.Key+": "+f.Value, from)
+		fmt.Fprintf(&b, "  %-24s%s\n", f.Key+": "+f.Value, f.Source())
+	}
+	if d.Note != "" {
+		fmt.Fprintln(&b, d.Note)
 	}
 	next := "ありません"
 	if at := d.Next(now); !at.IsZero() {
 		next = at.Format("2006-01-02 15:04")
 	}
 	fmt.Fprintf(&b, "次の実行　%s　　前の実行　%s\n", next, d.lastRun())
-	if d.Local != "" {
+	switch {
+	case d.Local != "":
 		fmt.Fprintf(&b, "記録の置き場所　%s/\n", filepath.ToSlash(filepath.Dir(d.Local)))
+	case d.ID == task.NightRoutineID:
+		fmt.Fprintf(&b, "記録の置き場所　%s/\n", filepath.ToSlash(filepath.Join(task.RoutineBase(task.SystemArea), d.ID)))
 	}
 	if d.Base == "" {
 		fmt.Fprintf(&b, "\n会話へ渡す本文\n\n%s\n", d.Prompt)
@@ -324,6 +343,11 @@ func Notes(root string) []Note {
 			notes = append(notes, Note{NoteOwn, id, title, fmt.Sprintf("付属の定期タスク%sは、%sの定義で動いています。本体の定義は使われないので、本体の更新は届きません。", id, filepath.ToSlash(used[at].path))})
 		case used[at].own():
 			notes = append(notes, Note{NoteOwn, id, title, fmt.Sprintf("付属の定期タスク%sは、以前の置き場所の%sで動いています。本体の更新は届きません。", id, filepath.ToSlash(used[at].path))})
+		}
+	}
+	for _, p := range used {
+		if p.id == task.NightRoutineID && p.area != task.SystemArea {
+			shadowed = append(shadowed, p)
 		}
 	}
 	for _, p := range shadowed {

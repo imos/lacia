@@ -31,7 +31,7 @@ install:
 	"$$build/lacia" setup $(SETUP)
 
 dist:
-	@case "$(VERSION)" in v[0-9]*) ;; *) echo "VERSIONに、v0.1.0のような版を指定してください。"; exit 1;; esac
+	@case "$(VERSION)" in v[0-9]*) ;; *) echo "VERSIONに、v0.1.0のようなバージョンを指定してください。"; exit 1;; esac
 	@test -z "$$(git status --porcelain)" || { echo "コミットしていない変更があります。リリースのビルドは、変更のないクローンで行います。"; exit 1; }
 	@set -e; rm -rf dist; mkdir dist; \
 	for p in $(PLATFORMS); do \
@@ -44,7 +44,7 @@ verify:
 	@command -v gh >/dev/null 2>&1 || { echo "ghが見つかりません。https://cli.github.com/ から入れてから、もう1度実行してください。"; exit 1; }
 	@set -e; v='$(VERSION)'; \
 	if [ -z "$$v" ]; then v=$$(git describe --exact-match --tags HEAD 2>/dev/null || true); fi; \
-	case "$$v" in v[0-9]*) ;; *) echo "版のタグを取り出したクローンで実行するか、VERSIONにv0.1.0のような版を指定してください。"; exit 1;; esac; \
+	case "$$v" in v[0-9]*) ;; *) echo "バージョンのタグを取り出したクローンで実行するか、VERSIONにv0.1.0のようなバージョンを指定してください。"; exit 1;; esac; \
 	if [ "$$(git rev-parse HEAD)" != "$$(git rev-parse -q --verify "$$v^{commit}" || true)" ]; then \
 		echo "いまのコミットは、$${v}のタグのコミットではありません。「git checkout $${v}」を実行してから、もう1度実行してください。"; exit 1; \
 	fi; \

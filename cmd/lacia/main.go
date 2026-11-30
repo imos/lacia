@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/imos/lacia/internal/home"
@@ -162,9 +163,18 @@ func runSchedules(args []string) error {
 		return showSchedule(dir, fs.Arg(0), *root == "")
 	}
 	broken := 0
-	for _, job := range schedule.Load(dir) {
+	jobs := schedule.Load(dir)
+	if cfg, err := loadServeConfig([]string{"--root", dir}); err == nil {
+		records, _ := task.LoadConfig(dir)
+		if def, err := nightDefinition(cfg, records.Location()); err == nil {
+			jobs = append([]schedule.Job{def.Job}, jobs...)
+		}
+	}
+	for _, job := range jobs {
 		lane := "窓口"
-		if job.Side {
+		if job.ID == task.NightRoutineID {
+			lane = "夜の処理専用"
+		} else if job.Side {
 			lane = "定期処理用"
 		}
 		switch {
@@ -199,11 +209,23 @@ func showSchedule(dir, name string, ask bool) error {
 		fmt.Printf("%v\n\n", err)
 	}
 	if ask {
-		fmt.Print("サーバーに尋ねられなかったので、この端末のlaciaと手元の記録から読みました。サーバーが動かす定義とは、版が違うかもしれません。\n\n")
+		fmt.Print("サーバーに尋ねられなかったので、この端末のlaciaと手元の記録から読みました。サーバーが動かす定義とは、バージョンが違うかもしれません。\n\n")
 	}
 	cfg, err := task.LoadConfig(dir)
 	if err != nil {
 		return err
+	}
+	if strings.EqualFold(name, task.NightRoutineID) {
+		settings, err := loadServeConfig([]string{"--root", dir})
+		if err != nil {
+			return err
+		}
+		definition, err := nightDefinition(settings, cfg.Location())
+		if err != nil {
+			return err
+		}
+		fmt.Print(definition.Text(version(), time.Now()))
+		return nil
 	}
 	definition, ok := schedule.Define(dir, name, cfg.Location())
 	if !ok {

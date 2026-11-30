@@ -8,13 +8,21 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/imos/lacia/internal/task"
 )
 
 func TestResumePersistsSingleSuccessorAndContext(t *testing.T) {
+	const owner = "設定名さん"
+	const source = "private-original「ご本人」と「{{呼び名}}」"
+	const previousReply = "途中の返事の引用「ご本人」"
+	previousOwner := task.OwnerName
+	task.OwnerName = owner
+	t.Cleanup(func() { task.OwnerName = previousOwner })
 	dir := t.TempDir()
 	q, _ := Open(testDir(t, dir))
-	original, _, _ := q.Add(Request{ID: "original-request", TaskID: "T1001", Text: "private-original"})
-	q.Resolve(original.ID, Running, "途中の返事", "", false)
+	original, _, _ := q.Add(Request{ID: "original-request", TaskID: "T1001", Text: source})
+	q.Resolve(original.ID, Running, previousReply, "", false)
 	q, _ = Open(testDir(t, dir))
 	original, _ = q.Get(original.ID)
 	if original.Status != Unknown || q.Pending() != 0 {
@@ -43,7 +51,7 @@ func TestResumePersistsSingleSuccessorAndContext(t *testing.T) {
 	defer cancel()
 	q.Finished = func(Request) { cancel() }
 	q.Work(ctx, false, func(ctx context.Context, prompt string) (string, string, error) {
-		for _, part := range []string{original.ID, "途中の返事", "外部への書き込み", "確かめられなければ、ご本人に尋ねてください", "目的、完了条件、許可の範囲", "private-original"} {
+		for _, part := range []string{original.ID, previousReply, "外部への書き込み", "確かめられなければ、" + owner + "に尋ねてください", "目的、完了条件、許可の範囲", source} {
 			if !strings.Contains(prompt, part) {
 				t.Errorf("missing recovery context: %s", part)
 			}

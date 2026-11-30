@@ -46,14 +46,14 @@ func TestRoutineTextDeliveryKeepsReviewAndDoesNotResend(t *testing.T) {
 				t.Fatal(err)
 			}
 			bot := &recordingScheduledDiscord{}
-			deliverDiscordResult(context.Background(), bot, q, r)
+			deliverDiscordResult(context.Background(), bot, q, r, nil)
 			saved, _ := q.Get(r.ID)
 			if saved.Delivery != test.wantDelivery {
 				t.Fatalf("delivery %q", saved.Delivery)
 			}
 			// Replay a sender callback and reconstruct both stores, as after a crash
 			// between sending the text and recording the receipt.
-			deliverDiscordResult(context.Background(), bot, q, saved)
+			deliverDiscordResult(context.Background(), bot, q, saved, nil)
 			reopened, err := request.Open(testDir(t, queueDir))
 			if err != nil {
 				t.Fatal(err)

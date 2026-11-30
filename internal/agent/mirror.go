@@ -81,7 +81,7 @@ func SyncMirror(ctx context.Context, dir, revision string) (MirrorResult, error)
 		return MirrorResult{}, err
 	}
 	if revision != "" && !g.ancestor(revision, target) {
-		return MirrorResult{}, errors.New("サーバーが示した版の公開を待っています。")
+		return MirrorResult{}, errors.New("サーバーが示したコミットの公開を待っています。")
 	}
 	head, err := g.commit("HEAD")
 	if err != nil {
@@ -114,7 +114,7 @@ func SyncMirror(ctx context.Context, dir, revision string) (MirrorResult, error)
 			}
 			return g.apply(head, pending)
 		default:
-			return MirrorResult{}, errors.New("前回の退避以降の履歴を照合できませんでした。")
+			return MirrorResult{}, errors.New("前回、変更を別の場所へ移したあとの履歴を確かめられませんでした。")
 		}
 	}
 	if head == target {
@@ -146,14 +146,14 @@ func AcknowledgeMirrorRecovery(dir, backup string) error {
 		return err
 	}
 	if filepath.Join(g.dir, current.Backup) != backup {
-		return errors.New("保存済みの退避先が前回の復旧記録と一致しません。")
+		return errors.New("変更を移した先が、前回の復旧の記録と一致しません。")
 	}
 	head, err := g.commit("HEAD")
 	if err != nil {
 		return err
 	}
 	if !g.ancestor(current.Target, head) {
-		return errors.New("退避のあとでサーバーの更新を取り込めたか、確かめられません。")
+		return errors.New("変更を別の場所へ移したあとでサーバーの更新を取り込めたか、確かめられません。")
 	}
 	return g.root.RemoveFile(mirrorPending)
 }
@@ -281,7 +281,7 @@ func (g mirrorGit) plan(head, target string) (*mirrorJournal, error) {
 			}
 			entry, err := g.inspectFile(path, tracked, head, target)
 			if err != nil {
-				return nil, fmt.Errorf("%sの退避を準備できませんでした: %w", path, err)
+				return nil, fmt.Errorf("%sを別の場所へ移す準備ができませんでした: %w", path, err)
 			}
 			j.Entries = append(j.Entries, entry)
 		}
@@ -356,7 +356,7 @@ func (g mirrorGit) treeFile(rev, path string) (mirrorTreeFile, error) {
 	info, name, found := strings.Cut(strings.TrimSuffix(string(out), "\x00"), "\t")
 	fields := strings.Fields(info)
 	if !found || name != path || len(fields) != 3 {
-		return mirrorTreeFile{}, errors.New("Gitに記録されたファイルの情報を照合できません。")
+		return mirrorTreeFile{}, errors.New("Gitに記録されたファイルの情報を確かめられません。")
 	}
 	mode, kind, oid := fields[0], fields[1], fields[2]
 	if kind == "tree" {
@@ -402,7 +402,7 @@ func mirrorDigest(content []byte) string {
 
 func (g mirrorGit) checkPath(path string) error {
 	if path == "." || !utf8.ValidString(path) || !filepath.IsLocal(path) || filepath.Clean(path) != path {
-		return errors.New("コピー内のパスを照合できません。")
+		return errors.New("コピー内のパスを確かめられません。")
 	}
 	for parent := filepath.Dir(path); parent != "."; parent = filepath.Dir(parent) {
 		if info, err := g.root.Lstat(parent); err == nil && !info.IsDir() {
@@ -426,7 +426,7 @@ func (g mirrorGit) checkLocalTree(revision string) error {
 
 func (g mirrorGit) saveBackup(j *mirrorJournal) error {
 	if _, err := g.run("check-ignore", "--quiet", "--", mirrorPending); err != nil {
-		return errors.New("退避先がGitの管理から除外されていることを確かめられません。")
+		return errors.New("変更を移す先がGitの管理から除外されていることを確かめられません。")
 	}
 	if err := g.checkPath(mirrorPending); err != nil {
 		return err
@@ -444,7 +444,7 @@ func (g mirrorGit) saveBackup(j *mirrorJournal) error {
 		}
 		got, data, err := g.workFile(e.Path)
 		if err != nil || got != e.Work {
-			return fmt.Errorf("退避中に%sの状態が変わりました。", e.Path)
+			return fmt.Errorf("別の場所へ移しているあいだに、%sの状態が変わりました。", e.Path)
 		}
 		if got.Present {
 			e.Saved = fmt.Sprintf("work-%d", i)
@@ -491,7 +491,7 @@ func (g mirrorGit) writeSaved(path string, data []byte) error {
 	}
 	roundTrip, err := g.root.ReadFile(path)
 	if err != nil || !bytes.Equal(roundTrip, data) {
-		return errors.New("退避したファイルの内容を読み戻せませんでした。")
+		return errors.New("別の場所へ移したファイルの内容を読み直せませんでした。")
 	}
 	return nil
 }
@@ -505,7 +505,7 @@ func (g mirrorGit) pending() (*mirrorJournal, error) {
 		return nil, nil
 	}
 	if err != nil || !info.Mode().IsRegular() {
-		return nil, errors.New("同期の再開に必要な退避記録を読み込めません。")
+		return nil, errors.New("同期の再開に必要な、変更を移した記録を読み込めません。")
 	}
 	raw, err := g.root.ReadFile(mirrorPending)
 	if err != nil {
@@ -515,11 +515,11 @@ func (g mirrorGit) pending() (*mirrorJournal, error) {
 	if err := json.Unmarshal(raw, j); err != nil ||
 		!mirrorOID(j.Base) || !mirrorOID(j.Target) ||
 		filepath.Dir(j.Backup) != mirrorRescue || !strings.HasPrefix(filepath.Base(j.Backup), "rescue-") {
-		return nil, errors.New("同期の再開に必要な退避記録を照合できません。")
+		return nil, errors.New("同期の再開に必要な、変更を移した記録を確かめられません。")
 	}
 	saved, err := g.root.ReadFile(filepath.Join(j.Backup, "manifest.json"))
 	if err != nil || !bytes.Equal(saved, raw) {
-		return nil, errors.New("同期の退避記録が保存時と一致しません。")
+		return nil, errors.New("変更を移した記録が、保存したときと一致しません。")
 	}
 	return j, nil
 }
@@ -527,7 +527,7 @@ func (g mirrorGit) pending() (*mirrorJournal, error) {
 func (g mirrorGit) verifyBackup(j *mirrorJournal) error {
 	verify := func(name, expected string) error {
 		if name == "." || name != filepath.Base(name) {
-			return errors.New("退避ファイル名を照合できません。")
+			return errors.New("別の場所へ移したファイルの名前を確かめられません。")
 		}
 		path := filepath.Join(j.Backup, name)
 		if err := g.checkPath(path); err != nil {
@@ -535,11 +535,11 @@ func (g mirrorGit) verifyBackup(j *mirrorJournal) error {
 		}
 		info, err := g.root.Lstat(path)
 		if err != nil || !info.Mode().IsRegular() {
-			return errors.New("退避ファイルの本体を照合できません。")
+			return errors.New("別の場所へ移したファイルの本体を確かめられません。")
 		}
 		content, err := g.root.ReadFile(path)
 		if err != nil || mirrorDigest(content) != expected {
-			return errors.New("退避ファイルの内容が一致しません。")
+			return errors.New("別の場所へ移したファイルの内容が一致しません。")
 		}
 		return nil
 	}
@@ -569,15 +569,15 @@ func (g mirrorGit) apply(head string, j *mirrorJournal) (MirrorResult, error) {
 	// Any item may already be restored if the process was interrupted.
 	for _, e := range j.Entries {
 		if top, _, _ := strings.Cut(e.Path, "/"); strings.EqualFold(top, ".git") || strings.EqualFold(top, "local") {
-			return MirrorResult{}, errors.New("退避したパスは同期の対象にできません。")
+			return MirrorResult{}, errors.New("別の場所へ移したパスは同期の対象にできません。")
 		}
 		work, _, err := g.workFile(e.Path)
 		if err != nil || (work != e.Work && work != e.BaseWork) {
-			return MirrorResult{}, fmt.Errorf("退避後に%sが変わりました。", e.Path)
+			return MirrorResult{}, fmt.Errorf("別の場所へ移したあとで、%sが変わりました。", e.Path)
 		}
 		index, err := g.run("ls-files", "--stage", "-z", "--", e.Path)
 		if err != nil || (string(index) != e.Index && string(index) != e.BaseIndex) {
-			return MirrorResult{}, fmt.Errorf("退避後にGitに記録された%sの状態が変わりました。", e.Path)
+			return MirrorResult{}, fmt.Errorf("別の場所へ移したあとで、Gitに記録された%sの状態が変わりました。", e.Path)
 		}
 		if e.Tracked {
 			if work != e.BaseWork || string(index) != e.BaseIndex {
@@ -589,7 +589,7 @@ func (g mirrorGit) apply(head string, j *mirrorJournal) (MirrorResult, error) {
 	}
 	if len(tracked) > 0 {
 		if _, err := g.run(append([]string{"restore", "--source", head, "--staged", "--worktree", "--"}, tracked...)...); err != nil {
-			return MirrorResult{}, fmt.Errorf("退避済みの変更を取り除けませんでした: %w", err)
+			return MirrorResult{}, fmt.Errorf("別の場所へ移した変更を、元の場所から取り除けませんでした: %w", err)
 		}
 	}
 	for _, path := range untracked {
@@ -607,7 +607,7 @@ func (g mirrorGit) checkHead(expected string) error {
 	}
 	got, err := g.commit("HEAD")
 	if err != nil || got != expected {
-		return errors.New("同期中に読み取り専用のコピーの版が変更されました。")
+		return errors.New("同期中に読み取り専用のコピーのコミットが変わりました。")
 	}
 	return nil
 }

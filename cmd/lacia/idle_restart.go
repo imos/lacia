@@ -43,7 +43,7 @@ func askIdleRestart() error {
 	err := apiCall(http.MethodPost, "/api/restart", nil, nil)
 	var status *apiStatusError
 	if errors.As(err, &status) && (status.code == http.StatusNotFound || status.code == http.StatusMethodNotAllowed) {
-		return errors.New("稼働中のサーバーは、コマンドからの再起動の予約に対応していない版です。処理が空いているときに、監督プロセスの手順でサーバーを起動し直して、新しい版へ切り替えてください。")
+		return errors.New("稼働中のサーバーは、コマンドからの再起動の予約に対応していないバージョンです。処理が空いているときに、監督プロセスの手順でサーバーを起動し直して、更新してください。")
 	}
 	return err
 }

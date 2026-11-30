@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"time"
+	"unicode/utf8"
 
 	"github.com/imos/lacia/internal/calendar"
 	"github.com/imos/lacia/internal/caller"
@@ -22,6 +23,14 @@ import (
 func (s *Server) Handler() (http.Handler, error) {
 	if s.Now == nil {
 		s.Now = time.Now
+	}
+	s.loopbackOwner = loopbackOwnerSite(s.ListenAddr, s.Site)
+	if (s.WebOwnerAuth || s.WebOwnerALB != "" || s.WebOwnerALBObserve != "") && !s.loopbackOwner {
+		gate, err := newOwnerWebGate(s.Site, s.WebOwnerALB, s.WebOwnerALBObserve)
+		if err != nil {
+			return nil, err
+		}
+		s.ownerWebGate = gate
 	}
 	s.Store.SetLiveCondition(s.liveCondition)
 	funcs, err := s.templateFuncs()
@@ -69,7 +78,6 @@ func (s *Server) templateFuncs() (template.FuncMap, error) {
 	return template.FuncMap{
 		"appCSS":        func() string { return cssURL },
 		"areaLabel":     s.Store.AreaLabel,
-		"rechecks":      recheckChoices,
 		"label":         s.label,
 		"peerLabel":     s.peerLabel,
 		"people":        s.people,
@@ -77,6 +85,7 @@ func (s *Server) templateFuncs() (template.FuncMap, error) {
 		"selfMarkdown":  selfMarkdown,
 		"brief":         func(text string) string { return summary(text, 90) },
 		"clock":         func(t time.Time) string { return t.In(s.Store.Location()).Format("1月2日15:04") },
+		"chatClock":     func(t time.Time) string { return t.In(s.Store.Location()).Format("1月2日15:04:05") },
 		"dateTime":      func(t time.Time) string { return task.FormatWhenIn(t, s.Store.Location()) },
 		"taskURL":       func(id string) string { return "/tasks/" + id },
 		"routineURL":    schedule.RoutineURL,
@@ -87,14 +96,15 @@ func (s *Server) templateFuncs() (template.FuncMap, error) {
 		"projectStatus": project.StatusLabel,
 		"add":           func(a, b int) int { return a + b },
 		"size":          task.HumanSize,
+		"chars":         utf8.RuneCountInString,
 		"owner":         func() string { return task.OwnerName },
 	}, nil
 }
 
 func (s *Server) parsePages(funcs template.FuncMap) error {
 	s.pages = map[string]*template.Template{}
-	for _, name := range []string{"home", "chat", "tasks", "task", "file", "error", "requests", "schedule", "routines", "routine", "routine-receipt", "settings", "projects", "project", "peer", "self", "who"} {
-		t, err := template.New("layout.html").Funcs(funcs).ParseFS(templateFiles, "templates/layout.html", "templates/task-conditions.html", "templates/task-parts.html", "templates/chat-parts.html", "templates/"+name+".html")
+	for _, name := range []string{"home", "chat", "tasks", "task", "file", "error", "schedule", "routines", "routine", "routine-receipt", "settings", "projects", "project", "self", "who"} {
+		t, err := template.New("layout.html").Funcs(funcs).ParseFS(templateFiles, "templates/layout.html", "templates/task-conditions.html", "templates/task-parts.html", "templates/chat-parts.html", "templates/routine-overview.html", "templates/"+name+".html")
 		if err != nil {
 			return err
 		}
@@ -127,17 +137,10 @@ func (s *Server) openCalendar(mux *http.ServeMux) error {
 func (s *Server) routeTaskPages(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{$}", s.home)
 	mux.HandleFunc("GET /tasks", s.tasks)
-	mux.HandleFunc("POST /tasks", s.create)
 	mux.HandleFunc("GET /tasks/{id}", s.task)
 	mux.HandleFunc("POST /tasks/{id}/status", s.setStatus)
-	mux.HandleFunc("POST /tasks/{id}/schedule", s.setSchedule)
-	mux.HandleFunc("POST /tasks/{id}/after", s.setAfter)
-	mux.HandleFunc("POST /tasks/{id}/after-run", s.setAfterRun)
-	mux.HandleFunc("POST /tasks/{id}/on-ready", s.setOnReady)
-	mux.HandleFunc("POST /tasks/{id}/recheck", s.setRecheck)
 	mux.HandleFunc("POST /tasks/{id}/upload", s.upload)
 	mux.HandleFunc("POST /tasks/{id}/stored", s.changeStored)
-	mux.HandleFunc("POST /tasks/{id}/start", s.start)
 	mux.HandleFunc("GET /projects", s.projects)
 	mux.HandleFunc("GET /projects/{area}/{slug}", s.project)
 	mux.HandleFunc("POST /projects/{area}/{slug}/move", s.moveInProject)
@@ -147,9 +150,6 @@ func (s *Server) routeTaskPages(mux *http.ServeMux) {
 	mux.HandleFunc("GET /files/{path...}", s.repoFile)
 	mux.HandleFunc("GET /design/{$}", s.designDocument)
 	mux.HandleFunc("GET /design/{name}", s.designDocument)
-	mux.HandleFunc("GET /requests", s.requests)
-	mux.HandleFunc("GET /requests/{id}", s.requestDetail)
-	mux.HandleFunc("POST /requests/{id}/resume", s.resumeRequest)
 	mux.HandleFunc("POST /requests", s.ask)
 }
 
@@ -256,7 +256,6 @@ func (s *Server) routeConversations(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/inbox/{id}", s.apiInboxStatus)
 	mux.HandleFunc("POST /api/replies", s.apiReply)
 	mux.HandleFunc("GET /api/peer", s.apiPeer)
-	mux.HandleFunc("GET /peer", s.peerPage)
 	mux.HandleFunc("POST /peer/messages", s.tellPeer)
 	mux.HandleFunc("POST /api/peer/messages", s.apiTellPeer)
 	mux.HandleFunc("GET /api/peer/messages/{id}", s.apiToldPeer)
@@ -282,6 +281,8 @@ func (s *Server) routeSelf(mux *http.ServeMux) {
 
 // guard logs every request, turns panics into logged 500s, and refuses
 // state-changing requests that did not come from this site's own pages.
+const crossSiteMessage = "別のサイトからの操作は受け付けません。"
+
 func (s *Server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -296,17 +297,17 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			}
 		}()
 		if !openToAll(r) && !s.trusted(r) {
-			http.Error(rec, "この入口からは、もう一方のレイシアとのやり取りだけを受け付けます。", http.StatusForbidden)
+			http.Error(rec, "このURLでは、もう一方のレイシアとのやり取りだけを受け付けます。", http.StatusForbidden)
 			return
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			if origin := r.Header.Get("Origin"); origin != "" {
 				if u, err := url.Parse(origin); err != nil || u.Host != r.Host {
-					http.Error(rec, "別のサイトからの操作は受け付けません。", http.StatusForbidden)
+					http.Error(rec, crossSiteMessage, http.StatusForbidden)
 					return
 				}
 			} else if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
-				http.Error(rec, "別のサイトからの操作は受け付けません。", http.StatusForbidden)
+				http.Error(rec, crossSiteMessage, http.StatusForbidden)
 				return
 			}
 		}

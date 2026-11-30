@@ -11,3 +11,7 @@
 {{if .MissingCondition}}<span class="tag resume">再開条件が未登録</span>{{end}}
 {{if .RequestFinished}}<span class="tag resume">受け付けた依頼は終わりました。タスクの状態を確かめてください。</span>{{end}}
 {{end}}{{end}}
+
+{{define "routine-origin-tags"}}
+{{range .}}<a class="tag" href="{{routineURL .}}">{{.}}から</a>{{end}}
+{{end}}

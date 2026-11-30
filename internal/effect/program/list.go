@@ -31,6 +31,9 @@ func ClaudeCode(path string) Program { return Program{path} }
 // work, to see whether a login has expired.
 func AuthCheck(path string) Program { return Program{path} }
 
+// Routine runs the executable bound to an exact routine ID in machine configuration.
+func Routine(path string) Program { return Program{path} }
+
 // Lacia is this binary, or the replacement a deployment has put in its place.
 func Lacia(path string) Program { return Program{path} }
 

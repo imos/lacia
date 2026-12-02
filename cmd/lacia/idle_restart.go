@@ -11,8 +11,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/imos/lacia/internal/effect/disk"
-	"github.com/imos/lacia/internal/web"
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/web"
 )
 
 const restartRequestFile = "restart-when-idle"

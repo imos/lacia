@@ -3,8 +3,8 @@ package main
 import (
 	"time"
 
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/schedule"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/schedule"
 )
 
 // restoreScheduledExecution uses the assignment committed with this ID,

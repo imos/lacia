@@ -151,7 +151,7 @@ def build(destination):
     binary = destination / 'Contents/MacOS/LaciaNotifier'
     resources = destination / 'Contents/Resources'
     binary.parent.mkdir(parents=True); resources.mkdir()
-    run('xcrun', 'swiftc', '-swift-version', '5', '-target', platform.machine() + '-apple-macos14.0', '-O', '-framework', 'AppKit', '-framework', 'UserNotifications', '-framework', 'EventKit', SOURCE / 'LaciaNotifier.swift', '-o', binary)
+    run('xcrun', 'swiftc', '-swift-version', '5', '-target', platform.machine() + '-apple-macos14.0', '-O', '-framework', 'AppKit', '-framework', 'UserNotifications', '-framework', 'EventKit', '-framework', 'LocalAuthentication', '-framework', 'SystemConfiguration', SOURCE / 'LaciaNotifier.swift', '-o', binary)
     shutil.copy2(SOURCE / 'brand.png', resources / 'brand.png')
     # macOS caches app icons by file. A new name for new artwork makes the
     # notification banners pick up the change.

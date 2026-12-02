@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/effect/program"
-	"github.com/imos/lacia/internal/gcal"
-	"github.com/imos/lacia/internal/schedule"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/effect/program"
+	"github.com/imos/lacia-system/internal/gcal"
+	"github.com/imos/lacia-system/internal/schedule"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 type routineCommand struct {
@@ -64,6 +64,9 @@ func (commands routineCommands) binding(job schedule.Job) (routineCommand, error
 }
 
 func (commands routineCommands) check(job schedule.Job) error {
+	if job.Builtin && builtinRuns[job.ID] == nil {
+		return errors.New("この定期タスクには、本体に入っている処理がありません。executionを省くか、conversationにしてください")
+	}
 	if job.Command {
 		_, err := commands.binding(job)
 		return err

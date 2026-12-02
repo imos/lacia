@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/imos/lacia/internal/request"
+	"github.com/imos/lacia-system/internal/request"
 )
 
 // Busy is what a restart of this server would cut into: the requests the

@@ -6,15 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/schedule"
-	"github.com/imos/lacia/internal/task"
-	"github.com/imos/lacia/internal/unmerged"
+	"github.com/imos/lacia-system/internal/schedule"
+	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/unmerged"
 )
 
 func (c *taskCommand) createTask() error {
@@ -51,26 +52,38 @@ func (c *taskCommand) setStatus() error {
 	var t task.Task
 	var changed bool
 	var waitingWarning string
+	var turn task.RoundTurn
 	if c.api != "" {
 		var out updateReply
 		if err := c.api.call("POST", "/api/tasks/"+c.positional[0], map[string]string{"status": c.positional[1], "note": *c.note, "actor": c.actor}, &out); err != nil {
+			var refused *apiStatusError
+			if errors.As(err, &refused) && refused.code == http.StatusConflict {
+				printBodyRules()
+			}
 			return err
 		}
-		t, changed = out.Task, out.Changed
+		t, changed, turn = out.Task, out.Changed, out.Round
 		out.warn()
 		waitingWarning = out.WaitingWarning
 	} else {
 		var err error
-		if before, _ := c.store.Get(c.positional[0]); c.positional[1] != string(task.Doing) || c.owner.Session == "" {
-			t, changed, err = c.store.SetStatus(c.positional[0], task.Status(c.positional[1]), c.actor, *c.note)
-		} else if before.Status == task.Doing && before.OwnerSession != "" && before.OwnerSession != c.owner.Session {
+		before, _ := c.store.Get(c.positional[0])
+		if c.positional[1] != string(task.Doing) || c.owner.Session == "" {
+			t, changed, err = c.store.FinishRound(c.positional[0], task.Status(c.positional[1]), c.actor, *c.note)
+		} else if notice := before.TakenNotice(c.owner.Session); notice != "" {
 			t = before
-			warnOwned(before)
+			updateReply{Warning: notice}.warn()
 		} else {
 			t, changed, err = c.store.Claim(c.positional[0], c.owner, c.actor, *c.note)
 		}
+		if errors.Is(err, task.ErrRoundUnrevised) {
+			printBodyRules()
+		}
 		if err != nil {
 			return err
+		}
+		if changed {
+			turn = c.store.RoundTurn(before, t)
 		}
 		if t.MissingWaitingCondition(false) {
 			live, err := localWaitConditions(*c.state, true)
@@ -100,6 +113,7 @@ func (c *taskCommand) setStatus() error {
 			fmt.Println(line)
 		}
 	}
+	printRoundTurn(t.ID, turn)
 	return nil
 }
 
@@ -130,26 +144,64 @@ func (c *taskCommand) claimTask() error {
 	}
 	var t task.Task
 	var changed bool
+	var turn task.RoundTurn
 	if c.api != "" {
 		var out updateReply
 		if err := c.api.call("POST", "/api/tasks/"+c.positional[0], map[string]any{"claim": true, "note": *c.note, "actor": c.actor}, &out); err != nil {
 			return err
 		}
-		t, changed = out.Task, out.Changed
+		t, changed, turn = out.Task, out.Changed, out.Round
 	} else {
 		var err error
 		if c.owner.Session == "" {
 			return errors.New("担当にする会話が分かりません。CodexかClaudeの中から実行してください")
 		}
+		before, _ := c.store.Get(c.positional[0])
 		if t, changed, err = c.store.Claim(c.positional[0], c.owner, c.actor, *c.note); err != nil {
 			return err
 		}
+		turn = c.store.RoundTurn(before, t)
 	}
 	if !changed {
 		fmt.Printf("%sは、すでにこの会話（%s）が進めています。\n", t.ID, t.Owner)
 		return nil
 	}
 	fmt.Printf("%sの担当を、この会話（%s）にしました。\n", t.ID, t.Owner)
+	printRoundTurn(t.ID, turn)
+	return nil
+}
+
+// keepTask records, or ends, that this conversation stays in charge of the
+// task whatever its status becomes.
+func (c *taskCommand) keepTask(keep bool) error {
+	if err := c.need(1, "ID"); err != nil {
+		return err
+	}
+	var t task.Task
+	var changed bool
+	var err error
+	switch {
+	case c.api != "":
+		var out updateReply
+		err = c.api.call("POST", "/api/tasks/"+c.positional[0], map[string]any{c.name: true, "actor": c.actor}, &out)
+		t, changed = out.Task, out.Changed
+	case keep:
+		t, changed, err = c.store.Keep(c.positional[0], c.owner, c.actor)
+	default:
+		t, changed, err = c.store.Unkeep(c.positional[0], c.owner.Session, c.actor)
+	}
+	switch {
+	case err != nil:
+		return err
+	case keep && changed:
+		fmt.Printf("%sを、この会話（%s）が受け持つと記録しました。状態が変わっても残ります。受け持ちを終えるときは、lacia task unkeep %sを実行してください。\n", t.ID, t.Keeper, t.ID)
+	case keep:
+		fmt.Printf("%sは、すでにこの会話（%s）が受け持っています。\n", t.ID, t.Keeper)
+	case changed:
+		fmt.Printf("%sの受け持ちを外しました。\n", t.ID)
+	default:
+		fmt.Printf("%sには、受け持ちの会話がありません。\n", t.ID)
+	}
 	return nil
 }
 
@@ -299,7 +351,7 @@ func (c *taskCommand) attachFiles() error {
 			}
 		}
 	}
-	remindToResume(c.api, c.store, c.positional[0])
+	remindToResume(c.api, c.store, c.positional[0], c.owner.Session)
 	return nil
 }
 
@@ -318,7 +370,38 @@ func (c *taskCommand) addNote() error {
 		return err
 	}
 	fmt.Println("履歴に書きました。")
-	remindToResume(c.api, c.store, c.positional[0])
+	remindToResume(c.api, c.store, c.positional[0], c.owner.Session)
+	return nil
+}
+
+func (c *taskCommand) checkItem() error {
+	if err := c.need(2, "タスクのIDと、印を付ける項目の先頭の文字"); err != nil {
+		return err
+	}
+	prefix := strings.Join(c.positional[1:], " ")
+	var t task.Task
+	var marked string
+	if c.api != "" {
+		var out updateReply
+		if err := c.api.call("POST", "/api/tasks/"+c.positional[0], map[string]string{"check": prefix, "actor": c.actor}, &out); err != nil {
+			return err
+		}
+		t, marked = out.Task, out.Marked
+		out.warn()
+	} else {
+		before, _ := c.store.Get(c.positional[0])
+		err := refuseOrWarn(before, c.owner)
+		if err != nil {
+			return err
+		}
+		if t, marked, err = c.store.CheckItem(c.positional[0], prefix, c.actor); err != nil {
+			return err
+		}
+	}
+	fmt.Printf("「%s」に印を付けました。\n", marked)
+	if line := resumeReminder(t); line != "" {
+		fmt.Println(line)
+	}
 	return nil
 }
 
@@ -352,16 +435,15 @@ func (c *taskCommand) writeDoc() error {
 		t, advice = out.Task, out.Advice
 		out.warn()
 	} else {
-		if before, _ := c.store.Get(c.positional[0]); before.Status == task.Doing && before.OwnerSession != "" && c.owner.Session != "" && before.OwnerSession != c.owner.Session {
-			warnOwned(before)
+		before, _ := c.store.Get(c.positional[0])
+		if err := refuseOrWarn(before, c.owner); err != nil {
+			return err
 		}
 		if t, err = c.store.WriteDoc(c.positional[0], c.positional[1], string(content), c.actor); err != nil {
 			return err
 		}
 		if c.positional[1] == task.TaskFile {
-			for _, w := range append(task.Check(t, c.store.Files(t)), task.Lint(t.Body)...) {
-				advice = append(advice, w.String())
-			}
+			advice = task.SaveAdvice(before.Body, t, c.store.Files(t))
 		}
 	}
 	if c.api == "" && c.positional[1] == task.NotesFile {

@@ -21,10 +21,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/imos/lacia/internal/builtin"
-	"github.com/imos/lacia/internal/effect/disk"
-	"github.com/imos/lacia/internal/rules"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/builtin"
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/rules"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // CoreHeading starts the part both profiles share.

@@ -7,9 +7,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/imos/lacia/internal/jaspacing"
-	"github.com/imos/lacia/internal/mdlink"
-	"github.com/imos/lacia/internal/words"
+	"github.com/imos/lacia-system/internal/jaspacing"
+	"github.com/imos/lacia-system/internal/mdlink"
+	"github.com/imos/lacia-system/internal/words"
 )
 
 var headingDate = regexp.MustCompile(`\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}月\d{1,2}日`)
@@ -49,17 +49,12 @@ func LintContent(body string) []Warning {
 	if utf8.RuneCountInString(strings.ReplaceAll(first, "\n", "")) > 140 {
 		out = append(out, Warning{0, "「次にすること」の最初の段落が140字を超えています。一覧では途中で切れます。"})
 	}
-	count := 0
 	for _, line := range proseLines(Section(body, "いまの資料")) {
 		for _, link := range mdlink.Find(line) {
-			count++
 			if relativeLabel.MatchString(line[strings.LastIndex(line[:link.Start], "[")+1 : link.Start-2]) {
 				out = append(out, Warning{0, "「いまの資料」のリンク名に、読む時期によって意味が変わる言葉があります。どの資料か分かるように日付を書いてください。"})
 			}
 		}
-	}
-	if count > 12 {
-		out = append(out, Warning{0, "「いまの資料」のリンク数が12個を超えています。古い資料へのリンクが残っていないか確かめてください。"})
 	}
 	return out
 }
@@ -92,7 +87,7 @@ func LintDocument(kind, source string) []Warning {
 					keys[key] = true
 				}
 			case "schedule":
-				for _, key := range []string{"id", "title", "area", "output", "legacy_name", "check_result", "check_scopes", "matters_task", "every", "daily", "at", "weekdays", "conversation", "profile", "to", "reply", "enabled", "task", "done"} {
+				for _, key := range []string{"id", "title", "area", "output", "legacy_name", "check_result", "check_scopes", "matters_task", "every", "daily", "at", "weekdays", "conversation", "execution", "profile", "to", "reply", "enabled", "task", "done"} {
 					keys[key] = true
 				}
 			default:

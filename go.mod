@@ -1,4 +1,4 @@
-module github.com/imos/lacia
+module github.com/imos/lacia-system
 
 go 1.26.0
 

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imos/lacia/internal/task"
-	"github.com/imos/lacia/internal/web"
+	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/web"
 )
 
 // The commands register a recheck and record its results, with and without

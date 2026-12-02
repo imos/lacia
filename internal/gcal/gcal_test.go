@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/calendar"
-	"github.com/imos/lacia/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/calendar"
+	"github.com/imos/lacia-system/internal/effect/disk"
 )
 
 func TestCalendarSourceNeedsAllPagesAndDistinguishesPermissions(t *testing.T) {

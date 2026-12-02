@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/effect/disk"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 const first = `# わたしのこと

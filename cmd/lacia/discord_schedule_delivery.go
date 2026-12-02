@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/request"
+	"github.com/imos/lacia-system/internal/request"
 )
 
 type scheduledDiscordSender interface {

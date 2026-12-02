@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/gcal"
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/schedule"
+	"github.com/imos/lacia-system/internal/gcal"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/schedule"
 )
 
 type routineCalendarSequence struct {

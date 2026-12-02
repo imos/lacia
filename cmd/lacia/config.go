@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/imos/lacia/internal/home"
+	"github.com/imos/lacia-system/internal/home"
 )
 
 // resolvePath reads a path written in a settings file: "~/" is the home

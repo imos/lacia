@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/agent"
-	"github.com/imos/lacia/internal/notify"
+	"github.com/imos/lacia-system/internal/agent"
+	"github.com/imos/lacia-system/internal/notify"
 )
 
 func TestMirrorOutagePlansOneDurableNotice(t *testing.T) {

@@ -20,7 +20,7 @@ import (
 
 	"crypto/rand"
 
-	"github.com/imos/lacia/internal/effect/network"
+	"github.com/imos/lacia-system/internal/effect/network"
 )
 
 const MaxIncomingImages = 4

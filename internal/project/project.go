@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/effect/disk"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // File is the name of the file that makes a directory a project.

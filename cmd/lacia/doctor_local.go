@@ -6,7 +6,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/imos/lacia/internal/localstorage"
+	"github.com/imos/lacia-system/internal/localstorage"
 )
 
 func runDoctorLocal(args []string) error {

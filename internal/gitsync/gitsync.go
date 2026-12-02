@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imos/lacia/internal/effect/program"
+	"github.com/imos/lacia-system/internal/effect/program"
 )
 
 // Syncer commits and pushes whatever changed in Dir.

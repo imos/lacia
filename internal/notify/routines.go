@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/routine"
+	"github.com/imos/lacia-system/internal/routine"
 )
 
 const routinePrefix = "routine:"

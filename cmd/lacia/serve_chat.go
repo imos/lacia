@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/daylog"
-	"github.com/imos/lacia/internal/effect/disk"
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/web"
+	"github.com/imos/lacia-system/internal/daylog"
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/web"
 )
 
 // startChat connects the queue to the peer profile and to Discord.
@@ -74,6 +74,9 @@ func (s *serveRun) startDiscord(replyToWork func(request.Request), deliverComman
 	s.imageBot = bot
 	server.Members = bot
 	server.Attachments = bot
+	if server.Inbox != nil {
+		server.Inbox.Destination, server.Inbox.Told = bot.Destination, bot.Told
+	}
 	deliver := func(r request.Request) { deliverDiscordResult(s.ctx, bot, queue, r, deliverCommand) }
 	queue.Finished = func(r request.Request) { deliver(r); replyToWork(r) }
 	go func() {

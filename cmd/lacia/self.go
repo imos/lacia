@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/self"
+	"github.com/imos/lacia-system/internal/self"
 )
 
 // runNotice jots down something that caught Lacia's attention. It does not

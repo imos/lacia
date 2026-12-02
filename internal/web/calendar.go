@@ -5,7 +5,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/imos/lacia/internal/calendar"
+	"github.com/imos/lacia-system/internal/calendar"
 )
 
 // apiCalendarScope lists the calendars this server shows. Notification

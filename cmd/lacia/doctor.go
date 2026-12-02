@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/imos/lacia/internal/calendar"
-	"github.com/imos/lacia/internal/doctor"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/calendar"
+	"github.com/imos/lacia-system/internal/doctor"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // runDoctor checks the shape of the record repository and says what is

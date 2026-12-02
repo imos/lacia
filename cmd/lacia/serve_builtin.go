@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/builtin"
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/schedule"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/builtin"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/schedule"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // routineChanges is what the owner has been told of the routines that come

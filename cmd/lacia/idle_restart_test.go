@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/web"
+	"github.com/imos/lacia-system/internal/web"
 )
 
 func TestRestartWaitsForActiveWorkAndClosesHTTPAdmission(t *testing.T) {

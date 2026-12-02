@@ -15,10 +15,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imos/lacia/internal/caller"
-	"github.com/imos/lacia/internal/effect/network"
-	"github.com/imos/lacia/internal/effect/program"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/caller"
+	"github.com/imos/lacia-system/internal/effect/network"
+	"github.com/imos/lacia-system/internal/effect/program"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // localAPI is the default loopback port for a read-only mirror that
@@ -160,6 +160,10 @@ func (api apiClient) connectionError(err error) error {
 	return fmt.Errorf("サーバー（%s）へつながりませんでした。手元で使うときは、lacia serveが起動しているか、どのURLで待ち受けているかを確かめてください。別のサーバーを使うときは、接続先のURLと、そこまでの通信経路を確かめてください。\n%w", api, err)
 }
 
+// uploadTimeout is for a call that carries a file, which may travel through
+// a port-forward.
+const uploadTimeout = 10 * time.Minute
+
 func (api apiClient) put(path string, body io.Reader) error {
 	return api.putOut(path, body, nil)
 }
@@ -171,7 +175,7 @@ func (api apiClient) putOut(path string, body io.Reader, out any) error {
 	}
 	req.Header.Set("Content-Type", "application/octet-stream")
 	req.Header.Set(caller.Header, me().Encode())
-	resp, err := network.ServerRestarting(10 * time.Minute).Do(req)
+	resp, err := network.ServerRestarting(uploadTimeout).Do(req)
 	if err != nil {
 		return api.connectionError(err)
 	}

@@ -10,7 +10,7 @@ import (
 	"time"
 	_ "time/tzdata" // some deployment images lack zoneinfo
 
-	"github.com/imos/lacia/internal/caller"
+	"github.com/imos/lacia-system/internal/caller"
 )
 
 // RevisionHeader announces the published Git revision of the task mirror.
@@ -119,6 +119,10 @@ type Task struct {
 	// conversations.
 	Owner        string
 	OwnerSession string
+	// Keeper is the conversation the user put in charge of the task. Unlike
+	// Owner, it stays while the task waits or is in review (keeper.go).
+	Keeper        string
+	KeeperSession string
 
 	// Blockers is the part of After that is still open. The store fills it
 	// in; it is not written to the file.
@@ -165,7 +169,7 @@ func (t Task) StartsWhenReady() bool {
 	return err == nil
 }
 
-var knownKeys = []string{"id", "title", "status", "created", "done", "due", "parent", "priority", "project", "resume_on", "review_at", "after", "after_run", "after_run_since", "on_ready", "ready_since", "ready_run_ref", "stopped_at", "owner", "owner_session", ownerHandoverField, "recheck_every", "recheck_until", "recheck_asked", "recheck_missed", "recheck_last"}
+var knownKeys = []string{"id", "title", "status", "created", "done", "due", "parent", "priority", "project", "resume_on", "review_at", "after", "after_run", "after_run_since", "on_ready", "ready_since", "ready_run_ref", "stopped_at", "owner", "owner_session", "keeper", "keeper_session", ownerHandoverField, "recheck_every", "recheck_until", "recheck_asked", "recheck_missed", "recheck_last"}
 
 var (
 	idPattern    = regexp.MustCompile(`^[A-Z][0-9]{1,6}$`)
@@ -184,25 +188,27 @@ func ValidID(s string) bool { return idPattern.MatchString(s) }
 // routine.md and may have only the statuses in RoutineStatuses.
 func parseTask(d Doc, routine bool) (Task, error) {
 	t := Task{
-		Routine:      routine,
-		ID:           d.Get("id"),
-		Title:        d.Get("title"),
-		Status:       Status(d.Get("status")),
-		Created:      d.Get("created"),
-		Done:         d.Get("done"),
-		Due:          d.Get("due"),
-		Parent:       d.Get("parent"),
-		Project:      d.Get("project"),
-		Priority:     d.Get("priority"),
-		ResumeOn:     d.Get("resume_on"),
-		ReviewAt:     d.Get("review_at"),
-		After:        ParseIDs(d.Get("after")),
-		OnReady:      d.Get("on_ready"),
-		ReadySince:   d.Get("ready_since"),
-		StoppedAt:    d.Get("stopped_at"),
-		Owner:        d.Get("owner"),
-		OwnerSession: d.Get("owner_session"),
-		Body:         d.Body,
+		Routine:       routine,
+		ID:            d.Get("id"),
+		Title:         d.Get("title"),
+		Status:        Status(d.Get("status")),
+		Created:       d.Get("created"),
+		Done:          d.Get("done"),
+		Due:           d.Get("due"),
+		Parent:        d.Get("parent"),
+		Project:       d.Get("project"),
+		Priority:      d.Get("priority"),
+		ResumeOn:      d.Get("resume_on"),
+		ReviewAt:      d.Get("review_at"),
+		After:         ParseIDs(d.Get("after")),
+		OnReady:       d.Get("on_ready"),
+		ReadySince:    d.Get("ready_since"),
+		StoppedAt:     d.Get("stopped_at"),
+		Owner:         d.Get("owner"),
+		OwnerSession:  d.Get("owner_session"),
+		Keeper:        d.Get("keeper"),
+		KeeperSession: d.Get("keeper_session"),
+		Body:          d.Body,
 
 		AfterRun:      d.Get("after_run"),
 		AfterRunSince: d.Get("after_run_since"),

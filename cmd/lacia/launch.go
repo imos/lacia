@@ -9,15 +9,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/caller"
-	"github.com/imos/lacia/internal/chat"
-	"github.com/imos/lacia/internal/claudecode"
-	"github.com/imos/lacia/internal/codex"
-	"github.com/imos/lacia/internal/effect/program"
-	"github.com/imos/lacia/internal/login"
-	"github.com/imos/lacia/internal/rules"
-	"github.com/imos/lacia/internal/schedule"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/caller"
+	"github.com/imos/lacia-system/internal/chat"
+	"github.com/imos/lacia-system/internal/claudecode"
+	"github.com/imos/lacia-system/internal/codex"
+	"github.com/imos/lacia-system/internal/effect/program"
+	"github.com/imos/lacia-system/internal/login"
+	"github.com/imos/lacia-system/internal/rules"
+	"github.com/imos/lacia-system/internal/schedule"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // launchManaged opens a conversation in a repository that leaves its rules

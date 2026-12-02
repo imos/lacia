@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 func TestTaskJSONListAndShow(t *testing.T) {

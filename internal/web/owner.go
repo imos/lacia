@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/caller"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/caller"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // session records the conversation behind a request from the lacia command.
@@ -33,13 +33,13 @@ func actorFor(given string, sess caller.Session, known bool) string {
 	return "コマンド"
 }
 
-// ownedByOther says, in a sentence for the caller, that another
-// conversation is working on the task. It is empty when that is not so.
+// ownedByOther says, for the caller, that another conversation keeps the
+// task or is working on it. It is empty when that is not so.
 func ownedByOther(t task.Task, sess caller.Session, known bool) string {
-	if !known || t.Status != task.Doing || t.OwnerSession == "" || t.OwnerSession == sess.Key {
+	if !known {
 		return ""
 	}
-	return fmt.Sprintf("%sは、いま%sが進めています。引き継ぐときは、lacia task claim %sを実行してください。", t.ID, t.Owner, t.ID)
+	return t.TakenNotice(sess.Key)
 }
 
 // SessionRow is one conversation with the tasks it is working on.
@@ -112,6 +112,7 @@ type ownerInfo struct {
 	Details string
 	Last    time.Time
 	Known   bool // the registry still remembers the conversation
+	Quiet   bool // ran no command for caller.Active
 }
 
 // ownerOf describes the owner of a task for its page.
@@ -119,9 +120,22 @@ func (s *Server) ownerOf(t task.Task) *ownerInfo {
 	if t.Status != task.Doing || t.Owner == "" {
 		return nil
 	}
-	info := &ownerInfo{Label: t.Owner}
+	return s.conversation(t.Owner, t.OwnerSession)
+}
+
+// keeperOf describes the conversation that keeps a task.
+func (s *Server) keeperOf(t task.Task) *ownerInfo {
+	if t.Keeper == "" {
+		return nil
+	}
+	return s.conversation(t.Keeper, t.KeeperSession)
+}
+
+func (s *Server) conversation(label, session string) *ownerInfo {
+	info := &ownerInfo{Label: label}
 	if s.Sessions != nil {
-		if sess, ok := s.Sessions.Get(t.OwnerSession); ok {
+		if sess, ok := s.Sessions.Get(session); ok {
+			info.Quiet = s.Now().Sub(sess.Last) >= caller.Active
 			info.Details, info.Last, info.Known = sessionDetails(sess), sess.Last, true
 		}
 	}

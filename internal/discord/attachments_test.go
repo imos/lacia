@@ -16,7 +16,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/imos/lacia/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/effect/disk"
 )
 
 func TestReadPDF(t *testing.T) {

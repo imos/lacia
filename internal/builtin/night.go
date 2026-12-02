@@ -1,6 +1,6 @@
 package builtin
 
-import builtinFiles "github.com/imos/lacia/docs/builtin"
+import builtinFiles "github.com/imos/lacia-system/docs/builtin"
 
 const NightTitle = "夜の整理と「わたしのこと」の書き直し"
 

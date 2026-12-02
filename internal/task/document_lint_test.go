@@ -17,7 +17,7 @@ func TestContentAdviceBoundaries(t *testing.T) {
 	for i := 0; i < 13; i++ {
 		body += fmt.Sprintf("- [今回の資料%d](file%d.md)\n", i, i)
 	}
-	if got := LintContent(body); len(got) != 15 {
+	if got := LintContent(body); len(got) != 14 {
 		t.Fatalf("warnings=%v", got)
 	}
 	if got := LintContent("## いまの資料\n\n```\n[最新](sample)\n```\n"); len(got) != 0 {

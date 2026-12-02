@@ -169,3 +169,46 @@ func TestChatTaskRequestResumes(t *testing.T) {
 		t.Errorf("resume = %+v %v %v", next, created, err)
 	}
 }
+
+// A request whose conversation decides whether to post reaches the channel
+// only below the mark, and reaches it with nothing when the mark is missing.
+func TestChosenReplyPostsOnlyBelowTheMark(t *testing.T) {
+	for reply, want := range map[string]string{
+		"経緯が足りないので、投稿しません。だれに宛てたPDFですか。":            "",
+		"[discord-reply]\nしおりをお送りします。":              "しおりをお送りします。",
+		"投稿しました。\n[discord-reply]\n\nしおりをお送りします。\n": "しおりをお送りします。",
+		"投稿しません。 [discord-reply] は使いませんでした。":        "",
+		"[discord-reply]": "",
+		"控えです。\n[discord-reply]\n[discord-silent]": "",
+		"[discord-reply] しおりです。":                   "",
+	} {
+		r := Request{Kind: User, Status: Done, ReplyTo: "discord:300", DiscordChosenReply: true, Reply: reply}
+		if got := r.Posted(); got != want {
+			t.Errorf("Posted(%q) = %q, want %q", reply, got, want)
+		}
+	}
+	failed := Request{Kind: User, Status: Failed, ReplyTo: "discord:300", DiscordChosenReply: true, Reply: "[discord-reply]\n途中です。"}
+	if got := failed.Posted(); got != "" {
+		t.Errorf("a failed request posted %q where nobody asked", got)
+	}
+	// A review still answers only with the mark on its first line.
+	review := Request{Kind: User, Status: Done, DiscordReviewReply: true, Reply: "考えたこと\n[discord-reply]\nお答えします。"}
+	if got := review.Posted(); got != "" {
+		t.Errorf("a review posted %q from below its first line", got)
+	}
+	// The same message without the choice is posted whole, as before.
+	plain := Request{Kind: User, Status: Done, ReplyTo: "discord:1", Reply: "控えです。\n[discord-reply]\nしおりです。"}
+	if got := plain.Posted(); got != plain.Reply {
+		t.Errorf("a reply that is always posted lost a part: %q", got)
+	}
+
+	prompt := Prompt(Request{ID: "inbox-m-1", ReplyTo: "discord:300", DiscordChosenReply: true, Text: "伝言です。"})
+	for _, want := range []string{"[discord-reply] とだけ書いた行", "この行がなければ、何も投稿されません。", "投稿せずに、足りないことを返事で尋ねてください。", "の指示だと書かれていないときも、投稿せずに尋ねてください。"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("the prompt lacks %q:\n%s", want, prompt)
+		}
+	}
+	if strings.Contains(Prompt(Request{ID: "inbox-m-2", ReplyTo: "discord:1", Text: "伝言です。"}), replyMark) {
+		t.Error("a reply that is always posted was told about the mark")
+	}
+}

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/calendar"
+	"github.com/imos/lacia-system/internal/calendar"
 )
 
 func TestFetcherUsesConfiguredRangeAndMetadata(t *testing.T) {

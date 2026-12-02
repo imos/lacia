@@ -14,10 +14,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imos/lacia/internal/caller"
-	"github.com/imos/lacia/internal/login"
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/caller"
+	"github.com/imos/lacia-system/internal/login"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // Job is a fixed-ID routine definition or a legacy schedule.
@@ -41,6 +41,7 @@ type Job struct {
 	location    *time.Location
 	Side        bool   // use the side conversation, not the main one
 	Command     bool   `json:",omitempty"` // run the command configured for this routine on the server
+	Builtin     bool   `json:",omitempty"` // run the work the server itself has for this routine, without a conversation
 	ReplyTo     string // where the result goes: "chat" or "discord:<channel>"
 	Enabled     bool
 	Prompt      string
@@ -368,8 +369,15 @@ func parse(src string, job *Job) error {
 			return fmt.Errorf("execution: commandには、固定ID、every、conversation: side、output: noneを指定してください。to、profile、check_resultは使えません")
 		}
 		job.Command = true
+	case "builtin":
+		// The work is this server's own: it cannot be sent to a device or
+		// run under a profile.
+		if !task.SystemRoutineID(job.ID) || !job.Side || job.To != "" || job.Profile != "" {
+			return fmt.Errorf("execution: builtinは、付属の定期タスクで使います。conversation: sideを指定してください。toとprofileは使えません")
+		}
+		job.Builtin = true
 	default:
-		return fmt.Errorf("executionにはconversationかcommandを指定してください")
+		return fmt.Errorf("executionにはconversation、command、builtinのどれかを指定してください")
 	}
 	job.Task = doc.Get("task")
 	if job.Task != "" && !task.ValidID(job.Task) {

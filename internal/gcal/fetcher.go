@@ -12,8 +12,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/imos/lacia/internal/calendar"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/calendar"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // Fetcher keeps the snapshot file up to date from Google Calendar.

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // What does not fit a repository that keeps no tasks is pointed out, and so

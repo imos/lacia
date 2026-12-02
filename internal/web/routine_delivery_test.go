@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/schedule"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/schedule"
 )
 
 func TestRoutineNativeNoticesPreserveTheAssignedTextRoute(t *testing.T) {

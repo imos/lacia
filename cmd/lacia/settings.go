@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/daylog"
-	"github.com/imos/lacia/internal/self"
+	"github.com/imos/lacia-system/internal/daylog"
+	"github.com/imos/lacia-system/internal/self"
 )
 
 // setting is one option of lacia serve. The table below is the one place an

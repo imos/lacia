@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/imos/lacia-system/internal/request"
 )
 
 // settle runs rounds until nothing the worker started is left.
@@ -222,31 +224,55 @@ func TestRequestWaitsForTheConnectionAndRunsOnce(t *testing.T) {
 // The device stopped in the middle: nobody knows what was done, and it is
 // not done again.
 func TestInterruptedRequestIsNotRepeated(t *testing.T) {
-	d, secret, _ := setupDispatch(t)
-	drop := false
-	server := workerServer(t, d, &drop)
-	defer server.Close()
-	d.EnqueueRequest("tell-1", "chat-1", "local", "", "prompt", OwnerInput{}, time.Now())
-	state := filepath.Join(t.TempDir(), "worker.json")
-	executed := 0
-	ctx, cancel := context.WithCancel(context.Background())
-	config := WorkerConfig{URL: server.URL, Device: "desk", SecretFile: secret, Root: t.TempDir()}
-	w := &Worker{Config: config, State: stateFile(t, state), RunConversation: func(ctx context.Context, _ Execution, _ string) (string, error) {
-		executed++
-		cancel()
-		<-ctx.Done()
-		return "", ctx.Err()
-	}}
-	if err := w.Run(ctx); err != nil {
-		t.Fatal(err)
+	for _, stop := range []string{"worker stopped", "process became unresponsive"} {
+		t.Run(stop, func(t *testing.T) {
+			d, secret, _ := setupDispatch(t)
+			drop := false
+			server := workerServer(t, d, &drop)
+			defer server.Close()
+			d.EnqueueRequest("tell-1", "chat-1", "local", "", "prompt", OwnerInput{}, time.Now())
+			state := filepath.Join(t.TempDir(), "worker.json")
+			executed := 0
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			config := WorkerConfig{URL: server.URL, Device: "desk", SecretFile: secret, Root: t.TempDir()}
+			w := &Worker{Config: config, State: stateFile(t, state), RunConversation: func(ctx context.Context, _ Execution, _ string) (string, error) {
+				executed++
+				if stop == "process became unresponsive" {
+					return "", testUnresponsiveDeviceError{}
+				}
+				cancel()
+				<-ctx.Done()
+				return "", ctx.Err()
+			}}
+			if stop == "worker stopped" {
+				if err := w.Run(ctx); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := w.settle(ctx); err != nil {
+				t.Fatal(err)
+			}
+			w2 := &Worker{Config: config, State: stateFile(t, state), RunConversation: func(context.Context, Execution, string) (string, error) { executed++; return "", nil }}
+			if err := w2.settle(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			e, _ := d.Get("tell-1")
+			if executed != 1 || e.Status != Unknown || !e.Result.Failed {
+				t.Errorf("executed %d times: %+v", executed, e)
+			}
+			if stop == "process became unresponsive" && e.Result.Error != (testUnresponsiveDeviceError{}).VisibleMessage() {
+				t.Errorf("safe error text not returned: %q", e.Result.Error)
+			}
+		})
 	}
-	w2 := &Worker{Config: config, State: stateFile(t, state), RunConversation: func(context.Context, Execution, string) (string, error) { executed++; return "", nil }}
-	if err := w2.settle(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if e, _ := d.Get("tell-1"); executed != 1 || e.Status != Unknown || !e.Result.Failed {
-		t.Errorf("executed %d times: %+v", executed, e)
-	}
+}
+
+type testUnresponsiveDeviceError struct{}
+
+func (testUnresponsiveDeviceError) Error() string { return "private error" }
+func (testUnresponsiveDeviceError) Unwrap() error { return request.ErrUncertain }
+func (testUnresponsiveDeviceError) VisibleMessage() string {
+	return "端末のCodexの応答が途絶えました。"
 }
 
 func TestRequestExpires(t *testing.T) {

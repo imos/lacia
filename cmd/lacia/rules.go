@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/imos/lacia/internal/rules"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/rules"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // rulesFor finds the repository the rules are read for and the name its

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/routine"
+	"github.com/imos/lacia-system/internal/routine"
 )
 
 func TestDrainPreservesMigratedStateUntilRestart(t *testing.T) {

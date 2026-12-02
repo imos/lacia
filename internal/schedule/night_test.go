@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 func TestNightDefinitionUsesOnlyItsSystemOverride(t *testing.T) {

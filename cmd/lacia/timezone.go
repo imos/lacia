@@ -1,7 +1,7 @@
 package main
 
 import (
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/task"
 	"time"
 )
 

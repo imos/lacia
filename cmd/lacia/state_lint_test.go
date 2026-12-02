@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/caller"
-	"github.com/imos/lacia/internal/doctor"
-	"github.com/imos/lacia/internal/handover"
-	"github.com/imos/lacia/internal/task"
-	"github.com/imos/lacia/internal/web"
+	"github.com/imos/lacia-system/internal/caller"
+	"github.com/imos/lacia-system/internal/doctor"
+	"github.com/imos/lacia-system/internal/handover"
+	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/web"
 )
 
 func TestWaitingGuidanceInStandaloneAndConnectedCLI(t *testing.T) {

@@ -4,9 +4,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/routine"
-	"github.com/imos/lacia/internal/schedule"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/routine"
+	"github.com/imos/lacia-system/internal/schedule"
 )
 
 // syncRoutineDeliveries records only a successful existing text delivery. It

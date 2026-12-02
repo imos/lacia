@@ -2,14 +2,15 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/imos/lacia/internal/login"
-	"github.com/imos/lacia/internal/schedule"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/login"
+	"github.com/imos/lacia-system/internal/schedule"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 func TestAgentUsesTheConfiguredScheduleLoginAndConversation(t *testing.T) {
@@ -98,20 +99,33 @@ func TestVerifiedWebInputUsesNormalDeviceLaunch(t *testing.T) {
 	t.Setenv("SCHEDULE_TEST_STARTS", log)
 	script := filepath.Join(t.TempDir(), "codex")
 	body := `#!/bin/sh
-cat >"$SCHEDULE_TEST_STARTS.stdin"
 if [ -n "$LACIA_CHAT_REFERENCE" ]; then
 	cat "$LACIA_CHAT_REFERENCE" >"$SCHEDULE_TEST_STARTS.reference" || exit 94
 	printf '%s' "$LACIA_CHAT_REFERENCE" >"$SCHEDULE_TEST_STARTS.reference-path"
 fi
 while [ "$#" -gt 0 ]; do
 	case "$1" in
+		app-server) interactive=yes; printf '%s\n' "$1" >>"$SCHEDULE_TEST_STARTS.options" ;;
 		--output-last-message) out=$2; shift ;;
 		developer_instructions=*) printf '%s' "$1" >"$SCHEDULE_TEST_STARTS.instructions" ;;
 		*) printf '%s\n' "$1" >>"$SCHEDULE_TEST_STARTS.options" ;;
 	esac
 	shift
 done
-printf 'reply' >"$out"
+if [ "$interactive" = yes ]; then
+	read -r initialize
+	printf '%s\n' '{"id":1,"result":{}}'
+	read -r initialized
+	read -r thread
+	printf '%s\n' '{"id":2,"result":{"thread":{"id":"fixture-thread"}}}'
+	read -r turn
+	printf '%s' "$turn" >"$SCHEDULE_TEST_STARTS.stdin"
+	printf '%s\n' '{"method":"item/completed","params":{"threadId":"fixture-thread","item":{"type":"agentMessage","text":"reply"}}}'
+	printf '%s\n' '{"method":"turn/completed","params":{"threadId":"fixture-thread","turn":{"status":"completed"}}}'
+else
+	cat >"$SCHEDULE_TEST_STARTS.stdin"
+	printf 'reply' >"$out"
+fi
 `
 	if err := os.WriteFile(script, []byte(body), 0700); err != nil {
 		t.Fatal(err)
@@ -135,7 +149,18 @@ printf 'reply' >"$out"
 			}
 			return string(data)
 		}
-		return read(".stdin"), read(".instructions"), read(".options")
+		input := read(".stdin")
+		if e.OwnerInput != "" {
+			var wire struct {
+				Method string
+				Params struct{ Input []struct{ Text string } }
+			}
+			if err := json.Unmarshal([]byte(input), &wire); err != nil || wire.Method != "turn/start" || len(wire.Params.Input) != 1 {
+				t.Fatalf("対話用の入力 %q: %v", input, err)
+			}
+			input = wire.Params.Input[0].Text
+		}
+		return input, read(".instructions"), read(".options")
 	}
 	e := schedule.Execution{ID: "one", Kind: "codex", Job: schedule.Job{Side: true}, Request: "chat-one"}
 	_, baseInstructions, baseOptions := run(e, "従来の依頼の文章")
@@ -149,6 +174,18 @@ printf 'reply' >"$out"
 		!strings.Contains(instructions, "Webの受付で"+task.DefaultOwner+"の入力") {
 		t.Fatal("本人の原文または受付経路を、端末の所定の入力に渡せませんでした")
 	}
+	for _, want := range []string{
+		"Webから届いたという理由で許可を聞き直さず",
+		"端末で決められたブラウザーの手順に従って",
+		"その画面での承認を待ちます",
+		"拒否された操作は止め",
+		"確認できた範囲、実行していない操作",
+		"承認後は元のWeb画面で同じ用件の続きを頼める",
+	} {
+		if !strings.Contains(instructions, want) || strings.Contains(baseInstructions, want) {
+			t.Errorf("本人の原文を端末で扱うための案内 %q が正しく渡されませんでした", want)
+		}
+	}
 	got, err := os.ReadFile(log + ".reference")
 	if err != nil || string(got) != reference {
 		t.Fatalf("参考資料: %q, %v", got, err)
@@ -160,8 +197,16 @@ printf 'reply' >"$out"
 	if _, err := os.Stat(string(path)); !os.IsNotExist(err) {
 		t.Fatalf("終了後の参考資料: %v", err)
 	}
-	if options != baseOptions || !strings.Contains(options, "sandbox_mode=test-config") {
-		t.Fatal("本人確認によって、端末の通常の実行オプションが変わりました")
+	for _, args := range []string{baseOptions, options} {
+		for _, want := range []string{"sandbox_mode=test-config", "features.memories=false", "memories.generate_memories=false"} {
+			if !strings.Contains(args, want) {
+				t.Fatalf("端末の起動オプションに %q がありません: %q", want, args)
+			}
+		}
+	}
+	if !strings.Contains(options, "app-server\n--listen\nstdio://\n") ||
+		!strings.Contains(baseOptions, "exec\n") {
+		t.Fatalf("本人確認済みのWeb依頼だけを対話起動に切り替えていません: %q, %q", options, baseOptions)
 	}
 	config := filepath.Join(root, task.ConfigFile)
 	if err := os.MkdirAll(filepath.Dir(config), 0700); err != nil {
@@ -171,8 +216,8 @@ printf 'reply' >"$out"
 		if err := os.WriteFile(config, []byte(`{"user":"`+owner+`"}`), 0600); err != nil {
 			t.Fatal(err)
 		}
-		stdin, instructions, options := run(e, source)
-		if stdin != source || options != baseOptions || strings.Contains(instructions, "ご本人") ||
+		stdin, instructions, namedOptions := run(e, source)
+		if stdin != source || namedOptions != options || strings.Contains(instructions, "ご本人") ||
 			!strings.Contains(instructions, "Webの受付で"+owner+"の入力") ||
 			!strings.Contains(instructions, "ローカルで"+owner+"から直接受けた依頼") {
 			t.Fatalf("受付経路の説明に対象の記録の呼び名 %q が使われていません", owner)

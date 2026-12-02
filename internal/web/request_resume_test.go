@@ -11,8 +11,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 func TestRequestResumeAPI(t *testing.T) {

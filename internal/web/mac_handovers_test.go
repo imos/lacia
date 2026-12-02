@@ -10,9 +10,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/imos/lacia/internal/caller"
-	"github.com/imos/lacia/internal/handover"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/caller"
+	"github.com/imos/lacia-system/internal/handover"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 var otherMacCodex = caller.Caller{Place: "local", Host: "mac", Agents: []caller.Agent{{Kind: caller.Codex, PID: 31, Session: "other-codex-thread"}}}
@@ -87,7 +87,7 @@ func TestMacHandoverRecoversFromLostReceiptSave(t *testing.T) {
 	id := addMacHandover(t, h, macClaude, "local-codex", "")
 	item, _ := s.Handovers.Get(id)
 	// The task write succeeded, but the server stopped before the receipt write.
-	if _, _, err := store.ClaimHandover("T1001", task.Owner{Label: "local-codex", Session: macCodex.Key()}, "local-codex", id, item.OwnerChanges); err != nil {
+	if _, _, err := store.ClaimHandover("T1001", task.Owner{Label: "local-codex", Session: macCodex.Key()}, item.FromKey, "local-codex", id, item.OwnerChanges); err != nil {
 		t.Fatal(err)
 	}
 	if code := status(h, otherMacCodex, "/api/handovers/"+id, `{"ack":true}`); code != http.StatusConflict {
@@ -112,7 +112,7 @@ func TestMacHandoverRecoversWhenOnlyTaskWriteSurvives(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner := task.Owner{Label: "local-codex", Session: macCodex.Key()}
-	if _, _, err := store.ClaimHandover("T1001", owner, "local-codex", id, item.OwnerChanges); err != nil {
+	if _, _, err := store.ClaimHandover("T1001", owner, item.FromKey, "local-codex", id, item.OwnerChanges); err != nil {
 		t.Fatal(err)
 	}
 	// Reproduce interruption after task.md was replaced and before its

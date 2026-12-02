@@ -18,9 +18,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imos/lacia/internal/effect/network"
-	"github.com/imos/lacia/internal/effect/program"
-	"github.com/imos/lacia/internal/request"
+	"github.com/imos/lacia-system/internal/effect/network"
+	"github.com/imos/lacia-system/internal/effect/program"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/routine"
 	"golang.org/x/sys/unix"
 )
 
@@ -34,11 +35,13 @@ type WorkerConfig struct {
 	AuthCheck  []string `json:"auth_check,omitempty"`
 }
 type workerRun struct {
-	Claim     string    `json:"claim"`
-	Execution Execution `json:"execution"`
-	Phase     string    `json:"phase"`
-	Result    Result    `json:"result"`
-	Unknown   bool      `json:"unknown,omitempty"`
+	Claim          string          `json:"claim"`
+	Execution      Execution       `json:"execution"`
+	Phase          string          `json:"phase"`
+	Result         Result          `json:"result"`
+	Unknown        bool            `json:"unknown,omitempty"`
+	LocalReport    *routine.Result `json:"local_report,omitempty"`
+	FromLocalCheck bool            `json:"from_local_check,omitempty"`
 }
 type workerState struct {
 	Runs   map[string]workerRun `json:"runs"`
@@ -51,6 +54,10 @@ type Worker struct {
 	Client *http.Client
 	// Available guards the local forwarding port while it is down.
 	Available func() bool
+	// PrepareLocal runs configured checks before connecting. LocalResult reuses
+	// a saved result when the server subsequently offers the corresponding run.
+	PrepareLocal func(context.Context) error
+	LocalResult  func(Execution) (Result, *routine.Result, error)
 	// RunConversation receives the stored routing and the prepared request.
 	SelectProfile   func(Execution) (profile, login string, err error)
 	RunConversation func(context.Context, Execution, string) (string, error)
@@ -146,7 +153,7 @@ func (w *Worker) call(ctx context.Context, path string, in, out any) error {
 		return errWorkerAuth
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("予約を管理するサーバーがHTTP %dを返しました", resp.StatusCode)
+		return workerHTTPError(resp.StatusCode)
 	}
 	if out != nil {
 		return json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(out)
@@ -155,6 +162,12 @@ func (w *Worker) call(ctx context.Context, path string, in, out any) error {
 }
 
 var errWorkerAuth = errors.New("端末の認証を待っています")
+
+type workerHTTPError int
+
+func (status workerHTTPError) Error() string {
+	return fmt.Sprintf("予約を管理するサーバーがHTTP %dを返しました", int(status))
+}
 
 func (w *Worker) Validate() error {
 	u, err := url.Parse(w.Config.URL)
@@ -258,6 +271,11 @@ func (w *Worker) Tick(ctx context.Context) error {
 	if failed != nil {
 		return failed
 	}
+	if w.PrepareLocal != nil {
+		if err := w.PrepareLocal(ctx); err != nil {
+			slog.Warn("local schedule check", "error", err)
+		}
+	}
 	ready, err := w.authenticated(ctx)
 	if err != nil || !ready {
 		return err
@@ -333,8 +351,26 @@ func (w *Worker) deliver(ctx context.Context) error {
 	}
 	w.mu.Unlock()
 	for id, r := range finished {
-		if err := w.call(ctx, "/"+id+"/finish", FinishRequest{Claim: r.Claim, Result: r.Result, Unknown: r.Unknown}, nil); err != nil {
-			return w.connectionError(err)
+		if err := w.call(ctx, "/"+id+"/finish", FinishRequest{Claim: r.Claim, Result: r.Result, Unknown: r.Unknown, LocalReport: r.LocalReport}, nil); err != nil {
+			switch {
+			case r.LocalReport != nil && errors.Is(err, workerHTTPError(http.StatusUnprocessableEntity)):
+				// The account and claim were valid, but this check cannot be
+				// imported. Close it as failed using the regular finish path.
+				r.Result = Result{Device: r.Result.Device, Profile: r.Result.Profile, Settled: true, Failed: true, Finished: time.Now(),
+					Error: "Macで保存した認証確認の時刻または確認範囲を受け付けられませんでした。"}
+				r.LocalReport = nil
+			case (r.LocalReport != nil || r.FromLocalCheck) && errors.Is(err, workerHTTPError(http.StatusConflict)):
+				// A different claim or a removed occurrence cannot be fixed by
+				// replaying indefinitely. Keep the local result for inspection.
+				r.Phase = "report_rejected"
+			default:
+				return w.connectionError(err)
+			}
+			slog.Warn("offline schedule result rejected", "id", id, "error", err)
+			if err := w.setRun(id, r); err != nil {
+				return err
+			}
+			continue
 		}
 		r.Phase = "acknowledged"
 		if err := w.setRun(id, r); err != nil {
@@ -366,8 +402,22 @@ func (w *Worker) begin(ctx context.Context, e Execution) error {
 			return err
 		}
 	}
+	var local Result
+	var localReport *routine.Result
+	if w.LocalResult != nil {
+		var err error
+		local, localReport, err = w.LocalResult(e)
+		if err != nil {
+			return err
+		}
+	}
 	if err := w.call(ctx, "/"+e.ID+"/start", StartRequest{Claim: r.Claim}, nil); err != nil {
 		return w.connectionError(err)
+	}
+	if localReport != nil {
+		local.Device = w.Config.Device
+		r.Phase, r.Result, r.LocalReport, r.FromLocalCheck = "finished", local, localReport, true
+		return w.setRun(e.ID, r)
 	}
 	profile, loginName := "", ""
 	var selectionErr error
@@ -397,10 +447,14 @@ func (w *Worker) converse(ctx context.Context, e Execution, r workerRun, selecti
 	if err != nil {
 		r.Result.Error = "端末の実行コマンドが正常に終わりませんでした。端末の記録を確かめてください。"
 	}
+	var visible interface{ VisibleMessage() string }
 	if selectionErr != nil {
 		r.Result.Error = selectionErr.Error()
+	} else if errors.As(err, &visible) {
+		r.Result.Error = visible.VisibleMessage()
+		slog.Warn("device conversation stopped", "id", e.ID, "detail", r.Result.Error)
 	}
-	if ctx.Err() != nil {
+	if ctx.Err() != nil || errors.Is(err, request.ErrUncertain) {
 		r.Unknown = true
 	}
 	w.mu.Lock()
@@ -448,7 +502,8 @@ type StartRequest struct {
 }
 
 type FinishRequest struct {
-	Claim   string `json:"claim"`
-	Result  Result `json:"result"`
-	Unknown bool   `json:"unknown"`
+	Claim       string          `json:"claim"`
+	Result      Result          `json:"result"`
+	Unknown     bool            `json:"unknown"`
+	LocalReport *routine.Result `json:"local_report,omitempty"`
 }

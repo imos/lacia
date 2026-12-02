@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/routine"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/routine"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 var ErrRoutineReport = errors.New("この定期タスクの実行回に結果を保存できません")

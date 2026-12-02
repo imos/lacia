@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imos/lacia/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/effect/disk"
 )
 
 // Store is the in-memory index of every task under a repository root. The
@@ -607,6 +607,7 @@ func changeStatus(doc *Doc, now time.Time, old, status Status, actor, note strin
 	doc.Set("owner_session", "")
 	if status.Closed() {
 		doc.Set("done", now.Format(time.DateOnly))
+		setKeeper(doc, Owner{})
 	} else {
 		doc.Set("done", "")
 	}
@@ -656,6 +657,9 @@ func (s *Store) HandoverCheckpoint(ref, sender string) (int, error) {
 	if current.Status.Closed() {
 		return 0, ErrHandoverClosed
 	}
+	if current.KeeperSession != "" && current.KeeperSession != sender {
+		return 0, ErrTaken
+	}
 	if current.OwnerSession != "" && current.OwnerSession != sender {
 		return 0, errors.New("このタスクは別の会話が進めています。作業の引き継ぎは、いまの担当から申し送ってください")
 	}
@@ -666,7 +670,7 @@ func (s *Store) HandoverCheckpoint(ref, sender string) (int, error) {
 // ClaimHandover checks for conflicting updates under the same task lock as
 // the claim. The task keeps the handover ID alongside its owner so the same
 // conversation can repair a receipt after an interruption between writes.
-func (s *Store) ClaimHandover(ref string, owner Owner, actor, id string, checkpoint *int) (Task, bool, error) {
+func (s *Store) ClaimHandover(ref string, owner Owner, from, actor, id string, checkpoint *int) (Task, bool, error) {
 	if owner.Label == "" || owner.Session == "" {
 		return Task{}, false, errors.New("受け取る会話が分かりません")
 	}
@@ -698,6 +702,9 @@ func (s *Store) ClaimHandover(ref string, owner Owner, actor, id string, checkpo
 		}
 		if checkpoint != nil && *checkpoint != n {
 			return Event{}, ErrHandoverChanged
+		}
+		if keeper := doc.Get("keeper_session"); keeper != "" && keeper != owner.Session && keeper != from {
+			return Event{}, ErrTaken
 		}
 		if status == Doing && doc.Get("owner_session") != "" {
 			return Event{}, ErrHandoverBusy
@@ -748,6 +755,10 @@ func claim(doc *Doc, owner Owner, actor, note string) Event {
 	default:
 		e.Type, e.Previous = EventClaimed, before
 		e.Text = fmt.Sprintf("担当を%sから%sに替えました。", before, owner.Label)
+	}
+	if keeper := doc.Get("keeper"); keeper != "" && doc.Get("keeper_session") != owner.Session {
+		setKeeper(doc, owner)
+		e.Text += fmt.Sprintf("受け持ちも%sから%sに替えました。", keeper, owner.Label)
 	}
 	return e
 }
@@ -1141,7 +1152,7 @@ func (s *Store) updateThen(ref string, change func(*Doc, time.Time) (Event, erro
 		return Task{}, false, fmt.Errorf("%s: %w", current.Dir, err)
 	}
 	now := s.now().In(s.Location())
-	before := Status(doc.Get("status"))
+	before, bodyBefore := Status(doc.Get("status")), doc.Body
 	ownerBefore, handoverBefore := doc.Get("owner_session"), doc.Get(ownerHandoverField)
 	entry, err := change(&doc, now)
 	if err != nil {
@@ -1169,6 +1180,13 @@ func (s *Store) updateThen(ref string, change func(*Doc, time.Time) (Event, erro
 			// The task must not disappear from its list if its update
 			// could not be recorded, for example when it waits again.
 			return Task{}, false, errors.Join(err, s.records.WriteFileNoSync(name, data, 0o644))
+		}
+		if !current.Routine {
+			for _, e := range droppedEvents(bodyBefore, doc.Body, entry.By) {
+				if err := s.record(current.Dir, now, e); err != nil {
+					return Task{}, false, err
+				}
+			}
 		}
 		// The history keeps the body as it stood when the work changed hands,
 		// so that what a conversation left can be read later.

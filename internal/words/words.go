@@ -9,8 +9,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/imos/lacia/internal/mdlink"
-	"github.com/imos/lacia/internal/rules/docs"
+	"github.com/imos/lacia-system/internal/mdlink"
+	"github.com/imos/lacia-system/internal/rules/docs"
 )
 
 const (

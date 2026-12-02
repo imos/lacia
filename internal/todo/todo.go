@@ -10,11 +10,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/handover"
-	"github.com/imos/lacia/internal/project"
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/task"
-	"github.com/imos/lacia/internal/wait"
+	"github.com/imos/lacia-system/internal/handover"
+	"github.com/imos/lacia-system/internal/project"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/wait"
 )
 
 var link = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
@@ -75,6 +75,9 @@ func render(store *task.Store, now time.Time, waits map[string]wait.TaskWaits, a
 				}
 				if t.Status == task.Doing && t.Owner != "" {
 					line += "（担当 " + t.Owner + "）"
+				}
+				if t.Keeper != "" {
+					line += "（受け持ち " + t.Keeper + "）"
 				}
 				if t.Due != "" {
 					line += "（期限 " + t.Due + "）"

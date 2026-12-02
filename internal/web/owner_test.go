@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imos/lacia/internal/caller"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/caller"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // as sends a JSON request the way the lacia command does from inside the

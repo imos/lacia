@@ -4,8 +4,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/imos/lacia/internal/caller"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/caller"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // For a kind-only handover, prefer the configured local destination

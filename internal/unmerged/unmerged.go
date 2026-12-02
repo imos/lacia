@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/imos/lacia/internal/effect/program"
+	"github.com/imos/lacia-system/internal/effect/program"
 )
 
 // maxDepth is how far below the task's directory a checkout is looked for.

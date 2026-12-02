@@ -16,7 +16,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imos/lacia/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/effect/disk"
 )
 
 // Defaults for Log. Both can be changed where the server is started.

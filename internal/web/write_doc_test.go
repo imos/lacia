@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imos/lacia/internal/caller"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/caller"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 func putDoc(h http.Handler, who caller.Caller, target, body string) (int, map[string]any) {

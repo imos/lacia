@@ -5,7 +5,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/imos/lacia/internal/schedule"
+	"github.com/imos/lacia-system/internal/schedule"
 )
 
 // redirectLegacySchedule preserves saved links and history month filters.

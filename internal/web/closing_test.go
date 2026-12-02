@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 const closingNext = "表示を直して、本番に反映しました。結果のページで見ていただけます。"

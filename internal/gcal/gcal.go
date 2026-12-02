@@ -24,10 +24,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imos/lacia/internal/calendar"
-	"github.com/imos/lacia/internal/effect/disk"
-	"github.com/imos/lacia/internal/effect/network"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/calendar"
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/effect/network"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // Scope is the permission requested by default: read events, change nothing.

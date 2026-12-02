@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/codex"
-	"github.com/imos/lacia/internal/request"
+	"github.com/imos/lacia-system/internal/codex"
+	"github.com/imos/lacia-system/internal/request"
 )
 
 type recordedSend struct{ channel, key, text string }
@@ -74,6 +74,44 @@ func TestChildRepliesKeepOriginalDestination(t *testing.T) {
 				t.Fatalf("wrong route: %+v", bot.sent)
 			}
 		})
+	}
+}
+
+// Where the conversation decides whether to post, only what follows the mark
+// reaches the channel, and the notice of work it handed on is held to the
+// same rule.
+func TestChosenReplyIsPostedOnlyBelowTheMark(t *testing.T) {
+	q, err := request.Open(testDir(t, t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bot := &recordingDiscord{}
+	deliver := func(id, reply string) request.Request {
+		r, _ := q.Resolve(id, request.Done, reply, "", false)
+		deliverDiscord(context.Background(), bot, q, r)
+		r, _ = q.Get(id)
+		return r
+	}
+	q.Add(request.Request{ID: "inbox-m-asks", Text: "PDFをお送りください。", ReplyTo: "discord:300", DiscordChosenReply: true})
+	if r := deliver("inbox-m-asks", "だれに宛てたPDFなのかが分かりません。教えてください。"); r.Delivery != "silent" || len(bot.sent) != 0 {
+		t.Fatalf("a reply without the mark was posted: %+v %+v", r, bot.sent)
+	}
+	parent, _, _ := q.Add(request.Request{ID: "inbox-m-posts", Text: "PDFをお送りください。", ReplyTo: "discord:300", DiscordChosenReply: true})
+	if r := deliver(parent.ID, "お送りしました。\n[discord-reply]\nしおりをお送りします。"); r.Delivery != "sent" || len(bot.sent) != 1 || bot.sent[0] != (recordedSend{"300", parent.ID, "しおりをお送りします。"}) {
+		t.Fatalf("posted %+v %+v", r, bot.sent)
+	}
+	enqueueChild(q, codex.Child{ThreadID: "worker", TurnID: "turn", OriginTurnID: "turn", RequestID: parent.ID, Kind: "completed"})
+	var child request.Request
+	for _, r := range q.Recent(0, "", true) {
+		if r.ParentID == parent.ID {
+			child = r
+		}
+	}
+	if !child.DiscordChosenReply || child.ReplyTo != parent.ReplyTo {
+		t.Fatalf("the notice lost the choice: %+v", child)
+	}
+	if r := deliver(child.ID, "調べ終えました。仕事モードへの控えです。"); r.Delivery != "silent" || len(bot.sent) != 1 {
+		t.Fatalf("the notice was posted without the mark: %+v %+v", r, bot.sent)
 	}
 }
 

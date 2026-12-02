@@ -3,11 +3,12 @@
 # make install builds the binary with the Go of this machine and hands it to
 # lacia setup, which puts it in place. lacia update runs the same target again.
 #
-# make dist builds what a release carries: a binary for each platform and
-# SHA256SUMS. The release workflow runs it on a tag; anyone can run it on a
-# clean clone of the same tag and compare SHA256SUMS with the release, as
-# the build depends only on the commit, the version and the Go of the
-# toolchain line of go.mod.
+# make dist builds what a release carries: a binary for each platform, the
+# list of releases an installed lacia reads to tell its owner of an update
+# (lacia-releases.json, made from docs/releases), and SHA256SUMS. The release
+# workflow runs it on a tag; anyone can run it on a clean clone of the same
+# tag and compare SHA256SUMS with the release, as the build depends only on
+# the commit, the version and the Go of the toolchain line of go.mod.
 #
 # make verify does that comparison on a clone of the public repository with
 # a version tag checked out: it runs make dist, compares SHA256SUMS with the
@@ -17,7 +18,7 @@
 .PHONY: install dist verify test
 
 # The repository whose releases make verify compares with.
-REPO := imos/lacia
+REPO := imos/lacia-system
 
 # The Go of a release. GOTOOLCHAIN makes the go command fetch it when the Go
 # of this machine is another version.
@@ -34,6 +35,7 @@ dist:
 	@case "$(VERSION)" in v[0-9]*) ;; *) echo "VERSIONに、v0.1.0のようなバージョンを指定してください。"; exit 1;; esac
 	@test -z "$$(git status --porcelain)" || { echo "コミットしていない変更があります。リリースのビルドは、変更のないクローンで行います。"; exit 1; }
 	@set -e; rm -rf dist; mkdir dist; \
+	GOTOOLCHAIN=$(TOOLCHAIN) go run ./tools/releases -version "$(VERSION)" > dist/lacia-releases.json; \
 	for p in $(PLATFORMS); do \
 		GOTOOLCHAIN=$(TOOLCHAIN) CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} \
 			go build -trimpath -buildvcs=true -ldflags "-X main.release=$(VERSION)" -o "dist/lacia-$${p%/*}-$${p#*/}" ./cmd/lacia; \

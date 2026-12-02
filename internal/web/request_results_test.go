@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imos/lacia/internal/request"
+	"github.com/imos/lacia-system/internal/request"
 )
 
 func TestRequestResultAppearsOnTaskPage(t *testing.T) {

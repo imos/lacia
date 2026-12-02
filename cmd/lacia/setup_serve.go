@@ -13,9 +13,9 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/imos/lacia/internal/effect/disk"
-	"github.com/imos/lacia/internal/effect/program"
-	"github.com/imos/lacia/internal/home"
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/effect/program"
+	"github.com/imos/lacia-system/internal/home"
 )
 
 // serveLabel names the definition that starts the server at login. The
@@ -92,7 +92,10 @@ func loaded(ctx context.Context, label string) bool {
 // keepServing registers the server to start at login, or takes the
 // registration away. A server already running is asked to restart once it
 // is idle when the binary was replaced; one that is registered anew is
-// waited for, so that the page opened next answers.
+// waited for, so that the page opened next answers. An update, which only
+// replaces the binary of a machine set up before, adds no registration: an
+// owner who chose to start the server another way, or a machine that only
+// uses the commands, would otherwise get one with every update.
 func keepServing(ctx context.Context, c *serveConfig, bin string, autostart, replaced bool) error {
 	label := serveLabel()
 	if runtime.GOOS != "darwin" {
@@ -105,6 +108,10 @@ func keepServing(ctx context.Context, c *serveConfig, bin string, autostart, rep
 	}
 	if !autostart {
 		return stopServing(ctx, label)
+	}
+	if replaced && existing == nil && !loaded(ctx, label) {
+		fmt.Println("ログインのときにサーバーを起動する登録は、ありません。更新では登録を足さないので、そのままにしました。登録するときは、lacia setupを実行してください。")
+		return nil
 	}
 	tools, err := disk.OpenTools(home.Dir(os.Getenv))
 	if err != nil {

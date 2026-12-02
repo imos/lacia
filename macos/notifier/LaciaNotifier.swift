@@ -3,6 +3,8 @@ import UserNotifications
 import EventKit
 import CryptoKit
 import Darwin
+import LocalAuthentication
+import SystemConfiguration
 
 struct Notice: Codable {
     var id: String
@@ -20,6 +22,7 @@ struct SyncReview: Decodable, Equatable {
 struct ManifestHealth: Decodable {
     var calendar: String
     var transport: String
+    var work_connection: String? = nil
     var sync: String?
     var sync_review: [SyncReview]?
     var checked_at: Double? = nil
@@ -114,7 +117,7 @@ func manifestNotices(_ manifest: Manifest?, config: Config, fresh: Bool) -> [Not
     return manifest.notices.filter { notice in
         switch notice.kind {
         case "task": return true
-        case "sync": return fresh
+        case "sync", "work-auth": return fresh
         default: return config.meeting_notifications && ["snapshot", "linked"].contains(config.meeting_source)
         }
     }
@@ -219,6 +222,7 @@ final class App: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelega
     var timer: Timer?
     var statusItem: NSStatusItem?
     var syncStatusItem: NSMenuItem?
+    var workConnectionItem: NSMenuItem?
     var syncReviewItem: NSMenuItem?
     var syncReviews: [SyncReview] = []
     var busy = false
@@ -305,6 +309,10 @@ final class App: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelega
         let status = NSMenuItem(title: "タスクの同期状況を確認しています", action: nil, keyEquivalent: "")
         menu.addItem(status)
         syncStatusItem = status
+        let connection = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        connection.isHidden = true
+        menu.addItem(connection)
+        workConnectionItem = connection
         let review = NSMenuItem(title: "別の場所へ移した変更（要確認）", action: nil, keyEquivalent: "")
         review.isHidden = true
         menu.addItem(review)
@@ -367,6 +375,9 @@ final class App: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelega
         process.executableURL = URL(fileURLWithPath: cfg.lacia)
         process.arguments = ["agent", "--config", configURL.path, "--state", directory.path,
                              "--parent-pid", String(getpid())]
+        if let helper = Bundle.main.executablePath {
+            process.arguments?.append(contentsOf: ["--approval-ui", helper])
+        }
         process.standardOutput = FileHandle.nullDevice; process.standardError = FileHandle.nullDevice
         do { try process.run(); worker = process } catch { worker = nil }
     }
@@ -415,6 +426,10 @@ final class App: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelega
         let (manifest, manifestFresh) = readManifest(now: now)
         let manifestAvailable = canReconcileManifest(manifest, fresh: manifestFresh)
         updateSyncMenu(manifest?.health, fresh: manifestFresh, repo: cfg.tasks_repo)
+        let workConnection = manifestFresh ? workConnectionLabel(manifest?.health?.work_connection) : nil
+        workConnectionItem?.isHidden = workConnection == nil
+        workConnectionItem?.title = workConnection ?? ""
+
         var notices = manifestNotices(manifest, config: cfg, fresh: manifestFresh)
         if cfg.meeting_source != "eventkit" {
             meetingPlan = meetingDeliveryPlan(manifest, config: cfg, fresh: manifestFresh, saved: meetingPlan, now: now)
@@ -434,6 +449,7 @@ final class App: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelega
                 unavailablePrefixes.append("meeting-")
             }
             if !manifestFresh || manifest?.health?.sync == nil { unavailablePrefixes.append("sync-") }
+            if !manifestFresh { unavailablePrefixes.append("work-auth-") }
             if cfg.meeting_notifications && cfg.meeting_source == "eventkit" {
                 if let currentMeetings = meetings(cfg, now) { notices += currentMeetings }
                 else { unavailablePrefixes.append("meeting-ek-") }
@@ -458,6 +474,9 @@ final class App: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelega
                     }
                     let wanted = proposed.filter { cancellations[$0.key] == nil }
                     let plan = repairPlan(wanted: wanted, pending: pendingNotices, now: now, unavailable: unavailablePrefixes)
+                    if manifestFresh, manifest?.health?.transport == "ok", manifest?.health?.work_connection == nil {
+                        self.center.removeDeliveredNotifications(withIdentifiers: self.ledger.keys.filter { $0.hasPrefix("work-auth-") })
+                    }
                     var cancelled: [String] = []
                     if cancellationsChanged || now - self.lastCancellationAttempt >= 30 || now < self.lastCancellationAttempt {
                         self.lastCancellationAttempt = now
@@ -565,7 +584,140 @@ final class App: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelega
         if lockFD >= 0 { close(lockFD) }
     }
 }
+struct DeviceApproval: Decodable {
+    let request: String
+    let origin: String
+}
+
+func readApproval() -> DeviceApproval? {
+    let bytes = FileHandle.standardInput.readData(ofLength: 1025)
+    guard bytes.count <= 1024,
+          let input = try? JSONDecoder().decode(DeviceApproval.self, from: bytes),
+          input.request.range(of: #"^(r[0-9]{8}-[0-9]{6}-[a-f0-9]{12}|chat-[A-Za-z0-9-]{8,64})$"#, options: .regularExpression) != nil,
+          input.origin.range(of: #"^https?://[a-z0-9.-]{1,253}(:[0-9]{1,5})?$"#, options: .regularExpression) != nil else { return nil }
+    return input
+}
+
+func workSSOConsole() -> Bool {
+    var consoleID: uid_t = 0
+    guard SCDynamicStoreCopyConsoleUser(nil, &consoleID, nil) != nil,
+          consoleID != 0, consoleID == getuid() else { return false }
+    let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+    guard session?["kCGSSessionOnConsoleKey"] as? Bool == true,
+          session?["CGSSessionScreenIsLocked"] as? Bool != true else { return false }
+    return true
+}
+
+func confirm(_ approval: DeviceApproval) -> Bool {
+    guard workSSOConsole() else { return false }
+    let user = LAContext()
+    user.touchIDAuthenticationAllowableReuseDuration = 0
+    guard user.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { return false }
+
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    let prompt = NSAlert()
+    prompt.messageText = "仕事用Chromeでサイトを開く許可を確認してください"
+    prompt.informativeText = "接続先 \(approval.origin)\n元のWeb依頼ID \(approval.request)\n接続先を確かめ、この1回だけ許可するか決めてください。"
+    prompt.alertStyle = .warning
+    prompt.addButton(withTitle: "中止")
+    let allow = prompt.addButton(withTitle: "この1回だけ許可")
+    allow.keyEquivalent = ""
+    let deadline = Date().addingTimeInterval(90)
+    var dismissed = false
+    let dismiss = {
+        dismissed = true
+        if NSApp.modalWindow != nil { NSApp.abortModal() }
+        user.invalidate()
+    }
+    let stop = Timer(timeInterval: 90, repeats: false) { _ in dismiss() }
+    RunLoop.main.add(stop, forMode: .common)
+    let lock = DistributedNotificationCenter.default().addObserver(forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main) { _ in dismiss() }
+    let resign = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main) { _ in dismiss() }
+    defer {
+        stop.invalidate()
+        DistributedNotificationCenter.default().removeObserver(lock)
+        NSWorkspace.shared.notificationCenter.removeObserver(resign)
+        user.invalidate()
+    }
+    app.activate(ignoringOtherApps: true)
+    guard prompt.runModal() == .alertSecondButtonReturn, !dismissed, Date() < deadline else { return false }
+
+    var approved: Bool?
+    user.localizedCancelTitle = "中止"
+    user.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "表示されたサイトへの接続を、この1回だけ許可します。") { ok, _ in
+        DispatchQueue.main.async { approved = ok }
+    }
+    while approved == nil && !dismissed && Date() < deadline {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    }
+    return approved == true && !dismissed && Date() < deadline
+}
+
+func workConnectionLabel(_ status: String?) -> String? {
+    switch status {
+    case "refresh_rejected": return "仕事用接続の認証情報を更新できません"
+    case "sso_running": return "仕事用Chromeでクラスタの認証を確認しています"
+    case "manual_required": return "クラスタの再認証にはMacでの操作が必要です"
+    case "screen_unavailable": return "Macの画面が使えるときにクラスタを再認証してください"
+    case "cluster_verified": return "クラスタの認証を確認しました。仕事用接続を確かめています"
+    case "cluster_auth": return "クラスタの認証を確認できません"
+    case "permission": return "クラスタへのアクセス権を確認してください"
+    case "tls": return "仕事用接続の証明書または暗号化通信を確認してください"
+    case "network": return "仕事用接続の通信を確認できません"
+    case "configuration": return "Macの仕事用接続設定を確認してください"
+    case "server": return "仕事用サーバーから応答を確認できません"
+    case "state_unavailable": return "Macに保存した再認証の状態を確認できません"
+    case "unknown": return "仕事用レイシアにつながらない原因を確認しています"
+    default: return nil
+    }
+}
+
+func workSSOURLAllowed(_ value: String) -> Bool {
+    guard let url = URLComponents(string: value), url.scheme == "http",
+          ["localhost", "127.0.0.1"].contains(url.host ?? ""),
+          [8000, 18000].contains(url.port ?? 0),
+          ["", "/"].contains(url.percentEncodedPath),
+          url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else { return false }
+    return true
+}
+
+func openWorkSSO(_ value: String, profile: String) -> Bool {
+    guard workSSOConsole(), workSSOURLAllowed(value),
+          profile.range(of: #"^(Default|Profile [1-9][0-9]*)$"#, options: .regularExpression) != nil else { return false }
+    let profileDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Google/Chrome").appendingPathComponent(profile)
+    var directory: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: profileDir.path, isDirectory: &directory), directory.boolValue else { return false }
+    let chrome = Process()
+    chrome.executableURL = URL(fileURLWithPath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+    chrome.arguments = ["--profile-directory=\(profile)", "--new-tab", value]
+    chrome.standardOutput = FileHandle.nullDevice
+    chrome.standardError = FileHandle.nullDevice
+    do { try chrome.run(); return true } catch { return false }
+}
+
+if CommandLine.arguments.dropFirst().elementsEqual(["--work-sso-console"]) {
+    exit(workSSOConsole() ? 0 : 1)
+}
+if let profile = ProcessInfo.processInfo.environment["LACIA_WORK_SSO_PROFILE"] {
+    let args = CommandLine.arguments.dropFirst()
+    exit(args.count == 1 && openWorkSSO(args.first!, profile: profile) ? 0 : 1)
+}
+
+if CommandLine.arguments.dropFirst().elementsEqual(["--device-approval"]) {
+    guard let approval = readApproval() else { exit(2) }
+    print(confirm(approval) ? "accept" : "cancel")
+    exit(0)
+}
+
 if CommandLine.arguments.contains("--self-test") {
+    precondition(workSSOURLAllowed("http://localhost:8000"))
+    precondition(workSSOURLAllowed("http://127.0.0.1:18000/"))
+    precondition(!workSSOURLAllowed("http://localhost:8000/?code=unsafe"))
+    precondition(!workSSOURLAllowed("http://localhost.example.com:8000/"))
+    precondition(!workSSOURLAllowed("http://localhost:8000/other"))
+    precondition(workConnectionLabel("screen_unavailable") != nil && workConnectionLabel(nil) == nil)
+
     precondition(siteAllows(URL(string: defaultSite + "/tasks/T1001")!, site: nil))
     precondition(!siteAllows(URL(string: "https://example.com/")!, site: nil))
     precondition(!siteAllows(URL(string: defaultSite + "/?a=1")!, site: ""))

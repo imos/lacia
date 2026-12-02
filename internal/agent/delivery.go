@@ -12,8 +12,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/imos/lacia/internal/handover"
-	"github.com/imos/lacia/internal/wait"
+	"github.com/imos/lacia-system/internal/handover"
+	"github.com/imos/lacia-system/internal/wait"
 )
 
 type deliveryAttempt struct {

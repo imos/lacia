@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/imos/lacia/internal/words"
+	"github.com/imos/lacia-system/internal/words"
 )
 
 // runWords shows where the words of the list (lacia rules words) are.

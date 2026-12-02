@@ -3,6 +3,7 @@ package schedule
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -142,7 +143,7 @@ func workerServer(t *testing.T, d *Dispatch, dropFinish *bool) *httptest.Server 
 		case strings.HasSuffix(r.URL.Path, "/finish"):
 			var in FinishRequest
 			json.NewDecoder(r.Body).Decode(&in)
-			err = d.Finish("desk", run, in.Claim, in.Result, in.Unknown)
+			err = d.FinishWorker("desk", run, in)
 			if *dropFinish {
 				*dropFinish = false
 				w.WriteHeader(503)
@@ -150,6 +151,10 @@ func workerServer(t *testing.T, d *Dispatch, dropFinish *bool) *httptest.Server 
 			}
 		default:
 			t.Errorf("unexpected URL %s", r.URL.Path)
+		}
+		if errors.Is(err, ErrRoutineReport) {
+			w.WriteHeader(422)
+			return
 		}
 		if err != nil {
 			w.WriteHeader(409)

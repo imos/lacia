@@ -11,7 +11,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/imos/lacia/internal/effect/network"
+	"github.com/imos/lacia-system/internal/effect/network"
 )
 
 // client is a minimal JSON-RPC peer: numbered requests, and a callback for

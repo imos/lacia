@@ -5,9 +5,9 @@ import (
 	"sort"
 	"time"
 
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/schedule"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/schedule"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 type routineExecutionView struct {

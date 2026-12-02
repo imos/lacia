@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imos/lacia/internal/codex"
-	"github.com/imos/lacia/internal/discord"
-	"github.com/imos/lacia/internal/request"
+	"github.com/imos/lacia-system/internal/codex"
+	"github.com/imos/lacia-system/internal/discord"
+	"github.com/imos/lacia-system/internal/request"
 )
 
 type historyFixture struct {

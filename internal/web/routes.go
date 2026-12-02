@@ -12,12 +12,12 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/imos/lacia/internal/calendar"
-	"github.com/imos/lacia/internal/caller"
-	"github.com/imos/lacia/internal/project"
-	"github.com/imos/lacia/internal/routine"
-	"github.com/imos/lacia/internal/schedule"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/calendar"
+	"github.com/imos/lacia-system/internal/caller"
+	"github.com/imos/lacia-system/internal/project"
+	"github.com/imos/lacia-system/internal/routine"
+	"github.com/imos/lacia-system/internal/schedule"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 func (s *Server) Handler() (http.Handler, error) {
@@ -141,6 +141,7 @@ func (s *Server) routeTaskPages(mux *http.ServeMux) {
 	mux.HandleFunc("POST /tasks/{id}/status", s.setStatus)
 	mux.HandleFunc("POST /tasks/{id}/upload", s.upload)
 	mux.HandleFunc("POST /tasks/{id}/stored", s.changeStored)
+	mux.HandleFunc("POST /tasks/{id}/unkeep", s.unkeep)
 	mux.HandleFunc("GET /projects", s.projects)
 	mux.HandleFunc("GET /projects/{area}/{slug}", s.project)
 	mux.HandleFunc("POST /projects/{area}/{slug}/move", s.moveInProject)
@@ -187,6 +188,8 @@ func (s *Server) routeRoutines(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/schedule-runs", s.scheduleExecutions)
 	mux.HandleFunc("GET /api/schedule-troubles", s.apiScheduleTroubles)
 	mux.HandleFunc("GET /api/routines/{id}/definition", s.apiRoutineDefinition)
+	mux.HandleFunc("GET /api/routines/{id}/receipts", s.apiRoutineReceipts)
+	mux.HandleFunc("POST /api/routines/{id}/receipts", s.apiCompleteRoutineReceipts)
 	mux.HandleFunc("POST /api/routines/{id}/runs/{run}", s.reportRoutineRun)
 	mux.HandleFunc("GET /api/routine-notices", s.routineNotices)
 	mux.HandleFunc("POST /api/routine-notices/{id}/{sequence}", s.routineNoticeAcknowledged)

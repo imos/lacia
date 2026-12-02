@@ -1,7 +1,7 @@
 package task
 
 import (
-	"github.com/imos/lacia/internal/testrecords"
+	"github.com/imos/lacia-system/internal/testrecords"
 	"os"
 	"path/filepath"
 	"strings"

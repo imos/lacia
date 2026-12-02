@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/imos/lacia/internal/project"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/project"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // plans reads the projects and arranges their tasks. Projects are a

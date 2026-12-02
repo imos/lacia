@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/imos/lacia/internal/rules"
+	"github.com/imos/lacia-system/internal/rules"
 )
 
 func TestRunForBindsChildrenBeforeStartResponse(t *testing.T) {

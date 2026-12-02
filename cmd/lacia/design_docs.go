@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/imos/lacia"
+	"github.com/imos/lacia-system"
 )
 
 func runDesignDocs(args []string) error {

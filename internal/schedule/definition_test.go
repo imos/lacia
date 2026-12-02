@@ -3,13 +3,15 @@ package schedule
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/builtin"
-	"github.com/imos/lacia/internal/routine"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/builtin"
+	"github.com/imos/lacia-system/internal/routine"
+	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/update"
 )
 
 // records writes a repository with the files, named relative to it.
@@ -45,6 +47,12 @@ func onlyJob(t *testing.T, root string) Job {
 }
 
 func TestBuiltinDefinitions(t *testing.T) {
+	// A release build also comes with the check for updates.
+	builtin.Release = "v0.1.0"
+	t.Cleanup(func() { builtin.Release = "" })
+	if ids := builtin.IDs(); !slices.Contains(ids, update.RoutineID) || len(ids) != 3 {
+		t.Fatalf("routines = %v", ids)
+	}
 	for _, id := range builtin.IDs() {
 		if !task.SystemRoutineID(id) {
 			t.Errorf("%s is outside S0001 to S0999", id)
@@ -226,5 +234,22 @@ func TestNotes(t *testing.T) {
 	root = records(t, workRecords, map[string]string{s0002Local: "---\nid: S0002\n---\n"})
 	if notes := Notes(root); len(notes) != 1 || notes[0].Key() != "new:S0003" {
 		t.Errorf("notes = %+v", notes)
+	}
+}
+
+// The server's own work belongs to a routine that comes with lacia and runs
+// on this server: the records can move its time, not send it elsewhere.
+func TestBuiltinExecution(t *testing.T) {
+	const local = "areas/system/routines/S0004/routine.local.md"
+	job := onlyJob(t, records(t, workRecords, map[string]string{local: "---\nid: S0004\ndaily: 09:30\n---\n"}))
+	if job.Err != "" || !job.Builtin || !job.Enabled || job.Daily != "09:30" || job.Output != "matters" {
+		t.Errorf("job = %+v", job)
+	}
+	if job := onlyJob(t, records(t, workRecords, map[string]string{local: "---\nid: S0004\nto: local-codex\n---\n"})); !strings.Contains(job.Err, "execution: builtin") {
+		t.Errorf("sent to a device: %+v", job)
+	}
+	own := Job{ID: "S1001"}
+	if err := parse("---\nid: S1001\ndaily: 09:00\nconversation: side\nexecution: builtin\n---\n\n確かめます。\n", &own); err == nil || own.Builtin {
+		t.Errorf("a routine of the records runs the server's work: %v", err)
 	}
 }

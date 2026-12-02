@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/imos/lacia/internal/notify"
+	"github.com/imos/lacia-system/internal/notify"
 )
 
 func ackRoutineNotices(ctx context.Context, client *http.Client, base string, results []notify.RoutineNotice, manifest notify.Manifest) {

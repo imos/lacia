@@ -3,8 +3,8 @@ package main
 import (
 	"fmt"
 
-	"github.com/imos/lacia/internal/caller"
-	"github.com/imos/lacia/internal/effect/program"
+	"github.com/imos/lacia-system/internal/caller"
+	"github.com/imos/lacia-system/internal/effect/program"
 )
 
 // agentsRecommended is the value of the agents setting for an owner who

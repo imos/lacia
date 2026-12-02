@@ -8,6 +8,13 @@
 
 {{define "history-groups"}}{{range .}}<details class="history-group"><summary>{{.Label}}（{{len .Entries}}件）</summary><ul>{{range .Entries}}<li>{{.Text}}{{if .Body}}<details><summary>このときの本文</summary><article class="markdown">{{.Body}}</article></details>{{end}}</li>{{end}}</ul></details>{{end}}{{end}}
 
+{{define "task-rounds"}}<ul>{{range .}}<li><details><summary>{{.At}}　{{.Summary}}</summary>
+  {{if .Unrevised}}<p class="hint">「今回したこと」が直っていないまま、状態を変えた回です。</p>{{end}}
+  {{if .Report}}<article class="markdown">{{.Report}}</article>{{end}}
+  {{if .Dropped}}<p class="hint">この回に本文から消えた項目</p><ul>{{range .Dropped}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  <details><summary>このときの本文</summary><article class="markdown">{{.Body}}</article></details>
+</details></li>{{end}}</ul>{{end}}
+
 {{define "completion-undo"}}{{with .}}
 <form method="post" action="/tasks/{{.ID}}/status" class="undo">
   {{if .Home}}<input type="hidden" name="back" value="home">{{end}}

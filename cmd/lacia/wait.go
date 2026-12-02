@@ -11,11 +11,11 @@ import (
 	"os"
 	"strings"
 
-	"github.com/imos/lacia/internal/effect/program"
-	"github.com/imos/lacia/internal/handover"
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/task"
-	"github.com/imos/lacia/internal/wait"
+	"github.com/imos/lacia-system/internal/effect/program"
+	"github.com/imos/lacia-system/internal/handover"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/wait"
 )
 
 const waitUsage = `使い方:

@@ -5,11 +5,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/schedule"
-	"github.com/imos/lacia/internal/self"
-	"github.com/imos/lacia/internal/task"
-	"github.com/imos/lacia/internal/web"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/schedule"
+	"github.com/imos/lacia-system/internal/self"
+	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/web"
 )
 
 func TestNightFailureRecordsAndNotices(t *testing.T) {

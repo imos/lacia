@@ -5,7 +5,7 @@ import (
 	"errors"
 	"os"
 
-	"github.com/imos/lacia/internal/rules"
+	"github.com/imos/lacia-system/internal/rules"
 )
 
 type threadRecord struct {

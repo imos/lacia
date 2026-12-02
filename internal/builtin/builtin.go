@@ -8,15 +8,24 @@ import (
 	"io/fs"
 	"strings"
 
-	builtinFiles "github.com/imos/lacia/docs/builtin"
+	builtinFiles "github.com/imos/lacia-system/docs/builtin"
+	"github.com/imos/lacia-system/internal/update"
 )
 
-// IDs lists the routines, in order.
+// Release is the version of a release build, which the command sets as it
+// starts. A build from a clone has none.
+var Release string
+
+// IDs lists the routines this build offers, in order. The check for updates
+// is left out of a build that is no release: it has no version to compare,
+// and the owner is not asked to take in a routine that cannot work.
 func IDs() []string {
 	entries, _ := fs.ReadDir(builtinFiles.Defaults, "defaults/routines")
-	ids := make([]string, len(entries))
-	for i, entry := range entries {
-		ids[i] = strings.TrimSuffix(entry.Name(), ".md")
+	var ids []string
+	for _, entry := range entries {
+		if id := strings.TrimSuffix(entry.Name(), ".md"); id != update.RoutineID || update.Comparable(Release) {
+			ids = append(ids, id)
+		}
 	}
 	return ids
 }

@@ -6,8 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 func (c *taskCommand) showTask() error {
@@ -37,6 +38,9 @@ func (c *taskCommand) printHistory() error {
 	if err != nil {
 		return err
 	}
+	if *c.rounds || *c.round != 0 {
+		return c.printRounds(t)
+	}
 	// A task that came with the first content of the records, such as
 	// T1000, has no history until someone writes to it.
 	if !fileExists(filepath.Join(c.dir, t.Dir, task.HistoryFile)) {
@@ -63,6 +67,36 @@ func (c *taskCommand) printHistory() error {
 		return err
 	}
 	fmt.Println(strings.Join(lines, "\n"))
+	return nil
+}
+
+// printRounds tells how the task came to be, or shows task.md as it stood at
+// the end of one round.
+func (c *taskCommand) printRounds(t task.Task) error {
+	rounds, err := c.store.Rounds(t)
+	if err != nil {
+		return err
+	}
+	if n := *c.round; n != 0 {
+		if n < 1 || n > len(rounds) {
+			return fmt.Errorf("%sの回は%d件です。1から%dまでの番号を指定してください", t.ID, len(rounds), len(rounds))
+		}
+		fmt.Println(strings.TrimSpace(rounds[n-1].Body))
+		for _, e := range rounds[n-1].Dropped {
+			fmt.Printf("\n%s\n%s\n", e.Text, e.Body)
+		}
+		return nil
+	}
+	if len(rounds) == 0 {
+		fmt.Println("まだ、終わった回はありません。")
+	}
+	for _, r := range rounds {
+		at := r.At
+		if when, err := time.Parse(time.RFC3339, at); err == nil {
+			at = when.In(c.store.Location()).Format("2006-01-02 15:04")
+		}
+		fmt.Printf("%d  %s  %s\n", r.Number, at, r.Summary())
+	}
 	return nil
 }
 

@@ -5,11 +5,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/handover"
-	"github.com/imos/lacia/internal/project"
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/task"
-	"github.com/imos/lacia/internal/wait"
+	"github.com/imos/lacia-system/internal/handover"
+	"github.com/imos/lacia-system/internal/project"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/wait"
 )
 
 type Row struct {
@@ -32,6 +32,7 @@ type Row struct {
 	ReadyReviewPending bool
 	RequestRunning     bool
 	Queued             bool
+	KeeperQuiet        bool // the keeper ran no command for caller.Active
 	ListStatus         task.Status
 	StatusSince        time.Time
 	StatusAge          string
@@ -76,12 +77,14 @@ type taskListContext struct {
 	activity  map[string]string
 	handovers map[string][]handover.Handover
 	origins   map[string][]string
+	keeperOf  func(task.Task) *ownerInfo
 }
 
 func (s *Server) taskListContext() taskListContext {
 	return taskListContext{
 		now: s.Now().In(s.Store.Location()), waits: s.Waits.OpenByTask(),
 		activity: s.Requests.TaskActivity(), handovers: s.Handovers.ConditionsByTask(),
+		keeperOf: s.keeperOf,
 	}
 }
 
@@ -96,6 +99,9 @@ func (c taskListContext) row(t task.Task) Row {
 		Waits:          c.waits[t.ID],
 		Queued:         status == task.Waiting && c.activity[t.ID] == request.Queued,
 		RequestRunning: status == task.Waiting && c.activity[t.ID] == request.Running,
+	}
+	if keeper := c.keeperOf(t); keeper != nil {
+		r.KeeperQuiet = keeper.Quiet
 	}
 	for _, h := range c.handovers[t.ID] {
 		r.HandoverConditions = append(r.HandoverConditions, taskHandoverCondition{Next: h.DestinationLabel(), Text: h.ConditionText(c.now)})

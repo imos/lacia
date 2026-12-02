@@ -5,9 +5,9 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/imos/lacia/internal/daylog"
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/self"
+	"github.com/imos/lacia-system/internal/daylog"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/self"
 )
 
 // tidySource marks the notice that hands candidates for memory/ to the

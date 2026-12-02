@@ -16,11 +16,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia"
-	"github.com/imos/lacia/internal/mdlink"
-	"github.com/imos/lacia/internal/project"
-	"github.com/imos/lacia/internal/schedule"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system"
+	"github.com/imos/lacia-system/internal/mdlink"
+	"github.com/imos/lacia-system/internal/project"
+	"github.com/imos/lacia-system/internal/schedule"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // Known are the top-level names lacia reads and writes, including the

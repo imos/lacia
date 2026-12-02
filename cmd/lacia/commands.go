@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/imos/lacia/internal/login"
+	"github.com/imos/lacia-system/internal/login"
 )
 
 // command is one command of lacia. The table below is the one place a
@@ -42,15 +42,18 @@ func commandTable() []command {
 		{name: "task", group: groupTasks, run: runTask, uses: []use{
 			{"list [--status 状態,...] [--area 領域] [--all] [--json]", "タスクの一覧を表示します。"},
 			{"show <ID> [--json]", "タスクの本文、成果物、子のタスクを表示します。"},
-			{"matters <定期タスクID> [解決した用件の印...]", "現在の用件と印を表示します。印を指定すると、その用件の解決を記録します。"},
-			{"log <ID> [--tail N]", "タスクの履歴を表示します。"},
+			{"matters <定期タスクID> [解決した用件の印...]", "現在の用件と、未確認の受付を、印と一緒に表示します。印を指定すると、その用件の解決を記録し、受付を確認済みにします。"},
+			{"log <ID> [--tail N | --rounds | --round 番号]", "タスクの履歴を表示します。\n--roundsで回ごとの経緯を、--roundでその番号の回が終わったときの本文を表示します。"},
 			{"new --area 領域 --title 題名 [--parent ID]", "タスクを作ります。"},
 			{"set <ID> <状態> [--note 補足]", "タスクの状態を変えます。\nwaiting（外部待ち）にするには、先に、戻る条件（resume_on、review_at、after、after_run、lacia wait addのどれか）を登録します。\n外部の変化を繰り返し確かめながら待つときは、task recheckを使います。"},
 			{"field <ID> <項目> [値]", "期限、親のタスク、プロジェクトなどを設定します。\nresume_onとreview_atには日時を指定します。afterにほかのタスクのIDを指定すると、そのすべてが完了か取りやめになるまで待ちます。\n条件がすべてそろうと、通常はこのタスクが「要対応」に出ます。on_readyにstartを指定しておくと、そのときわたしが着手します。\nstartのあとに、着手する会話の宛先も指定できます。\nprojectにはプロジェクトのディレクトリー名を指定します。"},
 			{"recheck <ID> --every 間隔 --until 期限 [--next 最初の日時]", "タスクを外部待ちにして、外部の変化を繰り返し確かめます。間隔は1d（毎日）や3hのように書きます。\nサーバーが次の確認日時を決め、別の会話に外部の状況を読み取るよう頼みます。期限が来ると「要対応」に出ます。"},
 			{"rechecked <ID> <same|changed|unknown> <文章>", "変化がなければsame、変化があればchanged、確かめられなければunknownを指定します。changedのときはタスクを「確認待ち」にします。"},
 			{"claim <ID> [--note 補足]", "この会話がタスクを引き継ぎ、状態を「進行中」にします。"},
+			{"keep <ID>", "この会話がタスクを受け持つことを記録します。状態が変わっても残り、ほかの会話は、進行中にすることも、本文と補足の保存もできなくなります。"},
+			{"unkeep <ID>", "受け持ちを外します。外せるのは、受け持っている会話か、Webのタスクのページです。"},
 			{"note <ID> <文章>", "タスクの履歴に書き足します。"},
+			{"check <ID> <項目の先頭の文字>", "本文のチェックリストの項目に、印を付けます。項目の文は変わりません。"},
 			{"write <ID> <task.md|notes.md> [ファイル]", "ファイルか標準入力から新しい文章を読み込み、タスクの本文か補足を書き換えます。\ntask.mdの冒頭の項目（状態など）はそのままです。読み取り専用のコピーからも使えます。"},
 			{"attach <ID> <ファイル>... [--to artifacts]", "タスクに成果物を置きます。--toを省くと、Gitの管理外のfiles/に置きます。"},
 			{"lint [--state DIR] [ID...]", "タスクの文章と状態を点検します。"},
@@ -69,11 +72,11 @@ func commandTable() []command {
 			{"--request 依頼ID --to 宛先 [--profile 名前] <頼むこと>", "Webのチャットの発言から、登録した端末の会話に頼みます。結果は、その依頼の続きとして窓口に届きます。"},
 		}},
 		{name: "handoff", group: groupAsk, run: runHandoff, uses: []use{
-			{"--title 題名 --from 依頼した人 <文章>", "チャットで受けた依頼を、タスクを管理する側に引き継ぎます。"},
+			{"--title 題名 --from 依頼した人 [--task 相手のタスクID] <文章>", "チャットで受けた依頼を、タスクを管理する側に引き継ぎます。\n--taskに、相手から伝言が届いたタスクを指定すると、新しいタスクを作らずに、その履歴へ入れます。"},
 			{"status <引き継ぎのID>", "引き継ぎ先のタスクの状態を確かめます。"},
 		}},
 		{name: "peer", group: groupAsk, run: runPeer, uses: []use{
-			{"tell [--task ID] [--discord] [--wait] <文章|->", "相手のプロファイル（設定のpeer）のレイシアへ伝言を送ります。"},
+			{"tell [--task ID] [--discord | --channel チャンネルID] [--file PDF] [--wait] <文章|->", "相手のプロファイル（設定のpeer）のレイシアへ伝言を送ります。\n--channelには、相手のレイシアが投稿すると決めたときの投稿先を指定します。--fileで、投稿に添えるPDFを渡します。"},
 			{"status <伝言のID>", "伝言への返事を確かめます。"},
 		}},
 		{name: "wait", group: groupAsk, run: runWait, uses: []use{
@@ -103,8 +106,11 @@ func commandTable() []command {
 			{"resume <名前かID>", "止めていた発言の受け付けを再開します。"},
 		}},
 
-		{name: "setup", group: groupStart, run: runSetup, uses: []use{{"[--repo URL] [--dir 場所] [--name 呼び名] [--notifier] [--no-autostart]", "この端末を、レイシアを使える状態にそろえます。何度実行してもかまいません。\nはじめは、記録のリポジトリーのURL、記録を置く場所、呼び名を尋ね、空のリポジトリーに記録の初期の中身を置いてプッシュします。\n実行ファイルを ~/.lacia/binに置き、ログインのときにサーバーが起動するよう登録します（macOS）。--notifierで通知アプリも入れます。\n予定の連携に使うOAuthクライアントは、--google-client-idと--google-client-secretか、環境変数LACIA_GOOGLE_CLIENT_IDとLACIA_GOOGLE_CLIENT_SECRETで渡します。"}}},
-		{name: "update", group: groupStart, run: runUpdate, uses: []use{{"", "導入のときと同じ手順をもう1度実行して、更新します。~/.lacia/srcにクローンがあればそこでビルドし、なければ導入のスクリプトを使います。"}}},
+		{name: "setup", group: groupStart, run: runSetup, uses: []use{{"[--repo URL] [--dir 場所] [--name 呼び名] [--github-org 組織] [--notifier] [--no-autostart]", "この端末を、レイシアを使える状態にそろえます。何度実行してもかまいません。\nはじめは、記録のリポジトリーのURL、記録を置く場所、呼び名を尋ね、空のリポジトリーに記録の初期の中身を置いてプッシュします。\n--repoを省くと、記録のリポジトリーを作る手助けをします。ghでログインしていれば非公開のリポジトリーを作り、なければGitHubの作成の画面を開きます。--github-orgか環境変数LACIA_GITHUB_ORGで組織を指定すると、<組織>/<ユーザー名>-lacia-recordsをすすめます。\n実行ファイルを ~/.lacia/binに置き、ログインのときにサーバーが起動するよう登録します（macOS）。--notifierで通知アプリも入れます。\n予定の連携に使うOAuthクライアントは、--google-client-idと--google-client-secretか、環境変数LACIA_GOOGLE_CLIENT_IDとLACIA_GOOGLE_CLIENT_SECRETで渡します。"}}},
+		{name: "update", group: groupStart, run: runUpdate, uses: []use{
+			{"", "導入のときと同じ手順をもう1度実行して、更新します。~/.lacia/srcにクローンがあればそこでビルドし、なければ導入のスクリプトを使います。"},
+			{"--check [--since バージョン]", "更新せずに、新しいリリースがあるかと、セキュリティに関わる変更、更新が記録に及ぼす変化を表示します。--sinceを付けると、そのバージョンからあとに入れたリリースの説明と、記録の直しを表示します。"},
+		}},
 		{name: "uninstall", group: groupStart, run: runUninstall, uses: []use{{"[--yes]", "サーバーの登録、通知アプリ、~/.local/bin/laciaのリンク、~/.laciaを消します。記録は残します。"}}},
 		{name: "calendar", group: groupStart, run: runCalendar, uses: []use{{"list [--period today|tomorrow|week] [--json]", "サーバーが保存した予定と取得状況を読みます。日付は--from、--untilで指定できます。"}}},
 		{name: "init", group: groupStart, run: runInit, uses: []use{{"[--user 名前] [--calendar メール]", "記録に、呼び名と、予定を読むアカウントを設定します。"}}},

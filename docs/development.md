@@ -42,7 +42,9 @@ make -C ~/.lacia/src install
 | `scripts/update-holidays.py` | 祝日のデータを取り直すスクリプト |
 | `tools/metrics/` | テストを除くGoの行数、長い関数、長いファイルを数えるコマンド |
 | `.github/workflows/check.yml` | プッシュとプルリクエストのたびに動くCI |
-| `.github/workflows/release.yml`、`Makefile`の`dist` | バージョンのタグごとに、検査を通してから実行ファイルとチェックサムの一覧を作り、成果物の証明を付けてリリースにします |
+| `.github/workflows/release.yml`、`Makefile`の`dist` | バージョンのタグごとに、検査を通してから実行ファイル、リリースの一覧、チェックサムの一覧を作り、成果物の証明を付けてリリースにします |
+| [`docs/releases/`](releases/README.md)、`tools/releases/` | リリースごとの説明と、それをリリースの一覧（`lacia-releases.json`）にまとめるコマンドです。タグを付ける前に、そのバージョンの説明を書きます。セキュリティ上大きな変化の印も、ここで決めます |
+| `internal/update/` | 新しいリリースがあるかの確認と、オーナーさんへ伝えることの組み立て（[更新のお知らせ](design/install.md#更新のお知らせ)） |
 | `install.sh`、`Makefile`の`install` | 導入に使います。スクリプトは最新のリリースを取得し、`make install`は手元でビルドして、どちらも`lacia setup`を呼びます |
 | `docs/install-guide.md`、`docs/images/` | 導入の案内と、その画像です。画像は、合わせて1 MiBまでにします |
 

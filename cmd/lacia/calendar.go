@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"os"
 
-	"github.com/imos/lacia/internal/calendar"
+	"github.com/imos/lacia-system/internal/calendar"
 )
 
 func runCalendar(args []string) error {

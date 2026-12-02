@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/imos/lacia/internal/chat"
+	"github.com/imos/lacia-system/internal/chat"
 )
 
 // SessionRules is the rendered rules used at conversation startup and the

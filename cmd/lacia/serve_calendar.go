@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/imos/lacia/internal/calendar"
-	"github.com/imos/lacia/internal/effect/program"
-	"github.com/imos/lacia/internal/gcal"
-	"github.com/imos/lacia/internal/web"
+	"github.com/imos/lacia-system/internal/calendar"
+	"github.com/imos/lacia-system/internal/effect/program"
+	"github.com/imos/lacia-system/internal/gcal"
+	"github.com/imos/lacia-system/internal/web"
 )
 
 // openCalendarSnapshot decides which file of events the server shows. The

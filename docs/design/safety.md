@@ -111,7 +111,7 @@
 
 `lacia uninstall`は、`~/.lacia`を丸ごと消します（`disk.RemoveTools`）。名前が`.lacia`か、`LACIA_HOME`で指定した場所でなければ、消しません。
 
-起動したコマンドは、この外にも書きます。`lacia setup`では、`git`が、オーナーさんの選んだ場所へ記録をクローンし、通知アプリの`manage.py`が、アプリと、その常駐の定義と設定を置きます。`lacia update`では、`curl`が導入のスクリプトを`~/.lacia/tmp/`へ取得し、`make`がクローンでビルドします（[導入と更新](install.md)）。
+起動したコマンドは、この外にも書きます。`lacia setup`では、`git`が、オーナーさんの選んだ場所へ記録をクローンし、通知アプリの`manage.py`が、アプリと、その常駐の定義と設定を置きます。`lacia update`では、`curl`が導入のスクリプトを`~/.lacia/tmp/`へ取得し、`make`がクローンでビルドします（[導入と更新](install.md)）。毎日の更新の確認と`lacia update --check`では、`curl`がリリースの一覧を取得して標準出力へ返すだけで、ファイルは書きません（[更新のお知らせ](install.md#更新のお知らせ)）。
 
 ファイルの中身を丸ごと置き換えるときは、`WriteFile`を使います。一時ファイルに書いて、ディスクへの書き出しを済ませてから名前を付け替え、ディレクトリーも書き出します。読む側には、古い中身か新しい中身のどちらかが見え、途中まで書いたファイルは見えません。この処理は、このパッケージに1つだけ置きます。頻繁に書き、失っても困らないファイルには、ディスクへの書き出しを待たない`WriteFileNoSync`を使います。こちらは、クラッシュのあとに空のファイルが残ることがあります。ほかに、追記（`Append`、`OpenAppend`。ディスクへの書き出しまで待つときは`AppendSync`）、まだないファイルだけを作る書き込み（`CreateNew`。ディスクへの書き出しまで待つときは`CreateNewSync`）、ディレクトリーを作る、名前を変える、消す、があります。消すときは、ふだんはないものを消しても失敗にしませんが、消せたかどうかを知る必要がある処理には、ないことを失敗として返す`RemoveFile`があります。ロックのファイル（`OpenLock`）は、その場所にリンクがあると開きません。書き込みのときは、足りない親のディレクトリーも作ります。会話が記録の中に外を指すリンクを置いても、その先を読まないように、記録の中のファイルを`Dir`の`ReadFile`や`Open`で読むこともできます。`Sub`は、中のディレクトリーを、外へ出られない別の`Dir`として開きます。Discordへ送るPDFは、記録の`local/`を`Sub`で開いて読みます。
 
@@ -133,7 +133,7 @@
 | `lacia shims` | コマンドを置くディレクトリー | 引数 | `disk.OpenShimsDir`（`cmd/lacia/shims.go`） |
 | `lacia task lint`などの`--state` | 状態のディレクトリー（`sessions.json`があるときだけ）と、その中にすでにある`requests/`、`waits/`、`handovers/` | `--state` | `cmd/lacia/state_lint.go` |
 
-`lacia serve`は、状態のディレクトリーの中を、使う処理ごとに`MakeSub`で開いて渡します。CodexとClaude Codeの会話（`codex/`、`codex-side/`、`claude/`）、「わたしのこと」と夜の処理（`self/`）、依頼（`requests/`、`told-peer/`）、待ちと申し送り（`waits/`、`handovers/`）、コマンドの置き場所（`bin/`）です。予定、Googleの許可の情報、Discordの状態と添付の記録、会話のコマンドの利用の記録（`sessions.json`）、予約の状態（`schedules.json`、`schedule-dispatch.json`、`schedule-runs.json`）、再起動の予約、定期タスクの移行の計画は、状態のディレクトリーの`Dir`と名前で書きます。日ごとのログ、サーバーの住所のメモ（`.git/lacia-server`）、「わたしのこと」の文書、タスクとプロジェクトの履歴（`log.jsonl`）は、`task.Store`が開いた記録の`Dir`に書きます。
+`lacia serve`は、状態のディレクトリーの中を、使う処理ごとに`MakeSub`で開いて渡します。CodexとClaude Codeの会話（`codex/`、`codex-side/`、`claude/`）、「わたしのこと」と夜の処理（`self/`）、依頼（`requests/`、`told-peer/`）、待ちと申し送り（`waits/`、`handovers/`）、コマンドの置き場所（`bin/`）です。予定、Googleの許可の情報、Discordの状態と添付の記録、会話のコマンドの利用の記録（`sessions.json`）、予約の状態（`schedules.json`、`schedule-dispatch.json`、`schedule-runs.json`）、再起動の予約、定期タスクの移行の計画は、状態のディレクトリーの`Dir`と名前で書きます。日ごとのログ、サーバーの住所のメモ（`.git/lacia-server`）、「わたしのこと」の文書、タスクとプロジェクトの履歴（`log.jsonl`）、相手のプロファイルが伝言に添えたPDF（`local/peer/`）は、`task.Store`が開いた記録の`Dir`に書きます。
 
 記録の中の決まった場所を読み書きする処理のうち、定期タスクの記録（`internal/routine/store.go`）と、予約の実行の記録（`internal/schedule/runs.go`）は、記録のパスを受け取って、自分で`disk.OpenRecords`で開いています。どちらも記録の中に限られますが、開く箇所がコマンドの処理のはじめにありません。
 

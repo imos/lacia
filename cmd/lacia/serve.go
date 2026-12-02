@@ -16,12 +16,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/imos/lacia/internal/calendar"
-	"github.com/imos/lacia/internal/effect/disk"
-	"github.com/imos/lacia/internal/effect/program"
-	"github.com/imos/lacia/internal/home"
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/self"
+	"github.com/imos/lacia-system/internal/calendar"
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/effect/program"
+	"github.com/imos/lacia-system/internal/home"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/self"
 )
 
 func runServe(args []string) error {

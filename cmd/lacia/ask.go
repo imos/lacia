@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/request"
+	"github.com/imos/lacia-system/internal/request"
 )
 
 // runAsk sends a request to the server. The id is made here, before the

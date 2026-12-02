@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/caller"
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/task"
-	"github.com/imos/lacia/internal/todo"
+	"github.com/imos/lacia-system/internal/caller"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/todo"
 )
 
 // soon is a time the store, which runs on the real clock, takes as a first

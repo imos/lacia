@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode/utf8"
+
+	"github.com/imos/lacia-system/internal/mdlink"
 )
 
 // Warning points at wording in task.md that tends to be hard for a person
@@ -20,9 +23,15 @@ func (w Warning) String() string {
 	return fmt.Sprintf("%d行目: %s", w.Line, w.Message)
 }
 
-// MaxBodyLines is the size at which task.md should shed detail into
-// notes.md or artifacts.
-const MaxBodyLines = 100
+// The sizes at which task.md should shed what is settled into notes.md or
+// artifacts. What is still open is never cut down to fit them.
+const (
+	MaxBodyRunes   = 2500
+	MaxReportRunes = 600
+	MaxReportItems = 5
+	MaxCheckItems  = 10
+	MaxMaterials   = 10
+)
 
 var (
 	linkTarget = regexp.MustCompile(`\]\([^)]*\)`)
@@ -69,9 +78,7 @@ func TitleAdvice(title string) string {
 func Lint(body string) []Warning {
 	out := LintContent(body)
 	lines := strings.Split(strings.TrimRight(body, "\n"), "\n")
-	if len(lines) > MaxBodyLines {
-		out = append(out, Warning{0, fmt.Sprintf("本文が%d行あります。%d行を超える内容は notes.md か成果物へ移してください。", len(lines), MaxBodyLines)})
-	}
+	out = append(out, bodyWarnings(body)...)
 	fenced := false
 	for i, raw := range lines {
 		if strings.HasPrefix(strings.TrimSpace(raw), "```") {
@@ -103,6 +110,63 @@ func Lint(body string) []Warning {
 		if splitsWithoutID(raw) {
 			add("%s", SplitAdvice)
 		}
+	}
+	return out
+}
+
+// reportedItem ends a check item the way a report does. An item says what is
+// to be done and stays as it is when the mark is put on it.
+var reportedItem = regexp.MustCompile(`(ました|でした)。?(（[^）]*）)?。?$`)
+
+// bodyWarnings look at how the body has grown over its rounds.
+func bodyWarnings(body string) []Warning {
+	var out []Warning
+	add := func(format string, args ...any) {
+		out = append(out, Warning{0, fmt.Sprintf(format, args...)})
+	}
+	if n := utf8.RuneCountInString(strings.TrimSpace(body)); n > MaxBodyRunes {
+		add("本文が%d字あります。目安は%d字です。済んだことの詳しい内容を、notes.md か成果物へ移してください。片づいていないことは、減らさないでください。", n, MaxBodyRunes)
+	}
+	report := Section(body, reportSection)
+	items := 0
+	for _, line := range proseLines(report) {
+		if strings.HasPrefix(line, "- ") {
+			items++
+		}
+	}
+	if n := utf8.RuneCountInString(report); n > MaxReportRunes || items > MaxReportItems {
+		add("「今回したこと」が%d字、箇条書き%d件あります。目安は%d字、%d件です。この回のことだけを書き、詳しい結果は成果物に書いてください。", n, items, MaxReportRunes, MaxReportItems)
+	}
+	checks, reported := checkItems(body), ""
+	for _, item := range checks {
+		if reported == "" && reportedItem.MatchString(item.text) {
+			reported = item.text
+		}
+	}
+	if len(checks) > MaxCheckItems {
+		add("チェックリストが%d項目あります。目安は%d項目です。印の付いた項目を、「済んでいること」の1行にまとめてください。印の付いていない項目は、減らさないでください。", len(checks), MaxCheckItems)
+	}
+	if reported != "" {
+		add("チェックリストの「%s」が、報告の文になっています。項目は「〜する」の形のまま印だけを付け、結果は「今回したこと」か成果物に書いてください。", reported)
+	}
+	lists := 0
+	for _, line := range proseLines(Section(body, "次にすること")) {
+		if strings.HasPrefix(line, "1. ") {
+			lists++
+		}
+	}
+	if lists > 1 {
+		add("「次にすること」に、番号付きの一覧が%dつあります。番号でお返事をいただけるように、1つだけにしてください。", lists)
+	}
+	materials := 0
+	for _, line := range proseLines(Section(body, "いまの資料")) {
+		materials += len(mdlink.Find(line))
+	}
+	if materials > MaxMaterials {
+		add("「いまの資料」のリンク数が%d個を超えています。古い資料へのリンクが残っていないか確かめてください。", MaxMaterials)
+	}
+	if word := containsAny(Section(body, "ひとことで"), []string{"待っています", "お返事"}); word != "" {
+		add("「ひとことで」に「%s」があります。だれの番かは、「次にすること」に書いてください。", word)
 	}
 	return out
 }

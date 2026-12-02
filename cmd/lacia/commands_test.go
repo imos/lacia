@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 func TestCommandTable(t *testing.T) {

@@ -8,7 +8,7 @@ import (
 	"net/url"
 	"os"
 
-	"github.com/imos/lacia/internal/routine"
+	"github.com/imos/lacia-system/internal/routine"
 )
 
 func runRoutine(args []string) error {

@@ -12,10 +12,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/home"
-	"github.com/imos/lacia/internal/schedule"
-	"github.com/imos/lacia/internal/task"
-	"github.com/imos/lacia/internal/todo"
+	"github.com/imos/lacia-system/internal/builtin"
+	"github.com/imos/lacia-system/internal/home"
+	"github.com/imos/lacia-system/internal/schedule"
+	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/todo"
 )
 
 func commandFlags(name string) *flag.FlagSet {
@@ -28,6 +29,7 @@ func commandFlags(name string) *flag.FlagSet {
 }
 
 func main() {
+	builtin.Release = release
 	noticeRulesChange(os.Args[1:], os.Stderr)
 	noticeOldPlaces(os.Args[1:], os.Stderr, isTerminal(os.Stderr))
 	if err := run(os.Args[1:]); err != nil {
@@ -174,6 +176,8 @@ func runSchedules(args []string) error {
 		lane := "窓口"
 		if job.ID == task.NightRoutineID {
 			lane = "夜の処理専用"
+		} else if job.Builtin {
+			lane = "サーバーが実行"
 		} else if job.Side {
 			lane = "定期処理用"
 		}

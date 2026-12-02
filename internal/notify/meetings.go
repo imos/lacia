@@ -12,7 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/imos/lacia/internal/calendar"
+	"github.com/imos/lacia-system/internal/calendar"
 )
 
 var (

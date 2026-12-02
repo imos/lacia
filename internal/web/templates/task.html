@@ -12,6 +12,7 @@
 <p class="meta">
   <span class="status {{.ListStatus}}">{{taskListLabel .ListStatus}}</span>
   {{with .Owner}}<span class="owner">担当{{.Label}}{{if .Known}}（最後の記録{{clock .Last}}{{if .Details}}、{{.Details}}{{end}}）{{end}}</span>{{end}}
+  {{with .Keeper}}<span class="owner">受け持ち{{.Label}}{{if .Known}}（最後の記録{{clock .Last}}{{if .Details}}、{{.Details}}{{end}}）{{end}}{{if .Quiet}}。12時間以上、コマンドを使っていません{{end}}</span>{{end}}
   <span>作成日{{.Task.Created}}</span>
   {{if .ReviewSince}}<span>{{.Task.Status.Label}}になった日時{{if eq .ReviewSince "日時不明"}}は分かりません{{else}}{{.ReviewSince}}{{end}}</span>{{end}}
   {{if .Task.Done}}<span>{{if eq .Task.Status "cancelled"}}取りやめ日{{else}}完了日{{end}} {{.Task.Done}}</span>{{end}}
@@ -21,6 +22,7 @@
   {{if .Task.ReadySince}}<span class="resume">{{.Task.ReadySince}}に、着手できるようになりました</span>{{end}}
   {{if .Task.StoppedAt}}<span class="resume">短い間に書き込みを繰り返した呼び出し元は、{{.Task.StoppedAt}}から30分間、このタスクに書き込めません</span>{{end}}
 </p>
+{{if .Keeper}}<form class="actions" method="post" action="/tasks/{{.Task.ID}}/unkeep"><button>受け持ちを外す</button></form>{{end}}
 {{with .LastNote}}<p class="meta last-note">最後の履歴{{clock .At}}　{{.Text}}</p>{{end}}
 {{template "task-list-conditions" .Conditions}}
 {{if .Conditions.MissingCondition}}<p class="notice" role="status">再開条件が未登録です。{{if .CanAsk}}条件の登録は、チャットでレイシアに頼めます。{{else}}日時を決めて、<code>lacia task field {{.Task.ID}} review_at 日時</code>で登録できます。{{end}}</p>{{end}}
@@ -36,9 +38,14 @@
   {{template "task-handover-items" .Handovers}}
 </section>{{end}}
 
-
+{{if .Unrevised}}<section class="notice" role="status"><p>「今回したこと」が直っていないまま、状態を変えました。</p><ul>{{range .Unrevised}}<li>{{.}}</li>{{end}}</ul></section>{{end}}
 <article class="markdown">{{.Body}}</article>
 {{if .PastMaterials}}<details class="notes"><summary>これまでの資料</summary><ul>{{range .PastMaterials}}<li><a href="{{.URL}}">{{.Title}}</a> <span class="hint">最後に載っていた日時{{.At}}</span></li>{{end}}</ul></details>{{end}}
+{{if .Rounds}}<section class="rounds">
+  <h2>これまでの経緯</h2>
+  {{if .OlderRounds}}<details><summary>これより前の{{len .OlderRounds}}回</summary>{{template "task-rounds" .OlderRounds}}</details>{{end}}
+  {{template "task-rounds" .Rounds}}
+</section>{{end}}
 
 {{if .CanAsk}}<section class="ask">
   <form method="post" action="/requests" data-submit-once>

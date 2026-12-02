@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // Recheck moves on the waiting tasks whose next look became due and asks a

@@ -47,6 +47,7 @@ func runHandoff(args []string) error {
 	fs := commandFlags("handoff")
 	title := fs.String("title", "", "タスクの題名")
 	from := fs.String("from", "", "もとの依頼をした人の呼び名")
+	of := fs.String("task", "", "もとの用件の、相手のタスクのID。相手から伝言が届いたタスクを指定すると、新しいタスクを作らずに、その履歴へ入ります")
 	id := fs.String("id", "", "引き継ぎのID（送り直すときに同じものを指定します）")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -65,8 +66,11 @@ func runHandoff(args []string) error {
 		*id = "h-" + hex.EncodeToString(buf)
 	}
 	var got handoff
-	if err := apiCall("POST", "/api/handoffs", map[string]string{"id": *id, "title": *title, "text": text, "from": *from}, &got); err != nil {
+	if err := apiCall("POST", "/api/handoffs", map[string]string{"id": *id, "title": *title, "text": text, "from": *from, "task": *of}, &got); err != nil {
 		return fmt.Errorf("%w\n届いたかどうか分からないときは、--id %sを付けて同じ内容を送り直してください。同じIDの引き継ぎは1件として受け付けます", err, *id)
+	}
+	if *of != "" && !strings.EqualFold(*of, got.TaskID) {
+		fmt.Printf("%sは、伝言が届いた開いているタスクではないので、新しいタスクとして引き継ぎました。\n", *of)
 	}
 	fmt.Printf("相手のプロファイルに引き継ぎました。引き継ぎのIDは%s、相手のタスクは%sです。\n", got.ID, got.TaskID)
 	return nil

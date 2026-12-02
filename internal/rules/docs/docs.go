@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/imos/lacia/docs/builtin"
+	"github.com/imos/lacia-system/docs/builtin"
 )
 
 // FS contains the embedded rules, named as they are under rules/.

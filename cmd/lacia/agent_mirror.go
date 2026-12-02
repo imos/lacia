@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/agent"
-	"github.com/imos/lacia/internal/effect/disk"
-	"github.com/imos/lacia/internal/notify"
+	"github.com/imos/lacia-system/internal/agent"
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/notify"
 )
 
 const (

@@ -10,7 +10,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // Version is the format version of both the state file and the manifest.
@@ -62,12 +62,13 @@ func (n Notice) MarshalJSON() ([]byte, error) {
 
 // Health is the status block of the manifest.
 type Health struct {
-	CheckedAt  float64        `json:"checked_at"` // Unix seconds
-	Tasks      string         `json:"tasks"`
-	Calendar   string         `json:"calendar"`
-	Transport  string         `json:"transport"`
-	Sync       string         `json:"sync,omitempty"`
-	SyncReview []SyncRecovery `json:"sync_review,omitempty"`
+	CheckedAt      float64        `json:"checked_at"` // Unix seconds
+	Tasks          string         `json:"tasks"`
+	Calendar       string         `json:"calendar"`
+	Transport      string         `json:"transport"`
+	WorkConnection string         `json:"work_connection,omitempty"`
+	Sync           string         `json:"sync,omitempty"`
+	SyncReview     []SyncRecovery `json:"sync_review,omitempty"`
 }
 
 // SyncRecovery identifies a local backup that may need an operator's review.

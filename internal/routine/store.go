@@ -13,8 +13,6 @@ import (
 	"sort"
 	"time"
 
-	"golang.org/x/sys/unix"
-
 	"github.com/imos/lacia-system/internal/effect/disk"
 	"github.com/imos/lacia-system/internal/task"
 )
@@ -137,10 +135,10 @@ func (s *Store) locked(id string, fn func() error) error {
 		return err
 	}
 	defer f.Close()
-	if err = unix.Flock(int(f.Fd()), unix.LOCK_EX); err != nil {
+	if err = disk.LockFile(f, true); err != nil {
 		return err
 	}
-	defer unix.Flock(int(f.Fd()), unix.LOCK_UN)
+	defer disk.UnlockFile(f)
 	return fn()
 }
 

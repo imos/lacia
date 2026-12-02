@@ -98,8 +98,11 @@ func loaded(ctx context.Context, label string) bool {
 // uses the commands, would otherwise get one with every update.
 func keepServing(ctx context.Context, c *serveConfig, bin string, autostart, replaced bool) error {
 	label := serveLabel()
+	if runtime.GOOS == "windows" {
+		return keepWindowsServing(ctx, c, bin, autostart, replaced)
+	}
 	if runtime.GOOS != "darwin" {
-		fmt.Printf("ログインのときにサーバーを起動する登録は、macOSでだけ行います。この端末では、%s serveでサーバーを起動してください。\n", bin)
+		fmt.Printf("ログインのときにサーバーを起動する登録は、macOSとWindowsで行います。この端末では、%s serveでサーバーを起動してください。\n", bin)
 		return nil
 	}
 	existing, ok := ours(label)
@@ -149,6 +152,9 @@ func keepServing(ctx context.Context, c *serveConfig, bin string, autostart, rep
 }
 
 func stopServing(ctx context.Context, label string) error {
+	if runtime.GOOS == "windows" {
+		return removeWindowsServing(ctx, label)
+	}
 	if !fileExists(launchAgentPath(label)) {
 		return nil
 	}

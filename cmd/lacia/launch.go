@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -124,8 +125,33 @@ func chooseLogin(kind, name string, list *login.List) (command []string, chosen 
 
 // claudeYolo is what --yolo means to Claude Code: no permission prompts,
 // and no sandbox around its commands. Skipping the permissions alone leaves
-// the sandbox of the user's settings in place, so both are said.
-var claudeYolo = []string{"--dangerously-skip-permissions", "--settings", `{"sandbox":{"enabled":false}}`}
+// the sandbox of the user's settings in place, so claudeSettings turns the
+// sandbox off as well.
+var claudeYolo = []string{"--dangerously-skip-permissions"}
+
+// claudeSettings is what `lacia claude` gives Claude Code with --settings,
+// which takes effect where a project's settings file does not. Messages from
+// other conversations come in even when the sender runs in another
+// permission mode; without that, they wait for an approval nobody sees. The
+// hook (lacia hook claude) records their receipt, follows the conversation
+// across /clear, and keeps the main conversation from waiting for a
+// subagent. Claude Code takes one --settings, so --yolo's is put here too.
+func claudeSettings(self string, yolo bool) string {
+	settings := map[string]any{"crossSessionInbound": "accept"}
+	if self != "" {
+		hook := []map[string]string{{"type": "command", "command": "'" + strings.ReplaceAll(self, "'", `'\''`) + "' hook claude"}}
+		settings["hooks"] = map[string]any{
+			"UserPromptSubmit": []map[string]any{{"hooks": hook}},
+			"SessionStart":     []map[string]any{{"hooks": hook}},
+			"PreToolUse":       []map[string]any{{"matcher": "Agent", "hooks": hook}},
+		}
+	}
+	if yolo {
+		settings["sandbox"] = map[string]bool{"enabled": false}
+	}
+	data, _ := json.Marshal(settings)
+	return string(data)
+}
 
 // yoloArgs gives --yolo the same meaning for both agents: start without
 // approvals and without a sandbox. Codex has the flag itself; for Claude
@@ -154,12 +180,12 @@ func yoloArgs(kind string, rest []string) ([]string, bool) {
 
 // launchArgs puts the prompt where each agent takes one. Both take it as
 // an addition to their own instructions, not as the first message, so it
-// survives when the conversation is compacted.
-func launchArgs(kind, prompt, root, dir string, rest []string, memory bool) []string {
+// survives when the conversation is compacted. settings is Claude Code's.
+func launchArgs(kind, prompt, root, dir string, rest []string, memory bool, settings string) []string {
 	var args []string
 	switch kind {
 	case caller.Claude:
-		args = append(args, "--append-system-prompt", prompt)
+		args = append(args, "--append-system-prompt", prompt, "--settings", settings)
 		if !within(root, dir) {
 			// Started elsewhere, such as in a code repository: the records
 			// must still be readable.
@@ -244,13 +270,17 @@ func runLaunch(kind, name string, rest []string) error {
 	if kind == caller.Codex {
 		args = append(args, codex.NetworkArgs(codex.Home(list.Logins[name].CodexHome, os.Getenv), slices.Concat(args, rest))...)
 	}
-	args = append(args, launchArgs(kind, prompt, root, dir, rest, options.memory == "true")...)
+	self, err := os.Executable()
+	if err != nil {
+		self = ""
+	}
+	args = append(args, launchArgs(kind, prompt, root, dir, rest, options.memory == "true", claudeSettings(self, yolo))...)
 	env = append(env, "LACIA_TASKS="+root, "LACIA_LAUNCH="+kind)
 	env = append(env, rulesNoticeEnvironment(root)...)
 	if name != "" {
 		env = append(env, "LACIA_LOGIN="+name)
 	}
-	if self, err := os.Executable(); err == nil {
+	if self != "" {
 		// So that the conversation runs this binary, whatever else is
 		// installed under the same name.
 		env = append(env, "LACIA_BIN="+self, "PATH="+filepath.Dir(self)+string(os.PathListSeparator)+os.Getenv("PATH"))

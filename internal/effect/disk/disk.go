@@ -15,7 +15,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"syscall"
 )
 
 // Dir is a directory lacia may write in. Names are relative to it; a name
@@ -55,7 +54,7 @@ func (d *Dir) ReadFile(name string) ([]byte, error) { return d.root.ReadFile(nam
 // Open opens a file inside the directory for reading. It does not wait on
 // a pipe that a conversation may have left in place of the file.
 func (d *Dir) Open(name string) (*os.File, error) {
-	return d.root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	return d.root.OpenFile(name, os.O_RDONLY|nonblockingReadFlag, 0)
 }
 
 // Sub opens a directory inside as a Dir of its own, so that names in it
@@ -118,7 +117,7 @@ func (d *Dir) syncDir(name string) error {
 		return err
 	}
 	defer f.Close()
-	return f.Sync()
+	return syncDirectory(f)
 }
 
 // CreateNew writes a file that must not exist yet. When it does, the error
@@ -174,7 +173,13 @@ func (d *Dir) OpenAppend(name string, perm os.FileMode) (*os.File, error) {
 // missing: a lock, or a small file kept under one. A link in its place is
 // refused, so the lock cannot be another file.
 func (d *Dir) OpenLock(name string, perm os.FileMode) (*os.File, error) {
-	f, err := d.open(name, os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, perm)
+	f, err := d.open(name, os.O_RDWR|os.O_CREATE|openLockFlag, perm)
+	if err == nil {
+		if err = checkLockFile(f); err != nil {
+			f.Close()
+			f = nil
+		}
+	}
 	return f, d.fail("open", name, err)
 }
 

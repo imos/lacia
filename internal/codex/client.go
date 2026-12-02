@@ -1,5 +1,5 @@
-// Package codex talks to a long-running `codex app-server` over its
-// JSON-RPC WebSocket, and keeps one conversation open on it.
+// Package codex talks to a long-running `codex app-server` over JSON-RPC,
+// and keeps one conversation open on it.
 package codex
 
 import (
@@ -8,21 +8,17 @@ import (
 	"fmt"
 	"sync"
 	"sync/atomic"
-
-	"github.com/coder/websocket"
-
-	"github.com/imos/lacia-system/internal/effect/network"
 )
 
 // client is a minimal JSON-RPC peer: numbered requests, and a callback for
 // everything the server sends on its own.
 type client struct {
-	conn    *websocket.Conn
-	next    atomic.Int64
-	mu      sync.Mutex
-	pending map[int64]chan response
-	closed  chan struct{}
-	err     error
+	transport rpcTransport
+	next      atomic.Int64
+	mu        sync.Mutex
+	pending   map[int64]chan response
+	closed    chan struct{}
+	err       error
 }
 
 type response struct {
@@ -40,24 +36,23 @@ type incoming struct {
 	response
 }
 
-// dial connects to the app-server's Unix socket and starts reading.
-// notify is called, in order, for each notification.
-func dial(ctx context.Context, socket string, notify func(method string, params json.RawMessage)) (*client, error) {
-	conn, err := network.SocketWebSocket(ctx, socket)
-	if err != nil {
-		return nil, err
-	}
-	// A resumed thread with a long history arrives as one large message.
-	conn.SetReadLimit(256 << 20)
-	c := &client{conn: conn, pending: map[int64]chan response{}, closed: make(chan struct{})}
+type rpcTransport interface {
+	read() ([]byte, error)
+	write(context.Context, []byte) error
+	close()
+}
+
+func newClient(transport rpcTransport, notify func(string, json.RawMessage)) *client {
+	c := &client{transport: transport, pending: map[int64]chan response{}, closed: make(chan struct{})}
 	go c.read(notify)
-	return c, nil
+	return c
 }
 
 func (c *client) read(notify func(string, json.RawMessage)) {
 	defer close(c.closed)
+	defer c.transport.close()
 	for {
-		_, data, err := c.conn.Read(context.Background())
+		data, err := c.transport.read()
 		if err != nil {
 			c.mu.Lock()
 			c.err = err
@@ -100,7 +95,7 @@ func (c *client) write(ctx context.Context, v any) error {
 	if err != nil {
 		return err
 	}
-	return c.conn.Write(ctx, websocket.MessageText, data)
+	return c.transport.write(ctx, data)
 }
 
 // call sends a request and decodes the result into out (which may be nil).
@@ -145,6 +140,6 @@ func (c *client) notifyServer(ctx context.Context, method string) error {
 }
 
 func (c *client) close() {
-	c.conn.Close(websocket.StatusNormalClosure, "")
+	c.transport.close()
 	<-c.closed
 }

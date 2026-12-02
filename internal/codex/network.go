@@ -1,6 +1,7 @@
 package codex
 
 import (
+	machinehome "github.com/imos/lacia-system/internal/home"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,8 +21,8 @@ const NetworkSetting = "sandbox_workspace_write.network_access"
 // leading "~/" is the home directory, as logins.json is written), or
 // CODEX_HOME, or ~/.codex.
 func Home(home string, getenv func(string) string) string {
-	if rest, ok := strings.CutPrefix(home, "~/"); ok && getenv("HOME") != "" {
-		return filepath.Join(getenv("HOME"), rest)
+	if rest, ok := strings.CutPrefix(home, "~/"); ok && machinehome.User(getenv) != "" {
+		return filepath.Join(machinehome.User(getenv), rest)
 	}
 	if home != "" {
 		return home
@@ -29,7 +30,7 @@ func Home(home string, getenv func(string) string) string {
 	if home := getenv("CODEX_HOME"); home != "" {
 		return home
 	}
-	if dir := getenv("HOME"); dir != "" {
+	if dir := machinehome.User(getenv); dir != "" {
 		return filepath.Join(dir, ".codex")
 	}
 	return ""

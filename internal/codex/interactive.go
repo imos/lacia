@@ -9,8 +9,6 @@ import (
 	"io"
 	"os"
 	"strings"
-	"sync"
-	"syscall"
 	"time"
 
 	"github.com/imos/lacia-system/internal/effect/program"
@@ -61,16 +59,6 @@ func (cfg Interactive) Run(ctx context.Context, prompt string) (string, error) {
 	args := append(append([]string{}, cfg.Command[1:]...), "app-server", "--listen", "stdio://")
 	cmd := program.Codex(cfg.Command[0]).Command(ctx, args...)
 	cmd.Dir, cmd.Env = cfg.Dir, append(os.Environ(), cfg.Env...)
-	// This server and any command it started belong to this request.
-	// Kill the group before reaping the leader to rule out PID reuse.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = sync.OnceValue(func() error {
-		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		if errors.Is(err, syscall.ESRCH) {
-			return os.ErrProcessDone
-		}
-		return err
-	})
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return "", interactiveStartError()
@@ -81,11 +69,12 @@ func (cfg Interactive) Run(ctx context.Context, prompt string) (string, error) {
 		return "", interactiveStartError()
 	}
 	defer out.Close()
-	if err := cmd.Start(); err != nil {
+	stop, err := program.StartManaged(cmd)
+	if err != nil {
 		return "", interactiveStartError()
 	}
 	defer func() {
-		_ = cmd.Cancel()
+		_ = stop()
 		cancel()
 		_ = cmd.Wait()
 	}()

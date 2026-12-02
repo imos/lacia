@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -38,6 +39,29 @@ func (s *Server) apiTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, t)
+}
+
+func (s *Server) apiReleaseReviews(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	s.Store.Refresh(id)
+	t, err := s.Store.Get(id)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+		return
+	}
+	events, err := task.ReadEvents(filepath.Join(s.Store.Root(), t.Dir, task.HistoryFile))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "タスクの履歴を読めませんでした。"})
+		return
+	}
+	lines := make([]string, 0, len(events))
+	for _, event := range events {
+		if event.OK && event.Event.Type == task.EventNote && strings.HasPrefix(event.Event.Text, "公開候補 ") {
+			lines = append(lines, event.Raw)
+		}
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, lines)
 }
 
 // apiCreate allocates the ID here, in the one process that owns the series,
@@ -137,6 +161,9 @@ func (s *Server) apiUpdate(w http.ResponseWriter, r *http.Request) {
 		defer s.floodWrote(id, sess, known, "記録「"+summary(in.Log, 40)+"」", "log\x00"+strings.TrimSpace(in.Log))
 		// A note says who wrote it when a conversation or a name is known.
 		note := task.Event{Type: task.EventNote, Text: strings.TrimSpace(in.Log)}
+		if known && strings.HasPrefix(note.Text, "公開候補 ") {
+			note.Session = sess.Key
+		}
 		if in.Actor != "" || known {
 			note.By = actor
 		}

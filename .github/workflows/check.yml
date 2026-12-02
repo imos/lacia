@@ -61,3 +61,118 @@ jobs:
           else
             go run ./tools/metrics
           fi
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Test Codex over stdio on Windows
+        run: go test -count=1 ./internal/codex -run '^TestWindowsBridgeStdioAndStop$'
+      - name: Test exclusive file locking on Windows
+        run: go test -count=1 ./internal/effect/disk -run '^TestWindowsLockFile$'
+      - name: Register and remove an isolated Windows logon task
+        env:
+          LACIA_WINDOWS_TASK_TEST: '1'
+        run: go test -count=1 ./cmd/lacia -run '^TestWindowsTaskSchedulerRegistration$'
+      - name: Install, update, serve and uninstall on Windows
+        shell: powershell
+        run: |
+          $trial = Join-Path $env:RUNNER_TEMP 'lacia Windows trial'
+          $env:LACIA_HOME = Join-Path $trial 'tools'
+          $env:GIT_AUTHOR_NAME = 'Lacia CI'
+          $env:GIT_COMMITTER_NAME = 'Lacia CI'
+          $env:GIT_AUTHOR_EMAIL = 'ci@example.invalid'
+          $env:GIT_COMMITTER_EMAIL = 'ci@example.invalid'
+          $remote = Join-Path $trial 'remote.git'
+          $records = Join-Path $trial 'records'
+          New-Item -ItemType Directory -Path $trial | Out-Null
+          & git init --bare -b main $remote
+          if ($LASTEXITCODE -ne 0) { throw 'Could not create the test records repository.' }
+          & .\install-windows.ps1 -Commit $env:GITHUB_SHA -SetupArguments @(
+            '--repo', $remote, '--dir', $records, '--name', 'Lacia CI', '--agents', 'codex',
+            '--no-autostart', '--no-open'
+          )
+          if ($LASTEXITCODE -ne 0) { throw 'Windows setup from source failed.' }
+
+          $installed = Join-Path $env:LACIA_HOME 'bin\lacia.exe'
+          & $installed task show --root $records T1000
+          if ($LASTEXITCODE -ne 0) { throw 'Windows setup did not create the welcome task.' }
+          $before = (Get-FileHash -LiteralPath $installed).Hash
+          $dirty = Join-Path $pwd 'lacia-ci-dirty'
+          New-Item -ItemType File -Path $dirty | Out-Null
+          try {
+            $failedUpdate = Start-Process -FilePath $installed -NoNewWindow -Wait -PassThru -ArgumentList 'update'
+            if ($failedUpdate.ExitCode -eq 0) { throw 'The updater accepted a dirty checkout.' }
+            if ((Get-FileHash -LiteralPath $installed).Hash -ne $before) { throw 'The failed update replaced the installed binary.' }
+          } finally {
+            Remove-Item -LiteralPath $dirty
+          }
+
+          & $installed update
+          if ($LASTEXITCODE -ne 0) { throw 'Windows update from source failed.' }
+          & $installed task show --root $records T1000
+          if ($LASTEXITCODE -ne 0) { throw 'The welcome task was missing after the update.' }
+
+          $address = '127.0.0.1:50148'
+          $server = Start-Process -FilePath $installed -NoNewWindow -PassThru -ArgumentList @(
+            'serve', '--addr', $address, '--git-sync=false'
+          )
+          $ready = $false
+          try {
+            for ($attempt = 0; $attempt -lt 20; $attempt++) {
+              if ($server.HasExited) { throw 'The Windows server stopped before becoming ready.' }
+              try {
+                $reply = Invoke-WebRequest -UseBasicParsing -Uri "http://$address/healthz" -TimeoutSec 2
+                if ($reply.StatusCode -eq 200) {
+                  $ready = $true
+                  break
+                }
+              } catch {
+                Start-Sleep -Milliseconds 500
+              }
+            }
+            if (!$ready) { throw 'The Windows server did not respond.' }
+
+            $runningBinary = (Get-FileHash -LiteralPath $installed).Hash
+            $busyUpdate = Start-Process -FilePath $installed -NoNewWindow -Wait -PassThru -ArgumentList 'update'
+            if ($busyUpdate.ExitCode -eq 0) { throw 'The updater replaced a manually started server.' }
+            if ((Get-FileHash -LiteralPath $installed).Hash -ne $runningBinary) {
+              throw 'The busy update replaced the installed binary.'
+            }
+
+            $duplicate = Start-Process -FilePath $installed -NoNewWindow -PassThru -ArgumentList @(
+              'serve', '--addr', '127.0.0.1:50149', '--git-sync=false'
+            )
+            if (!$duplicate.WaitForExit(5000)) {
+              Stop-Process -Id $duplicate.Id
+              throw 'A second server started with the same Windows state.'
+            }
+            if ($duplicate.ExitCode -eq 0) { throw 'The second server exited without reporting an error.' }
+          } finally {
+            if (!$server.HasExited) {
+              Stop-Process -Id $server.Id
+              if (!$server.WaitForExit(5000)) { throw 'Could not stop the test server.' }
+            }
+          }
+          & $installed setup --no-open
+          if ($LASTEXITCODE -ne 0) { throw 'Windows Task Scheduler did not start the server.' }
+          & $installed update
+          if ($LASTEXITCODE -ne 0) { throw 'Windows could not update and restart the scheduled server.' }
+
+          $uninstaller = Join-Path $trial 'lacia-uninstall.exe'
+          Copy-Item -LiteralPath $installed -Destination $uninstaller
+          & $uninstaller uninstall --yes
+          if ($LASTEXITCODE -ne 0) { throw 'Windows uninstall failed.' }
+          if (Test-Path -LiteralPath $installed) { throw 'The binary was left installed.' }
+          if (!(Test-Path -LiteralPath (Join-Path $records '.lacia\config.json'))) {
+            throw 'Uninstall removed the records.'
+          }
+      - name: Build for Windows Arm64
+        shell: pwsh
+        env:
+          GOARCH: arm64
+          CGO_ENABLED: 0
+        run: go build ./...

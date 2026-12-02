@@ -355,7 +355,7 @@ func templateRecords(t *testing.T, env []string) string {
 		t.Fatal(err)
 	}
 	defer records.Close()
-	if err := starter.Write(records, "オーナーさん", "codex", time.Now().In(task.JST)); err != nil {
+	if err := starter.Write(records, "オーナーさん", "", "codex", time.Now().In(task.JST)); err != nil {
 		t.Fatal(err)
 	}
 	remote := filepath.Join(t.TempDir(), "remote.git")

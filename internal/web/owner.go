@@ -2,6 +2,7 @@ package web
 
 import (
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -101,6 +102,9 @@ func sessionDetails(sess caller.Session) string {
 	if len(c.Agents) > 0 && c.Agents[0].PID != 0 {
 		parts = append(parts, fmt.Sprintf("プロセス%d", c.Agents[0].PID))
 	}
+	if len(c.Agents) > 0 && c.Agents[0].Thread != "" {
+		parts = append(parts, "最後にコマンドを使ったのはサブエージェント（"+caller.ShortThread(c.Agents[0].Thread)+"）")
+	}
 	if via := c.Via(); len(via) > 0 {
 		parts = append(parts, strings.Join(via, "、")+"から呼ばれています")
 	}
@@ -146,6 +150,34 @@ func (s *Server) apiSessions(w http.ResponseWriter, r *http.Request) {
 	// Asking who is working also counts as a sign of life.
 	s.session(r)
 	writeJSON(w, http.StatusOK, s.sessionRows())
+}
+
+// apiSessionMoved is called by Claude Code's hook after /clear, from the
+// conversation's new session. What the old one kept and worked on moves to
+// it, so that messages about those tasks still come to this conversation.
+func (s *Server) apiSessionMoved(w http.ResponseWriter, r *http.Request) {
+	sess, known := s.session(r)
+	if !known {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "会話を特定できませんでした"})
+		return
+	}
+	before, ok := s.Sessions.Follow(sess.Key)
+	moved := []string{}
+	if ok {
+		sess, _ = s.Sessions.Get(sess.Key)
+		for _, t := range s.Store.List() {
+			if t.KeeperSession != before.Key && t.OwnerSession != before.Key {
+				continue
+			}
+			if _, changed, err := s.Store.MoveSession(t.ID, before.Key, task.Owner{Label: sess.Label(), Session: sess.Key}, sess.Actor()); err != nil {
+				slog.Warn("move a task to the new session", "task", t.ID, "error", err)
+			} else if changed {
+				moved = append(moved, t.ID)
+			}
+		}
+		s.changed()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"label": sess.Label(), "tasks": moved})
 }
 
 func (s *Server) who(w http.ResponseWriter, _ *http.Request) {

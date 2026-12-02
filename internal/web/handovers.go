@@ -42,7 +42,11 @@ func (s *Server) apiAddHandover(w http.ResponseWriter, r *http.Request) {
 	sess, known := s.session(r)
 	actor := actorFor("", sess, known)
 	next := in.Next
-	if next == "" && known && len(sess.Caller.Agents) > 0 {
+	holder, held := s.taskHolder(t, sess.Key)
+	held = held && holderMatches(next, holder)
+	if held {
+		next = holder.Caller.Name()
+	} else if next == "" && known && len(sess.Caller.Agents) > 0 {
 		next = "codex"
 		if sess.Caller.Agents[0].Kind == "codex" {
 			next = "claude"
@@ -52,6 +56,9 @@ func (s *Server) apiAddHandover(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
+	}
+	if held && s.reachesRunning(holder) {
+		target = holder
 	}
 	h := handover.Handover{TaskID: t.ID, Next: next, Kind: in.Kind, Then: in.Then, OwnerAction: summary(in.OwnerAction, 300), From: actor, FromKey: sess.Key}
 	if target.Key != "" {
@@ -65,6 +72,43 @@ func (s *Server) apiAddHandover(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 201, map[string]any{"handover": item, "added": added})
 }
 
+// taskHolder is the conversation that keeps the task, or else the one
+// working on it, when it ran a command lately and is not the one asking.
+// Messages about the task go to it, so that they reach the main
+// conversation the user talks to.
+func (s *Server) taskHolder(t task.Task, asking string) (caller.Session, bool) {
+	key := t.KeeperSession
+	if key == "" && t.Status == task.Doing {
+		key = t.OwnerSession
+	}
+	if key == "" || key == asking || s.Sessions == nil {
+		return caller.Session{}, false
+	}
+	sess, ok := s.Sessions.Get(key)
+	if !ok || !sess.Caller.Known() || s.Now().Sub(sess.Last) >= caller.Active {
+		return caller.Session{}, false
+	}
+	return sess, true
+}
+
+// holderMatches reports whether a destination without a number names the
+// holder: no destination at all, its kind, or its name.
+func holderMatches(value string, holder caller.Session) bool {
+	if value == "" {
+		return true
+	}
+	to, err := caller.ParseDestination(value)
+	return err == nil && to.Kind == holder.Caller.Agents[0].Kind && (to.Place == "" || to.Place == holder.Caller.Place)
+}
+
+// reachesRunning reports whether a message can be put into the running
+// conversation itself, rather than into a new one. A device's agent does
+// that, with `codex queue` or with Claude Code's messages between
+// conversations; the server starts a conversation of its own.
+func (s *Server) reachesRunning(sess caller.Session) bool {
+	return sess.Caller.Place != s.Place
+}
+
 func (s *Server) handoverDestination(value string) (string, caller.Session, error) {
 	parts := strings.Fields(value)
 	if len(parts) != 2 {
@@ -72,8 +116,9 @@ func (s *Server) handoverDestination(value string) (string, caller.Session, erro
 		return next, caller.Session{}, err
 	}
 	number, err := strconv.Atoi(parts[1])
-	if err != nil || number < 1 || parts[0] != "local-codex" {
-		return "", caller.Session{}, errors.New("会話を指定するときは、local-codex 2のように会話の名前と番号を書いてください")
+	to, _ := caller.ParseDestination(parts[0])
+	if err != nil || number < 1 || to.Kind == "" || to.Place == "" || to.Place == s.Place {
+		return "", caller.Session{}, errors.New("会話を指定するときは、local-codex 2やlocal-claude 7のように、登録した端末の会話の名前と番号を書いてください")
 	}
 	if s.Sessions != nil {
 		for _, candidate := range s.Sessions.List() {

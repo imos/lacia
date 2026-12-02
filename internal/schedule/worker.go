@@ -18,11 +18,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/imos/lacia-system/internal/effect/disk"
 	"github.com/imos/lacia-system/internal/effect/network"
 	"github.com/imos/lacia-system/internal/effect/program"
 	"github.com/imos/lacia-system/internal/request"
 	"github.com/imos/lacia-system/internal/routine"
-	"golang.org/x/sys/unix"
 )
 
 // WorkerConfig belongs to the device, outside the records repository.
@@ -200,7 +200,7 @@ func (w *Worker) Run(ctx context.Context) error {
 		return err
 	}
 	defer lock.Close()
-	if err = unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+	if err = disk.LockFile(lock, false); err != nil {
 		return errors.New("この端末では、予約を受け取る処理がすでに動いています")
 	}
 	if err = w.load(); err != nil {

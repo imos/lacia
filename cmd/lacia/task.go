@@ -22,6 +22,9 @@ func runTask(args []string) error {
 	if err != nil {
 		return err
 	}
+	if c.name == "log" && *c.releaseReviews {
+		return c.printReleaseReviews()
+	}
 	if readOnlyCopy(c.dir) {
 		if done, err := c.readFromServer(); done {
 			return err
@@ -87,31 +90,32 @@ type taskCommand struct {
 	owner task.Owner
 
 	root, state, status, area, title, parent, slug, note, to, as, every, until, next *string
-	all, asJSON, rounds                                                              *bool
+	all, asJSON, rounds, releaseReviews                                              *bool
 	tail, round                                                                      *int
 }
 
 func parseTaskCommand(args []string) (*taskCommand, error) {
 	fs := commandFlags("task " + args[0])
 	c := &taskCommand{name: args[0],
-		root:   fs.String("root", "", "記録のリポジトリー"),
-		state:  fs.String("state", "", "待ちの登録状況や会話の最終利用を点検するときの、サーバーの状態ディレクトリー"),
-		status: fs.String("status", "", "表示する状態（複数ならコンマで区切ります）"),
-		area:   fs.String("area", "", "領域"),
-		all:    fs.Bool("all", false, "完了したタスクと取りやめたタスクも表示します"),
-		tail:   fs.Int("tail", 0, "履歴の末尾から表示する行数"),
-		rounds: fs.Bool("rounds", false, "logで、回ごとの経緯を古い順に表示します"),
-		round:  fs.Int("round", 0, "logで、その番号の回の本文を表示します"),
-		asJSON: fs.Bool("json", false, "listとshowではJSONで表示します。logでは履歴の各行をそのまま表示します"),
-		title:  fs.String("title", "", "題名"),
-		parent: fs.String("parent", "", "親のタスクのID"),
-		slug:   fs.String("slug", "", "ディレクトリー名の末尾に付ける名前（英小文字、数字、ハイフン）"),
-		note:   fs.String("note", "", "履歴に残す補足"),
-		to:     fs.String("to", task.FilesDir, "成果物の置き場所。filesはGitの管理外に置き、artifactsはGitに保存します"),
-		as:     fs.String("as", "", "成果物に付ける名前（省くと元のファイル名を使います）"),
-		every:  fs.String("every", "", "繰り返し確かめる間隔です。1dや3hのように、日か時間で指定します"),
-		until:  fs.String("until", "", "繰り返しの確認をいつまで続けるかを、日付か日時で指定します"),
-		next:   fs.String("next", "", "最初に確かめる日時です。省くと、いまから--everyで指定した間隔のあとに確かめます"),
+		root:           fs.String("root", "", "記録のリポジトリー"),
+		state:          fs.String("state", "", "待ちの登録状況や会話の最終利用を点検するときの、サーバーの状態ディレクトリー"),
+		status:         fs.String("status", "", "表示する状態（複数ならコンマで区切ります）"),
+		area:           fs.String("area", "", "領域"),
+		all:            fs.Bool("all", false, "完了したタスクと取りやめたタスクも表示します"),
+		tail:           fs.Int("tail", 0, "履歴の末尾から表示する行数"),
+		releaseReviews: fs.Bool("release-reviews", false, "log --jsonで、公開候補の判定を正本のサーバーから直接読みます"),
+		rounds:         fs.Bool("rounds", false, "logで、回ごとの経緯を古い順に表示します"),
+		round:          fs.Int("round", 0, "logで、その番号の回の本文を表示します"),
+		asJSON:         fs.Bool("json", false, "listとshowではJSONで表示します。logでは履歴の各行をそのまま表示します"),
+		title:          fs.String("title", "", "題名"),
+		parent:         fs.String("parent", "", "親のタスクのID"),
+		slug:           fs.String("slug", "", "ディレクトリー名の末尾に付ける名前（英小文字、数字、ハイフン）"),
+		note:           fs.String("note", "", "履歴に残す補足"),
+		to:             fs.String("to", task.FilesDir, "成果物の置き場所。filesはGitの管理外に置き、artifactsはGitに保存します"),
+		as:             fs.String("as", "", "成果物に付ける名前（省くと元のファイル名を使います）"),
+		every:          fs.String("every", "", "繰り返し確かめる間隔です。1dや3hのように、日か時間で指定します"),
+		until:          fs.String("until", "", "繰り返しの確認をいつまで続けるかを、日付か日時で指定します"),
+		next:           fs.String("next", "", "最初に確かめる日時です。省くと、いまから--everyで指定した間隔のあとに確かめます"),
 	}
 	// Flags may come before or after the positional arguments.
 	rest := args[1:]

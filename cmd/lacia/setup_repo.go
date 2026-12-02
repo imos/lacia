@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/imos/lacia-system/internal/effect/program"
+	"github.com/imos/lacia-system/internal/home"
 )
 
 // recordsRepo is the name lacia setup offers for the repository of the
@@ -135,11 +136,11 @@ func makeRepo(ctx context.Context, plan repoPlan) error {
 // on every machine. When something else is there, most often a clone of
 // lacia itself, the folder is named after the repository instead.
 func defaultRecordsDir(ctx context.Context, repo string) (string, string) {
-	dir := filepath.Join(os.Getenv("HOME"), "lacia")
+	dir := filepath.Join(home.User(os.Getenv), "lacia")
 	if clone, taken := occupied(ctx, dir, repo); clone || !taken {
 		return dir, ""
 	}
-	return filepath.Join(os.Getenv("HOME"), repoName(repo)), "ホームの「lacia」には、すでに別のもの（レイシアの本体のクローンなど）があります。"
+	return filepath.Join(home.User(os.Getenv), repoName(repo)), "ホームの「lacia」には、すでに別のもの（レイシアの本体のクローンなど）があります。"
 }
 
 // occupied reports what lies at dir: a clone of repo, or something else.

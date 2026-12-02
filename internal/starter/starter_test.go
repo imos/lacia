@@ -24,7 +24,7 @@ func TestWrite(t *testing.T) {
 	}
 	defer records.Close()
 	paris, _ := time.LoadLocation("Europe/Paris")
-	if err := Write(records, `田中"さん`, "codex", time.Date(2026, 12, 1, 0, 30, 0, 0, paris)); err != nil {
+	if err := Write(records, `田中"さん`, "仕事用", "codex", time.Date(2026, 12, 1, 0, 30, 0, 0, paris)); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(filepath.Join(dir, ".lacia", "config.json"))
@@ -39,8 +39,8 @@ func TestWrite(t *testing.T) {
 		t.Errorf("config.json = %s (%v)", data, err)
 	}
 	profile, _ := os.ReadFile(filepath.Join(dir, "memory", "profile.md"))
-	if !strings.Contains(string(profile), "\n- 呼び名：田中\"さん\n") {
-		t.Errorf("profile lacks the name:\n%s", profile)
+	if !strings.Contains(string(profile), "\n- 呼び名：田中\"さん\n- 主な使い道：仕事用\n") {
+		t.Errorf("profile lacks the name and the usage:\n%s", profile)
 	}
 	for _, name := range []string{".gitignore", "AGENTS.md", "CLAUDE.md", "areas/work/tasks/.gitkeep", "rules/local.md", "areas/personal/procedures/recommended-setup.md"} {
 		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(name))); err != nil {
@@ -124,7 +124,7 @@ func TestWriteNamesAgent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := Write(records, "田中さん", c.agent, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+		if err := Write(records, "田中さん", "", c.agent, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)); err != nil {
 			t.Fatal(err)
 		}
 		records.Close()

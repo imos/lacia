@@ -103,3 +103,25 @@ func taken(doc *Doc, session, from string) bool {
 	}
 	return other("keeper_session") || Status(doc.Get("status")) == Doing && other("owner_session")
 }
+
+// MoveSession gives what one conversation keeps and works on to another,
+// for a conversation that went on under a new session ID (Claude Code's
+// /clear). The status does not change.
+func (s *Store) MoveSession(ref string, from string, to Owner, actor string) (Task, bool, error) {
+	return s.update(ref, func(doc *Doc, _ time.Time) (Event, error) {
+		moved := false
+		if doc.Get("keeper_session") == from {
+			setKeeper(doc, to)
+			moved = true
+		}
+		if doc.Get("owner_session") == from {
+			doc.Set("owner", to.Label)
+			doc.Set("owner_session", to.Session)
+			moved = true
+		}
+		if !moved {
+			return Event{}, nil
+		}
+		return Event{Type: EventField, By: actor, Key: "owner_session", Value: ptr(to.Session), Text: fmt.Sprintf("会話のIDが替わったので（/clear）、受け持ちと担当を%sの新しい会話へ移しました。", to.Label)}, nil
+	})
+}

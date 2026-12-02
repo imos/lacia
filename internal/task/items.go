@@ -41,6 +41,26 @@ func checkItems(body string) []checkItem {
 	return out
 }
 
+// misplacedItem is the first item outside 「残っていること」 in いまの状況,
+// where the rules keep the checklist. A list put under 次にすること reads
+// as the request to the owner, and the two drift apart.
+func misplacedItem(body string) string {
+	section, label := "", ""
+	for _, line := range proseLines(body) {
+		switch {
+		case strings.HasPrefix(line, "## "):
+			section, label = strings.TrimSpace(line[3:]), ""
+		case strings.HasPrefix(line, "**"):
+			label = strings.Trim(line, "*：: ")
+		default:
+			if item := parseItem(line); item.ok && (section != "いまの状況" || label != openLabel) {
+				return item.text
+			}
+		}
+	}
+	return ""
+}
+
 // uncheckedLines are the lines under 「まだ確かめていないこと」 in いまの状況.
 func uncheckedLines(body string) []string {
 	var out []string

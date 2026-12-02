@@ -125,6 +125,8 @@ func commandTable() []command {
 		{name: "open", group: groupStart, run: runOpen, uses: []use{{"[タスクのID]", "ブラウザーで、Webのホームの画面を開きます。タスクのIDを付けると、そのタスクのページを開きます。"}}},
 		{name: "root", group: groupStart, run: runRoot, uses: []use{{"", `記録の場所を表示します。cd "$(lacia root)" のように使えます。`}}},
 		{name: "shell", group: groupStart, run: runShell, uses: []use{{"", "記録の場所で、シェルを開きます。シェルを抜けると、元の場所に戻ります。"}}},
+		{name: "hook", group: groupStart, run: runHook, uses: []use{{"claude", "lacia claudeで起動したClaude Codeが、フックとして実行します。ほかの会話からの連絡が届いたら受け取りを記録し、/clearのあとも受け持ちと担当を同じ会話に残し、メインの会話がサブエージェントの終わりを待つ起動を断ります。"}}},
+		{name: "notify-main", group: groupStart, run: runNotifyMain, uses: []use{{"\"要点\"", "Codexのサブエージェントが、作業を終えたときに実行します。メインの会話へ要点を入れ、メインが新しいターンを始めます。メインの会話やClaude Codeから実行したときは、何もしません。"}}},
 		{name: "who", group: groupStart, run: runWho, uses: []use{{"", "この会話の名前と、最近コマンドを使った会話や進行中のタスクを受け持つ会話を表示します。"}}},
 		{name: "restart", group: groupStart, run: runIdleRestart, uses: []use{{"--when-idle", "サーバーに再起動を予約します。処理が終わるとサーバーが終了し、監督プロセスが起動し直します。"}}},
 		{name: "busy", group: groupStart, run: runBusy, uses: []use{{"[--within 5m]", "サーバーの再起動前に、処理中や順番待ちの依頼と、最近コマンドを使ったほかの会話を調べます。1件でもあれば終了コードは1です。"}}},

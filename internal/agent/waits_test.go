@@ -478,7 +478,7 @@ func TestDormantConversationWithLiveSharedProcessIsNotQueued(t *testing.T) {
 			defer srv.Close()
 			cx := &codexes{threads: map[string][]string{"codex-personal": {"thread-old"}}}
 			w := &Watcher{Base: func() string { return srv.URL }, Client: srv.Client(), Host: "mac", Dir: "/tasks", Logins: []Login{{Name: "personal", Home: "/personal", Command: []string{"sh", "-c", "true", "codex-personal"}}}, Alive: func(int) bool { return true }, Exec: cx.exec}
-			_, selected := w.selectCodex(handover.Handover{FromKey: "old"}, w.codexSessions(context.Background()))
+			_, selected := w.selectCodex(handover.Handover{FromKey: "old"}, w.sessions(context.Background(), wait.NextCodex))
 			if (selected.key != "") != active {
 				t.Fatalf("active=%v, selected=%+v", active, selected)
 			}

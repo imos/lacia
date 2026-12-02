@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -25,6 +26,9 @@ func runIdleRestart(args []string) error {
 	}
 	if !*whenIdle || fs.NArg() != 0 {
 		return errors.New("lacia restart --when-idleの形で指定してください")
+	}
+	if runtime.GOOS == "windows" {
+		return errors.New("Windowsの試験版では、このコマンドで再起動できません。自動起動を登録している場合は、Windowsにサインインし直してください")
 	}
 	if err := askIdleRestart(); err != nil {
 		return err

@@ -19,11 +19,13 @@ func runOpen(args []string) error {
 	if err != nil {
 		return err
 	}
-	if runtime.GOOS != "darwin" {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
 		return fmt.Errorf("この端末では、ブラウザーを開けません。%sをブラウザーで開いてください", page)
 	}
-	_, err = program.Open().Output(context.Background(), "", page)
-	return err
+	if err := program.Browser(context.Background(), page); err != nil {
+		return fmt.Errorf("ブラウザーを開けませんでした。%sを手で開いてください: %w", page, err)
+	}
+	return nil
 }
 
 // openPage is the address lacia open opens: the server the other commands

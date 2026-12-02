@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -80,15 +81,15 @@ func TestRulesWithoutARepository(t *testing.T) {
 
 func TestLaunchArgs(t *testing.T) {
 	root := filepath.Join(string(filepath.Separator), "records")
-	inside := launchArgs("claude", "指示", root, filepath.Join(root, "work"), []string{"--resume"}, false)
-	if got := strings.Join(inside, " "); got != "--append-system-prompt 指示 --resume" {
+	inside := launchArgs("claude", "指示", root, filepath.Join(root, "work"), []string{"--resume"}, false, "{}")
+	if got := strings.Join(inside, " "); got != "--append-system-prompt 指示 --settings {} --resume" {
 		t.Errorf("claude inside the repository: %s", got)
 	}
-	outside := launchArgs("claude", "指示", root, filepath.Join(string(filepath.Separator), "code"), nil, false)
-	if got := strings.Join(outside, " "); got != "--append-system-prompt 指示 --add-dir "+root {
+	outside := launchArgs("claude", "指示", root, filepath.Join(string(filepath.Separator), "code"), nil, false, "{}")
+	if got := strings.Join(outside, " "); got != "--append-system-prompt 指示 --settings {} --add-dir "+root {
 		t.Errorf("claude outside the repository: %s", got)
 	}
-	codex := launchArgs("codex", "1行目\n\"2行目\"", root, root, []string{"resume", "--last"}, false)
+	codex := launchArgs("codex", "1行目\n\"2行目\"", root, root, []string{"resume", "--last"}, false, "{}")
 	if got := strings.Join(codex, " "); got != `-c features.memories=false -c memories.generate_memories=false -c developer_instructions="1行目\n\"2行目\"" resume --last` {
 		t.Errorf("codex: %s", got)
 	}
@@ -438,8 +439,32 @@ func TestChooseLogin(t *testing.T) {
 	}
 }
 
+func TestClaudeTakesMessagesAndRunsTheHook(t *testing.T) {
+	var got struct {
+		Inbound string `json:"crossSessionInbound"`
+		Hooks   map[string][]struct {
+			Matcher string
+			Hooks   []struct{ Type, Command string }
+		}
+		Sandbox *struct{ Enabled bool }
+	}
+	if err := json.Unmarshal([]byte(claudeSettings("/Applications/It's here/lacia", true)), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Inbound != "accept" || got.Sandbox == nil || got.Sandbox.Enabled || len(got.Hooks) != 3 || got.Hooks["PreToolUse"][0].Matcher != "Agent" {
+		t.Fatalf("settings = %+v", got)
+	}
+	out, err := exec.Command("sh", "-c", "printf '%s|' "+got.Hooks["SessionStart"][0].Hooks[0].Command).Output()
+	if err != nil || string(out) != "/Applications/It's here/lacia|hook|claude|" {
+		t.Fatalf("the hook command splits into %q, %v", out, err)
+	}
+	if strings.Contains(claudeSettings("", false), "hooks") || strings.Contains(claudeSettings("", false), "sandbox") {
+		t.Fatal("hooks without a binary, or a sandbox setting without --yolo")
+	}
+}
+
 func TestYoloMeansTheSameForBothAgents(t *testing.T) {
-	const off = `--dangerously-skip-permissions --settings {"sandbox":{"enabled":false}}`
+	const off = `--dangerously-skip-permissions`
 	for _, c := range []struct {
 		kind string
 		rest []string

@@ -16,7 +16,6 @@ import (
 
 	"github.com/imos/lacia-system/internal/effect/disk"
 	"github.com/imos/lacia-system/internal/effect/program"
-	"golang.org/x/sys/unix"
 )
 
 const mirrorRescue = "local/mirror-recovery"
@@ -184,7 +183,7 @@ func openMirror(ctx context.Context, dir string) (mirrorGit, func(), error) {
 		root.Close()
 		return g, nil, err
 	}
-	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+	if err := disk.LockFile(lock, false); err != nil {
 		lock.Close()
 		root.Close()
 		return g, nil, fmt.Errorf("別の同期処理が進行中です: %w", err)

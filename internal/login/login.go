@@ -20,7 +20,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/imos/lacia-system/internal/codex"
 	"github.com/imos/lacia-system/internal/effect/disk"
@@ -64,6 +63,9 @@ var loginName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 // decides from this file what to become and which directories to trust, so
 // then the file must be one only root can change.
 func Load(env map[string]string) (*Config, error) {
+	if err := separateIdentitySupported(); err != nil {
+		return nil, err
+	}
 	path := env["LACIA_LOGINS"]
 	if path == "" {
 		return nil, errors.New("logins_required")
@@ -153,12 +155,6 @@ func trusted(path string) error {
 	}
 }
 
-func readOnlyFS(path string) bool {
-	var stat syscall.Statfs_t
-	// ST_RDONLY on Linux and MNT_RDONLY on macOS are both 1.
-	return syscall.Statfs(path, &stat) == nil && uint64(stat.Flags)&1 != 0
-}
-
 // loginEnvKeys are the settings of this package itself.
 var loginEnvKeys = []string{
 	"LACIA_LOGINS", "LACIA_GIT_ROOT", "LACIA_WORKER_GIT_HOOKS", "LACIA_SERVER_THREAD",
@@ -246,9 +242,9 @@ var (
 	getgid        = os.Getgid
 	getegid       = os.Getegid
 	getgroups     = os.Getgroups
-	setgroups     = syscall.Setgroups
-	setgid        = syscall.Setgid
-	setuid        = syscall.Setuid
+	setgroups     = setProcessGroups
+	setgid        = setProcessGID
+	setuid        = setProcessUID
 	checkExisting = existingDirectory
 	ownerOf       = owner
 	readOnly      = readOnlyFS
@@ -292,14 +288,6 @@ func hasSymlink(path string) bool {
 		}
 		path = parent
 	}
-}
-
-func owner(info os.FileInfo) (uid, gid int, ok bool) {
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok {
-		return 0, 0, false
-	}
-	return int(stat.Uid), int(stat.Gid), true
 }
 
 // privateDirectory makes a directory only this user can enter. It never

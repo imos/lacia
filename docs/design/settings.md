@@ -131,7 +131,7 @@ inbox = true
 | --- | --- | --- | --- |
 | `calendars` | 記録の`.lacia/calendars.json` | 端末、記録 | 表示して読むカレンダーの一覧です。JSONのファイルにaccount、calendar_id、labelを書きます |
 | `calendar-direct` | `true` | 端末 | サーバーがGoogle Calendarから予定を読みます。falseにすると、これまでの予定のファイルを読みます |
-| `google-client` | なし。Webの「予定の連携」のページで入力します | 端末、記録 | Google Calendarを読むためのOAuthクライアントのJSONです。Google Cloudの「認証情報」でダウンロードしたファイルを指定します |
+| `google-client` | 組み込みのクライアントがあれば使用。なければWebで入力 | 端末、記録 | Google Calendarを読むためのOAuthクライアントのJSONです。Google Cloudの「認証情報」でダウンロードしたファイルを指定します |
 | `calendar-write` | `false` | 端末、記録 | 予定の連携で、読み取りに加えて、予定の作成や変更の許可も求めます。サーバーが自分から予定を書き換えることはありません |
 | `calendar-holidays` | `jp` | 端末、記録 | 日本の祝日を表示するときはjp、表示しないときはoffを指定します |
 | `calendar` | 記録の`calendar/snapshot.json` | 端末、記録 | 予定のスナップショットのファイルです。以前の予約が作ったデータを取り込むときに使います |

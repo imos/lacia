@@ -119,7 +119,7 @@ func (r scheduleConversations) run(ctx context.Context, execution schedule.Execu
 	if verifiedWeb {
 		args := append([]string{}, command[1:]...)
 		args = append(args, codex.NetworkArgs(codexHome, args)...)
-		args = launchArgs(caller.Codex, instructions, r.root, r.root, args, false)
+		args = launchArgs(caller.Codex, instructions, r.root, r.root, args, false, "")
 		interactive := codex.Interactive{
 			Command: append([]string{command[0]}, args...),
 			Dir:     r.root, Env: env,
@@ -169,7 +169,7 @@ func (r scheduleConversations) codex(ctx context.Context, dir *disk.Dir, command
 	args = append(args, "-")
 	argv := append([]string{}, command[1:]...)
 	argv = append(argv, codex.NetworkArgs(codexHome, argv)...)
-	argv = append(argv, launchArgs(caller.Codex, instructions, r.root, r.root, args, false)...)
+	argv = append(argv, launchArgs(caller.Codex, instructions, r.root, r.root, args, false, "")...)
 	cmd := program.Codex(command[0]).Command(ctx, argv...)
 	cmd.Dir = r.root
 	cmd.Env = append(os.Environ(), env...)

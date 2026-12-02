@@ -2,25 +2,19 @@ package codex
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"os"
-	"path/filepath"
-	"strconv"
+	"runtime"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/imos/lacia-system/docs/builtin"
 	"github.com/imos/lacia-system/internal/chat"
 	"github.com/imos/lacia-system/internal/effect/disk"
-	"github.com/imos/lacia-system/internal/effect/network"
-	"github.com/imos/lacia-system/internal/effect/program"
 	"github.com/imos/lacia-system/internal/rules"
 	"github.com/imos/lacia-system/internal/task"
 )
@@ -58,6 +52,10 @@ type Config struct {
 	DisabledApp string    // an app reserved for a server-side tool
 	Ephemeral   bool      // do not keep the conversation
 	ReviewOnly  bool      // classify a message without operation tools
+
+	// AllowWebSearch keeps the configured web search available in ReviewOnly
+	// and requires the turn to attempt a search before its reply can be used.
+	AllowWebSearch bool
 	// Instructions overrides the embedded text.
 	Instructions        string
 	CurrentInstructions func(context.Context) (string, rules.Revision)
@@ -114,19 +112,18 @@ type Bridge struct {
 	threadID    string
 	ruleVersion rules.Revision
 	turns       map[string]*turn
-	process     *program.Cmd
 	routes      childRoutes
 
-	socketOnce sync.Once
-	socketDir  *disk.Dir
+	bridgeTransport
 }
 
 type turn struct {
-	final  string
-	last   string
-	status string
-	errMsg string
-	done   chan struct{}
+	final    string
+	last     string
+	status   string
+	errMsg   string
+	searched bool
+	done     chan struct{}
 }
 
 // Nothing starts until Run.
@@ -146,38 +143,6 @@ func New(cfg Config) *Bridge {
 	return &Bridge{cfg: cfg, turns: map[string]*turn{}}
 }
 
-const socketName = "codex.sock"
-
-func (b *Bridge) socket() string {
-	b.socketOnce.Do(func() { b.socketDir = socketDir(b.cfg.State) })
-	return filepath.Join(b.socketDir.Path(), socketName)
-}
-
-// socketDir decides where the app-server listens. Codex refuses a socket
-// whose directory belongs to another user. If the state directory is on a
-// volume that maps ownership to another uid, use a private directory on
-// local disk. Name it after the state directory so a restarted server
-// finds the app-server it left running.
-func socketDir(state *disk.Dir) *disk.Dir {
-	info, err := os.Stat(state.Path())
-	if err != nil {
-		return state
-	}
-	if stat, ok := info.Sys().(*syscall.Stat_t); !ok || int(stat.Uid) == os.Geteuid() {
-		return state
-	}
-	abs, err := filepath.Abs(state.Path())
-	if err != nil {
-		abs = state.Path()
-	}
-	sum := sha256.Sum256([]byte(abs))
-	dir, err := disk.SocketDir("lacia-codex-" + hex.EncodeToString(sum[:6]))
-	if err != nil {
-		return state
-	}
-	return dir
-}
-
 // ThreadID returns the main conversation's ID once connected.
 func (b *Bridge) ThreadID() string {
 	b.mu.Lock()
@@ -186,8 +151,7 @@ func (b *Bridge) ThreadID() string {
 }
 
 // connect makes sure an app-server is running and the conversation is open.
-// The app-server is started detached, so it and its sub-agents keep running
-// when this process is replaced; the next process reconnects to it.
+// The platform chooses how the app-server and its transport are supervised.
 func (b *Bridge) connect(ctx context.Context) error {
 	// Setup has its own lock: the reader takes b.mu for every notification,
 	// so holding b.mu across a call would stall the reply to that call.
@@ -207,49 +171,13 @@ func (b *Bridge) connectLocked(ctx context.Context) error {
 			return nil
 		}
 	}
-	if !network.Listening(b.socket()) {
-		b.socketDir.Remove(socketName)
-		args := WithMemoryDefaults(append(append([]string{}, b.cfg.Command[1:]...), "app-server"))
-		if b.cfg.ReviewOnly {
-			for _, feature := range []string{"apps", "plugins", "image_generation", "multi_agent", "multi_agent_v2",
-				"goals", "browser_use", "browser_use_external", "computer_use", "tool_suggest", "hooks", "shell_tool", "shell_snapshot"} {
-				args = append(args, "--disable", feature)
-			}
-			args = append(args, "-c", `web_search="disabled"`, "-c", "project_doc_max_bytes=0", "-c", "notify=[]",
-				"-c", `shell_environment_policy.inherit="core"`)
-		} else {
-			args = append(args, "--enable", "multi_agent", "--disable", "wake_on_agent_messages")
-		}
-		args = append(args, "--listen", "unix://"+b.socket())
-		cmd := program.Codex(b.cfg.Command[0]).Command(context.Background(), args...)
-		cmd.Dir = b.cfg.Workspace
-		cmd.Env = append(os.Environ(), b.cfg.Env...)
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-		logFile, err := b.cfg.State.OpenAppend("app-server.log", 0o600)
-		if err != nil {
-			return err
-		}
-		cmd.Stdout, cmd.Stderr = logFile, logFile
-		if err := cmd.Start(); err != nil {
-			logFile.Close()
-			return fmt.Errorf("Codexを起動できませんでした: %w", err)
-		}
-		logFile.Close()
-		b.process = cmd
-		b.cfg.State.WriteFileNoSync("app-server.pid", []byte(strconv.Itoa(cmd.Process.Pid)+"\n"), 0o600)
-		go cmd.Wait()
-		deadline := time.Now().Add(15 * time.Second)
-		for {
-			if network.Listening(b.socket()) {
-				break
-			}
-			if time.Now().After(deadline) {
-				return errors.New("Codexが起動しませんでした。app-server.logを確かめてください")
-			}
-			time.Sleep(100 * time.Millisecond)
-		}
+	if runtime.GOOS == "windows" {
+		// The stdio transport has no socket connection deadline.
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
 	}
-	c, err := dial(ctx, b.socket(), b.notify)
+	c, err := b.connectTransport(ctx)
 	if err != nil {
 		return err
 	}
@@ -405,6 +333,10 @@ func (b *Bridge) notify(method string, raw json.RawMessage) {
 					t.final = p.Item.Text
 				}
 			}
+		case "webSearch":
+			if method == "item/completed" && b.cfg.ReviewOnly && b.cfg.AllowWebSearch {
+				b.turn(p.TurnID).searched = true
+			}
 		case "subAgentActivity":
 			if p.Item.AgentThreadID != "" {
 				child = &Child{ThreadID: p.Item.AgentThreadID, Kind: p.Item.Kind, Path: p.Item.AgentPath, TurnID: p.TurnID}
@@ -506,10 +438,13 @@ func (b *Bridge) RunForImages(ctx context.Context, text, requestID string, image
 	if t.status != "completed" {
 		return res, fmt.Errorf("Codexの応答が途中で終わりました（%s）。%s", t.status, t.errMsg)
 	}
+	if b.cfg.ReviewOnly && b.cfg.AllowWebSearch && !t.searched {
+		return res, errors.New("Codexのウェブ検索を確認できませんでした")
+	}
 	return res, nil
 }
 
-// The app-server keeps running.
+// Close releases the active connection.
 func (b *Bridge) Close() {
 	b.mu.Lock()
 	c := b.client
@@ -523,36 +458,23 @@ func (b *Bridge) Close() {
 // Stop ends the app-server this bridge started. Sub-agents stop with it.
 func (b *Bridge) Stop() {
 	b.Close()
-	if b.process != nil && b.process.Process != nil {
-		syscall.Kill(-b.process.Process.Pid, syscall.SIGTERM)
-	}
+	b.stopProcess()
 }
 
-// StopServer ends the app-server recorded in stateDir, along with its
-// sub-agents. It is for planned changes that the running Codex must pick up
-// (new environment, new Codex version); a normal server restart leaves the
-// app-server running on purpose.
-func StopServer(stateDir string) error {
-	data, err := os.ReadFile(filepath.Join(stateDir, "app-server.pid"))
-	if err != nil {
-		return fmt.Errorf("動いているCodexの記録がありません: %w", err)
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
-	if err != nil || pid <= 1 {
-		return errors.New("app-server.pidの中身が正しくありません")
-	}
-	// The app-server leads its own session, so the group is everything it started.
-	if err := syscall.Kill(-pid, syscall.SIGTERM); err != nil {
-		if errors.Is(err, syscall.ESRCH) {
-			return nil
+func (b *Bridge) launchArgs() []string {
+	args := WithMemoryDefaults(append(append([]string{}, b.cfg.Command[1:]...), "app-server"))
+	if b.cfg.ReviewOnly {
+		for _, feature := range []string{"apps", "plugins", "image_generation", "multi_agent", "multi_agent_v2",
+			"goals", "browser_use", "browser_use_external", "computer_use", "tool_suggest", "hooks", "shell_tool", "shell_snapshot"} {
+			args = append(args, "--disable", feature)
 		}
-		return err
-	}
-	for i := 0; i < 50; i++ {
-		if syscall.Kill(pid, 0) != nil {
-			return nil
+		if !b.cfg.AllowWebSearch {
+			args = append(args, "-c", `web_search="disabled"`)
 		}
-		time.Sleep(200 * time.Millisecond)
+		args = append(args, "-c", "project_doc_max_bytes=0", "-c", "notify=[]",
+			"-c", `shell_environment_policy.inherit="core"`)
+	} else {
+		args = append(args, "--enable", "multi_agent", "--disable", "wake_on_agent_messages")
 	}
-	return syscall.Kill(-pid, syscall.SIGKILL)
+	return args
 }

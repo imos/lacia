@@ -99,7 +99,7 @@ var serveSettings = []setting{
 
 	{name: "calendars", group: groupCalendar, where: records, path: true, shown: "記録の`.lacia/calendars.json`", help: "表示して読むカレンダーの一覧です。JSONのファイルにaccount、calendar_id、labelを書きます"},
 	{name: "calendar-direct", group: groupCalendar, def: true, help: "サーバーがGoogle Calendarから予定を読みます。falseにすると、これまでの予定のファイルを読みます"},
-	{name: "google-client", group: groupCalendar, where: records, path: true, shown: "なし。Webの「予定の連携」のページで入力します", help: "Google Calendarを読むためのOAuthクライアントのJSONです。Google Cloudの「認証情報」でダウンロードしたファイルを指定します"},
+	{name: "google-client", group: groupCalendar, where: records, path: true, shown: "組み込みのクライアントがあれば使用。なければWebで入力", help: "Google Calendarを読むためのOAuthクライアントのJSONです。Google Cloudの「認証情報」でダウンロードしたファイルを指定します"},
 	{name: "calendar-write", group: groupCalendar, def: false, where: records, help: "予定の連携で、読み取りに加えて、予定の作成や変更の許可も求めます。サーバーが自分から予定を書き換えることはありません"},
 	{name: "calendar-holidays", group: groupCalendar, def: "jp", where: records, help: "日本の祝日を表示するときはjp、表示しないときはoffを指定します"},
 	{name: "calendar", group: groupCalendar, where: records, path: true, shown: "記録の`calendar/snapshot.json`", help: "予定のスナップショットのファイルです。以前の予約が作ったデータを取り込むときに使います"},

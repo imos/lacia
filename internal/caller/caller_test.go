@@ -195,3 +195,21 @@ func TestDetectTellsTheWorkCodexFromThePersonalOne(t *testing.T) {
 		t.Errorf("login: %+v %s", c.Agents, c.Describe())
 	}
 }
+
+func TestDetectNamesTheMainCodexConversationForASubagent(t *testing.T) {
+	// Codex 0.172 gives a subagent the main conversation's ID in
+	// CODEX_SESSION_ID and its own in CODEX_THREAD_ID; the main one has the
+	// same ID in both. This is not documented, so a Codex update may change it.
+	lookup := table(
+		process{pid: 30, parent: 20, exe: "/bin/zsh"},
+		process{pid: 20, parent: 1, exe: "/opt/codex/bin/codex", args: []string{"codex"}},
+	)
+	sub := detect(30, lookup, env(map[string]string{"CODEX_SESSION_ID": "main", "CODEX_THREAD_ID": "sub"}))
+	main := detect(30, lookup, env(map[string]string{"CODEX_SESSION_ID": "main", "CODEX_THREAD_ID": "main"}))
+	if sub.Agents[0].Session != "main" || sub.Agents[0].Thread != "sub" || sub.Key() != main.Key() {
+		t.Fatalf("subagent = %+v, main = %+v", sub.Agents, main.Agents)
+	}
+	if main.Agents[0].Thread != "" || !strings.Contains(sub.Describe(), "サブエージェント sub") {
+		t.Fatalf("main = %+v, %s", main.Agents, sub.Describe())
+	}
+}

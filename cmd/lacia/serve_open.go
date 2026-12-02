@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -65,6 +66,29 @@ type serveRun struct {
 	// imageBot and chatLog are nil without Discord.
 	imageBot discordImagePreparer
 	chatLog  *daylog.Log
+}
+
+// Task Scheduler prevents duplicate task runs, but it cannot stop an owner
+// from starting another copy by hand with the same request and schedule state.
+func lockServeState(c *serveConfig) (func(), error) {
+	if runtime.GOOS != "windows" {
+		return func() {}, nil
+	}
+	stateDir := *c.str("state")
+	state, err := disk.OpenTools(stateDir)
+	if err != nil {
+		return nil, err
+	}
+	defer state.Close()
+	lock, err := state.OpenLock("serve.lock", 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("%sの起動用のロックを開けませんでした: %w", stateDir, err)
+	}
+	if err := disk.LockFile(lock, false); err != nil {
+		lock.Close()
+		return nil, fmt.Errorf("%sを使うサーバーがすでに動いているか、起動用のロックを取れません: %w", stateDir, err)
+	}
+	return func() { lock.Close() }, nil
 }
 
 // openServe reads what the settings name and opens the records. Nothing

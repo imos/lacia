@@ -124,6 +124,36 @@ func (r *Registry) Seen(c Caller) (Session, bool) {
 	return *s, true
 }
 
+// Follow is for a conversation that got a new session ID in the same
+// process, as Claude Code's /clear does. The session takes over the number
+// of the one the process had before, which is forgotten. It returns that
+// one, if there was one.
+func (r *Registry) Follow(key string) (Session, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := r.sessions[key]
+	if now == nil || !now.Caller.Known() || now.Caller.Agents[0].PID == 0 {
+		return Session{}, false
+	}
+	a := now.Caller.Agents[0]
+	var before *Session
+	for _, s := range r.sessions {
+		if s.Key == key || !s.Caller.Known() || s.Caller.Host != now.Caller.Host {
+			continue
+		}
+		if b := s.Caller.Agents[0]; b.Kind == a.Kind && b.PID == a.PID && b.Started == a.Started && (before == nil || s.Last.After(before.Last)) {
+			before = s
+		}
+	}
+	if before == nil {
+		return Session{}, false
+	}
+	now.Number, now.First = before.Number, before.First
+	delete(r.sessions, before.Key)
+	_ = r.save()
+	return *before, true
+}
+
 func (r *Registry) Get(key string) (Session, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

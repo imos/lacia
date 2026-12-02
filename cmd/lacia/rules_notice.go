@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 
 	"github.com/imos/lacia-system/internal/effect/disk"
 	"github.com/imos/lacia-system/internal/rules"
@@ -95,7 +94,7 @@ func writeRulesNotice(notices *disk.Dir, name string, baseline, current rules.Re
 		return
 	}
 	defer file.Close()
-	if syscall.Flock(int(file.Fd()), syscall.LOCK_EX) != nil {
+	if disk.LockFile(file, true) != nil {
 		return
 	}
 	var previous rules.Revision

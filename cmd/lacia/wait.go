@@ -278,10 +278,11 @@ const tellUsage = `使い方:
 
 --toにはlocal-claudeのように、宛先の場所と会話の種類を指定します。
 登録済みの端末のCodexに仕事を引き継ぐときは、専用の会話を始めます。
-Macの動いている会話を指名するときは、--to "local-codex 22"のように指定します。
+Macの動いている会話を指名するときは、--to "local-codex 22"や--to "local-claude 7"のように指定します。
 --noticeを付けると、調整の連絡を届け、タスクの担当と状態を保ちます。
 サーバーを宛先にすると、サーバーが指定した種類の会話を起動します。
---toを省くと、Claude CodeからはCodexに、CodexからはClaude Codeに送ります。
+--toを省くか、番号のない名前や種類だけを書くと、タスクを受け持つ会話か、進めている会話に届けます。
+その会話がないときは、Claude CodeからはCodexに、CodexからはClaude Codeに送ります。
 相手はlacia wait ackで受け取りを知らせます。サーバーがその会話を特定できれば、タスクの担当が替わります。
 20分たっても知らせがなければ、受け取りの遅れを記録します。
 受け取りが遅れたときに確認待ちに出す操作があれば、--owner-actionにその操作を書いてください。
@@ -300,7 +301,7 @@ func runTell(args []string) error {
 	}
 	fs := commandFlags("tell")
 	taskID := fs.String("task", "", "依頼の対象のタスクのID")
-	to := fs.String("to", "", "届ける宛先（例: local-claude）。省くと、Claude Codeの会話からはCodex、Codexの会話からはClaude Codeを選びます")
+	to := fs.String("to", "", "届ける宛先（例: local-claude）。省くと、タスクを受け持つ会話か進めている会話、それもなければ、Claude Codeの会話からはCodex、Codexの会話からはClaude Codeを選びます")
 	requestID := fs.String("request", "", "Webのチャットの依頼ID。登録済みの端末に頼むときに指定します")
 	profile := fs.String("profile", "", "端末に登録した実行プロファイル（--requestのとき）")
 	id := fs.String("id", "", "送り直すときに、前と同じものを指定します（--requestのとき）")

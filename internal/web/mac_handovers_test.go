@@ -263,3 +263,27 @@ func TestMacHandoverDispatchRetryAndNamedEnd(t *testing.T) {
 		t.Fatalf("named termination not displayed: %+v", item)
 	}
 }
+
+func TestMessagesGoToTheMainConversationThatHasTheTask(t *testing.T) {
+	_, s, h, _ := setupWaits(t)
+	setDestinationTestServer(s)
+	as(t, h, macCodex, "POST", "/api/tasks/T1001", `{"status":"doing"}`)
+	holder, _ := s.Sessions.Get(macCodex.Key())
+	for _, c := range []struct {
+		from             caller.Caller
+		to, next, pinned string
+	}{
+		{macClaude, "", "local-codex", holder.Key},
+		{macClaude, "codex", "local-codex", holder.Key},
+		{macClaude, "local-codex", "local-codex", holder.Key},
+		// Another kind is asked for by name: it is not the holder.
+		{macClaude, "claude", "local-claude", ""},
+		// The holder itself writes to the other kind, as before.
+		{macCodex, "", "local-claude", ""},
+	} {
+		item, _ := s.Handovers.Get(addMacHandover(t, h, c.from, c.to, handover.KindNotice))
+		if item.Next != c.next || item.Conversation != c.pinned {
+			t.Errorf("from %s to %q: next %q, conversation %q", c.from.Name(), c.to, item.Next, item.Conversation)
+		}
+	}
+}

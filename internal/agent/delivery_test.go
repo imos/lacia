@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/imos/lacia-system/internal/effect/program"
 	"github.com/imos/lacia-system/internal/handover"
 )
 
@@ -173,5 +174,71 @@ func TestNamedNoticeQueuesForItsThreadOnlyAndFlagsItsExit(t *testing.T) {
 	w.Tick(ctx)
 	if ended.Load() != 1 || len(codex.calls) != 1 {
 		t.Fatalf("target exit reports=%d calls=%v", ended.Load(), codex.calls)
+	}
+}
+
+func TestANoticeGoesIntoTheRunningClaudeConversation(t *testing.T) {
+	ctx := context.Background()
+	var via atomic.Value
+	var ended atomic.Int32
+	rows := []map[string]any{
+		{"key": "main", "label": "local-claude 7", "active": true, "caller": map[string]any{"place": "local", "host": "mac", "dir": "/tasks", "agents": []map[string]any{{"kind": "claude", "pid": 70, "session": "s-7"}}}},
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/waits":
+			json.NewEncoder(out).Encode([]any{})
+		case "GET /api/sessions":
+			json.NewEncoder(out).Encode(rows)
+		case "GET /api/handovers":
+			state := handover.Queued
+			if via.Load() != nil {
+				state = handover.Delivered
+			}
+			json.NewEncoder(out).Encode([]handover.Handover{{ID: "H123456789012345678901234", TaskID: "T1", Next: "local-claude", State: state, Conversation: "main", Kind: handover.KindNotice}})
+		case "PATCH /api/handovers/H123456789012345678901234":
+			var in map[string]any
+			json.NewDecoder(r.Body).Decode(&in)
+			if v, ok := in["via"].(string); ok {
+				via.Store(v)
+			}
+			if in["target_ended"] == true {
+				ended.Add(1)
+			}
+			json.NewEncoder(out).Encode(map[string]any{})
+		default:
+			t.Errorf("unexpected call: %s %s", r.Method, r.URL.Path)
+			http.NotFound(out, r)
+		}
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "sessions"), 0o755)
+	os.WriteFile(filepath.Join(dir, "sessions", "70.json"), []byte(`{"pid":70,"sessionId":"s-7","messagingSocketPath":"/tmp/cc-socks/70.sock"}`), 0o600)
+	var mu sync.Mutex
+	var calls []string
+	alive := true
+	w := &Watcher{Base: func() string { return srv.URL }, Client: srv.Client(), Host: "mac", Dir: "/tasks", ClaudeDir: dir,
+		Runners: map[string][]string{"claude": {"claude", "-p"}}, Alive: func(pid int) bool { return pid == 70 && alive },
+		Exec: func(_ context.Context, _ program.Program, args ...string) (string, string, int, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			calls = append(calls, strings.Join(args, " "))
+			return `{"success":true,"message":"in that session's inbox"}`, "", 0, nil
+		}}
+	defer w.Stop()
+	w.Tick(ctx)
+	w.Tick(ctx)
+	if len(calls) != 1 || !strings.Contains(calls[0], `"uds:/tmp/cc-socks/70.sock"`) || !strings.Contains(calls[0], "lacia wait ack H123456789012345678901234") ||
+		!strings.HasPrefix(calls[0], "-p --model haiku --permission-mode auto ") {
+		t.Fatalf("calls = %q", calls)
+	}
+	if v, _ := via.Load().(string); !strings.Contains(v, "local-claude 7") {
+		t.Fatalf("via = %q", v)
+	}
+	alive = false
+	w.Tick(ctx)
+	if ended.Load() != 1 || len(calls) != 1 {
+		t.Fatalf("ended = %d, calls = %q", ended.Load(), calls)
 	}
 }

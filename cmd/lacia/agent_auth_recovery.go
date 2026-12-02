@@ -214,7 +214,7 @@ func runWorkAuth(ctx context.Context, config workAuthConfig, helper, kubectl, ku
 		return authManual
 	}
 	defer backups.Close()
-	backup := "config-before-lacia-work-" + time.Now().Format("20060102-150405") + "-" + rand.Text()
+	backup := "config-before-lacia-auth-" + time.Now().Format("20060102-150405") + "-" + rand.Text()
 	if backups.CreateNewSync(backup, original, 0o600) != nil {
 		return authManual
 	}

@@ -10,7 +10,6 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/imos/lacia-system/internal/caller"
 	"github.com/imos/lacia-system/internal/handover"
 	"github.com/imos/lacia-system/internal/request"
 	"github.com/imos/lacia-system/internal/task"
@@ -189,15 +188,8 @@ func (s *Server) handOnto(t task.Task, id, intro, text string) (request.Request,
 // keeps the task or works on it. It returns no label when there is none that
 // ran a command lately.
 func (s *Server) noticeHolder(t task.Task, req request.Request) (string, error) {
-	key := t.KeeperSession
-	if key == "" && t.Status == task.Doing {
-		key = t.OwnerSession
-	}
-	if key == "" || s.Sessions == nil {
-		return "", nil
-	}
-	sess, ok := s.Sessions.Get(key)
-	if !ok || s.Now().Sub(sess.Last) >= caller.Active {
+	sess, ok := s.taskHolder(t, "")
+	if !ok {
 		return "", nil
 	}
 	next, err := s.resolveHandover(sess.Caller.Name())
@@ -206,7 +198,7 @@ func (s *Server) noticeHolder(t task.Task, req request.Request) (string, error) 
 	}
 	h := handover.Handover{TaskID: t.ID, Next: next, Kind: handover.KindNotice, From: req.From, Then: req.Text +
 		"\n\nこのタスクは、" + sess.Label() + "が受け持っているか進めています。ほかの会話がこの連絡を受け取ったときは、作業を始めないでください。補足に" + sess.Label() + "への伝え方が書かれていれば、そのとおりに伝えてください。書かれていなければ、内容は履歴に残っているので、そのまま終えてください。"}
-	if next == "local-codex" {
+	if s.reachesRunning(sess) {
 		h.Conversation, h.ConversationLabel = sess.Key, sess.Label()
 	}
 	if _, _, err := s.addHandover(h); err != nil {

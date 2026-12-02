@@ -53,6 +53,16 @@ func LoadClient(path string) (id, secret string, err error) {
 	return id, secret, nil
 }
 
+// The optional development embed is in a separate file so distribution
+// builds can leave it out without changing the calendar code.
+var builtin []byte
+
+// DefaultClient returns the client included in this build, if it has one.
+func DefaultClient() (id, secret string) {
+	id, secret, _ = parseClient(builtin)
+	return id, secret
+}
+
 func parseClient(data []byte) (id, secret string, err error) {
 	var file map[string]struct {
 		ClientID     string `json:"client_id"`

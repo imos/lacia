@@ -5,11 +5,12 @@ import (
 	"crypto/rand"
 	"fmt"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 
 	"github.com/imos/lacia-system/internal/effect/disk"
-	"golang.org/x/sys/unix"
+	"github.com/imos/lacia-system/internal/effect/program"
 )
 
 const workKubeLockName = "config.lock"
@@ -58,10 +59,13 @@ func clearStaleWorkKubeLock(dir *disk.Dir, gone func(int) bool) {
 }
 
 func recoverWorkKubeLock() {
+	if runtime.GOOS != "darwin" {
+		return
+	}
 	dir, err := disk.OpenWorkKubeConfig()
 	if err != nil {
 		return
 	}
 	defer dir.Close()
-	clearStaleWorkKubeLock(dir, func(pid int) bool { return unix.Kill(pid, 0) == unix.ESRCH })
+	clearStaleWorkKubeLock(dir, func(pid int) bool { return !program.ProcessAlive(pid) })
 }

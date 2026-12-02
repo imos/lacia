@@ -2,11 +2,11 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
@@ -106,9 +106,12 @@ func public(ctx context.Context, repo string) bool {
 // asked for permission again, and a repository that iCloud and the server
 // both write is known to break.
 func allowedPlace(dir string) error {
-	h := os.Getenv("HOME")
+	h := home.User(os.Getenv)
 	if dir == h || within(home.Dir(os.Getenv), dir) {
 		return fmt.Errorf("%sには、記録を置けません。ホームの下に、記録のためのフォルダーを指定してください", dir)
+	}
+	if runtime.GOOS == "windows" {
+		return nil
 	}
 	for _, guarded := range []string{"Documents", "Desktop", "Downloads", "Library/Mobile Documents"} {
 		if within(filepath.Join(h, guarded), dir) {
@@ -159,18 +162,14 @@ func requireRecords(ctx context.Context, repo string) error {
 // firstRecords writes the first content into the clone of an empty
 // repository and pushes it.
 func firstRecords(ctx context.Context, dir string, o *setupOptions, a *asker) error {
-	var err error
-	if o.name == "" {
-		if o.name, err = a.ask("わたしがお呼びする名前を入力してください（例：田中さん）。", "", "--name"); err != nil {
-			return err
-		}
+	usage, err := askUsage(ctx, o, a)
+	if err != nil {
+		return err
 	}
-	if strings.ContainsAny(o.name, "\n\r\t{}\"\\") || len([]rune(o.name)) > 40 {
-		return errors.New("呼び名は40字以内で、改行、タブ、波かっこ、引用符を含めずに書いてください")
+	if err := confirmBothForWork(o, a, usage); err != nil {
+		return err
 	}
-	// The first task names the agent of the conversations, so the agents
-	// are chosen before it is written.
-	if o.agents, err = chooseAgents(a, o.agents); err != nil {
+	if err := askName(o, a); err != nil {
 		return err
 	}
 	records, err := disk.OpenRecords(dir)
@@ -178,7 +177,7 @@ func firstRecords(ctx context.Context, dir string, o *setupOptions, a *asker) er
 		return err
 	}
 	defer records.Close()
-	if err := starter.Write(records, o.name, conversationAgent(o.agents), time.Now().In(localZone(os.Getenv("TZ"), "/etc/localtime"))); err != nil {
+	if err := starter.Write(records, o.name, usage, conversationAgent(o.agents), time.Now().In(localZone(os.Getenv("TZ"), "/etc/localtime"))); err != nil {
 		return err
 	}
 	git := func(args ...string) error {

@@ -50,8 +50,9 @@ type Config struct {
 	Permission string
 	Model      string
 	// Ephemeral starts a new conversation on every run.
-	Ephemeral  bool
-	ReviewOnly bool // answer without tools
+	Ephemeral      bool
+	ReviewOnly     bool // answer without operation tools
+	AllowWebSearch bool // make only WebSearch available and require a search in ReviewOnly
 }
 
 // Runner sends requests to one conversation, one at a time.
@@ -87,6 +88,14 @@ type result struct {
 	Result    string `json:"result"`
 	SessionID string `json:"session_id"`
 	UUID      string `json:"uuid"`
+	Usage     struct {
+		ServerToolUse struct {
+			WebSearchRequests int `json:"web_search_requests"`
+		} `json:"server_tool_use"`
+	} `json:"usage"`
+	ModelUsage map[string]struct {
+		WebSearchRequests int `json:"webSearchRequests"`
+	} `json:"modelUsage"`
 }
 
 // errNoSession means the saved session is gone, so a new one must start.
@@ -130,7 +139,23 @@ func (r *Runner) Run(ctx context.Context, text string) (reply, turn string, err 
 			_ = r.cfg.State.WriteFileNoSync("rules.json", data, 0o600)
 		}
 	}
+	if r.cfg.ReviewOnly && r.cfg.AllowWebSearch && !res.searched() {
+		return "", res.UUID, errors.New("Claude Codeのウェブ検索を確認できませんでした")
+	}
 	return res.Result, res.UUID, nil
+}
+
+// WebSearch usage may be reported by a separate model that executes the tool.
+func (r result) searched() bool {
+	if r.Usage.ServerToolUse.WebSearchRequests > 0 {
+		return true
+	}
+	for _, usage := range r.ModelUsage {
+		if usage.WebSearchRequests > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *Runner) args(session, instructions string) []string {
@@ -138,7 +163,12 @@ func (r *Runner) args(session, instructions string) []string {
 	args = append(args, "-p", "--output-format", "json")
 	if r.cfg.ReviewOnly {
 		args = append(args, "--permission-mode", "dontAsk", "--safe-mode", "--restricted", "--no-session-persistence",
-			"--strict-mcp-config", "--disallowedTools", "mcp__*", "--tools", "")
+			"--strict-mcp-config", "--disallowedTools", "mcp__*")
+		if r.cfg.AllowWebSearch {
+			args = append(args, "--tools", "WebSearch", "--allowedTools", "WebSearch")
+		} else {
+			args = append(args, "--tools", "")
+		}
 	} else {
 		args = append(args, "--permission-mode", r.cfg.Permission, "--allowedTools", "Bash(lacia:*)")
 	}

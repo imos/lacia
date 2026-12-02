@@ -264,14 +264,19 @@ func TestBodyWarnings(t *testing.T) {
 		}
 		return strings.Join(lines, "\n")
 	}
+	open := "## いまの状況\n\n**残っていること**\n\n"
 	for _, c := range []struct{ body, want string }{
 		{"## 今回したこと\n\n" + strings.Repeat("あ", MaxReportRunes), ""},
 		{"## 今回したこと\n\n" + strings.Repeat("あ", MaxReportRunes+1), "「今回したこと」が601字"},
 		{"## 今回したこと\n\n" + many(MaxReportItems+1, "- %d件目"), "箇条書き6件"},
-		{many(MaxCheckItems, "- [x] %d件目を直す"), ""},
-		{many(MaxCheckItems+1, "- [x] %d件目を直す"), "11項目"},
-		{"- [x] 直しました（12月1日）。", "報告の文"},
-		{"- [x] 直す（案は決まりました）", ""},
+		{open + many(MaxCheckItems, "- [x] %d件目を直す"), ""},
+		{open + many(MaxCheckItems+1, "- [x] %d件目を直す"), "11項目"},
+		{open + "- [x] 直しました（12月1日）。", "報告の文"},
+		{open + "- [x] 直す（案は決まりました）", ""},
+		{"## 次にすること\n\nお願いはありません。\n\n- [ ] 直す", "「直す」が、「いまの状況」の「残っていること」の外"},
+		{"## いまの状況\n\n- [ ] 直す", "「残っていること」の外"},
+		{"## いまの状況\n\n**済んでいること**\n\n- [x] 直す", "「残っていること」の外"},
+		{open + "- [ ] 直す\n\n**まだ確かめていないこと**\n\n- 動き\n\n```\n- [ ] 例\n```", ""},
 		{"## 次にすること\n\n1. 進めます。\n2. やめます。\n\n続きです。\n\n1. 調べます。", "番号付きの一覧が2つ"},
 		{"## ひとことで\n\nお返事をいただく段階です。", "「ひとことで」に「お返事」"},
 		{"## いまの資料\n\n" + many(MaxMaterials+1, "- [資料%d](artifacts/a.md)"), "10個を超えています"},

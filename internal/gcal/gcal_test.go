@@ -362,3 +362,16 @@ func TestLoadClient(t *testing.T) {
 		t.Errorf("challenge: %q %q", v1, c1)
 	}
 }
+
+func TestDefaultClient(t *testing.T) {
+	id, secret := DefaultClient()
+	if len(builtin) == 0 {
+		if id != "" || secret != "" {
+			t.Fatal("a build without a bundled client supplied one")
+		}
+		return
+	}
+	if !strings.HasSuffix(id, ".apps.googleusercontent.com") || secret == "" {
+		t.Fatal("the binary carries no usable client")
+	}
+}

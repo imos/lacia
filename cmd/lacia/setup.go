@@ -24,8 +24,11 @@ type setupOptions struct {
 	repo, dir, name, addr  string
 	clientID, clientSecret string
 	githubOrg              string
+	windowsSource          string
 	agents                 string
+	agentsGiven            bool
 	autostart, open        bool
+	windowsUpdate          bool
 	notifier               bool
 	// welcome is set once the first content, with T1000, is in place.
 	welcome bool
@@ -35,7 +38,7 @@ type setupOptions struct {
 // be run again: the first time it makes the records and the settings, and
 // later it only puts the binary in place, keeps the server running and
 // tells what it found (docs/design/install.md).
-func runSetup(args []string) error {
+func runSetup(args []string) (result error) {
 	o, err := parseSetup(args)
 	if err != nil {
 		return err
@@ -52,32 +55,60 @@ func runSetup(args []string) error {
 		return err
 	}
 	defer tools.Close()
-	bin, replaced, err := installBinary(tools)
-	if err != nil {
-		return err
-	}
-	if err := disk.LinkCommand(bin); err != nil {
-		return err
+	var replaced bool
+	if runtime.GOOS == "windows" {
+		lock, err := acquireWindowsInstallLock(tools)
+		if err != nil {
+			return err
+		}
+		defer lock.Close()
 	}
 	root, err := machineRoot()
 	if err != nil {
 		return err
 	}
+	if root != "" && (o.repo != "" || o.dir != "") {
+		return fmt.Errorf("この端末は、すでに%sの記録を使っています。別の記録に切り替えるときは、端末の設定（%s）のrootを直してください", root, home.Settings(os.Getenv).Path())
+	}
+	if runtime.GOOS == "windows" && root != "" {
+		update, err := prepareWindowsBinaryUpdate(ctx, tools, root)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			if result != nil {
+				result = errors.Join(result, update.recover(ctx, tools, replaced))
+			}
+		}()
+	}
+	bin, replaced, err := installBinary(tools)
+	if err != nil {
+		return err
+	}
+	if runtime.GOOS == "windows" {
+		oldPath := os.Getenv("PATH")
+		os.Setenv("PATH", filepath.Dir(bin)+string(os.PathListSeparator)+oldPath)
+		defer os.Setenv("PATH", oldPath)
+	} else {
+		if err := disk.LinkCommand(bin); err != nil {
+			return err
+		}
+	}
 	fresh := root == ""
 	if fresh {
 		fmt.Println("はじめまして、レイシアです。これから、わたしがこのパソコンで秘書として動けるように準備します。途中で、いくつかうかがいます。")
 		a := newAsker()
-		if root, err = setupRecords(ctx, &o, a); err != nil {
+		// The agent comes first: what the owner is asked next is read
+		// from its login, and the first task names it.
+		if o.agents, err = chooseAgents(a, o.agents); err != nil {
 			return err
 		}
-		if o.agents, err = chooseAgents(a, o.agents); err != nil {
+		if root, err = setupRecords(ctx, &o, a); err != nil {
 			return err
 		}
 		if err := writeMachineSettings(tools, root, o.addr, o.agents); err != nil {
 			return err
 		}
-	} else if o.repo != "" || o.dir != "" {
-		return fmt.Errorf("この端末は、すでに%sの記録を使っています。別の記録に切り替えるときは、端末の設定（%s）のrootを直してください", root, home.Settings(os.Getenv).Path())
 	}
 	if o.clientID != "" {
 		if err := writeGoogleClient(tools, o.clientID, o.clientSecret); err != nil {
@@ -89,8 +120,13 @@ func runSetup(args []string) error {
 		return err
 	}
 	addr := c.value("addr")
-	if err := keepServing(ctx, c, bin, o.autostart, !fresh && replaced); err != nil {
+	if err := keepServing(ctx, c, bin, o.autostart, !fresh && (replaced || o.windowsUpdate)); err != nil {
 		return err
+	}
+	if o.windowsSource != "" {
+		if err := tools.WriteFile("windows-source", []byte(o.windowsSource), 0o600); err != nil {
+			return err
+		}
 	}
 	if o.notifier || !fresh && replaced && notifierInstalled() {
 		if err := installNotifier(ctx, tools, bin, addr); err != nil {
@@ -121,15 +157,19 @@ func runSetup(args []string) error {
 }
 
 // openBrowser opens the page in the browser. Tests put a fake in its place.
-var openBrowser = func(ctx context.Context, page string) { program.Open().Output(ctx, "", page) }
+var openBrowser = func(ctx context.Context, page string) {
+	if err := program.Browser(ctx, page); err != nil {
+		fmt.Fprintf(os.Stderr, "ブラウザーを開けませんでした。%sを手で開いてください: %v\n", page, err)
+	}
+}
 
 // openHome opens the home page at the end of a first lacia setup, for an
-// owner at the terminal of a Mac whose server it has started. Run by a
+// owner at the terminal of a machine whose server it has started. Run by a
 // script or another program, the browser may open on someone else's
 // screen, and without the server the page does not answer; then it only
 // tells how to open the page later.
 func openHome(ctx context.Context, out io.Writer, addr string, owner bool) {
-	if runtime.GOOS != "darwin" {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
 		return
 	}
 	page := "http://" + addr + "/"
@@ -146,7 +186,7 @@ func parseSetup(args []string) (setupOptions, error) {
 	o := setupOptions{}
 	fs.StringVar(&o.repo, "repo", "", "記録のリポジトリーのURLです。GitHubで作った、空の非公開のリポジトリーを指定します")
 	fs.StringVar(&o.dir, "dir", "", "記録を置く場所です。省くと、ホームの下のlaciaに置きます。そこに別のものがあれば、リポジトリーと同じ名前のフォルダーをすすめます")
-	fs.StringVar(&o.name, "name", "", "わたしに呼んでほしい名前です（例：田中さん）。新しい記録のときだけ使います")
+	fs.StringVar(&o.name, "name", "", "わたしに呼んでほしい名前です（例：たなか）。「さん」などがなければ、「さん」を付けてお呼びします。新しい記録のときだけ使います")
 	fs.StringVar(&o.agents, "agents", "", "使う会話の道具です。recommended（おすすめ）、claude、codexのどれかを指定します。省くと、両方が入っているときだけ尋ねます。新しく書く端末の設定に入れます")
 	fs.StringVar(&o.addr, "addr", "", "サーバーが待ち受けるアドレスです。新しく書く端末の設定に入れます。省くと127.0.0.1:10148になります")
 	fs.StringVar(&o.clientID, "google-client-id", os.Getenv("LACIA_GOOGLE_CLIENT_ID"), "予定の連携に使うOAuthクライアントのIDです。環境変数LACIA_GOOGLE_CLIENT_IDでも渡せます")
@@ -155,11 +195,18 @@ func parseSetup(args []string) (setupOptions, error) {
 	noAutostart := fs.Bool("no-autostart", false, "ログインのときにサーバーを起動する登録をしません。登録があれば外します")
 	noOpen := fs.Bool("no-open", false, "終わったあとに、わたしとの会話を始めず、ブラウザーも開きません")
 	fs.BoolVar(&o.notifier, "notifier", false, "Macの通知アプリも入れます")
+	if runtime.GOOS == "windows" {
+		fs.StringVar(&o.windowsSource, "windows-source", "", "Windowsの試験版をビルドしたソースの絶対パスです")
+		fs.BoolVar(&o.windowsUpdate, "windows-update", false, "Windowsの試験版を更新します。自動起動の登録を引き継ぎます")
+	}
 	if err := fs.Parse(args); err != nil {
 		return o, err
 	}
 	if fs.NArg() > 0 {
 		return o, usageError("setup")
+	}
+	if runtime.GOOS == "windows" && o.notifier {
+		return o, errors.New("Windowsの試験版では --notifier を指定せずに導入してください")
 	}
 	if err := checkAgents(o.agents); err != nil {
 		return o, err
@@ -170,6 +217,10 @@ func parseSetup(args []string) (setupOptions, error) {
 	if o.githubOrg != "" && !githubName.MatchString(o.githubOrg) {
 		return o, fmt.Errorf("%sは、GitHubの組織の名前として使えません。英数字とハイフンで書いてください", o.githubOrg)
 	}
+	if o.windowsSource != "" && !filepath.IsAbs(o.windowsSource) {
+		return o, errors.New("Windowsのソースの場所は、絶対パスで指定してください")
+	}
+	o.agentsGiven = o.agents != ""
 	o.autostart, o.open = !*noAutostart, !*noOpen
 	return o, nil
 }
@@ -180,6 +231,9 @@ func parseSetup(args []string) (setupOptions, error) {
 // whole, and a signed file is never changed where it lies.
 func installBinary(tools *disk.Dir) (string, bool, error) {
 	target := filepath.Join(tools.Path(), "bin", "lacia")
+	if runtime.GOOS == "windows" {
+		target = filepath.Join(tools.Path(), windowsBinary)
+	}
 	self, err := os.Executable()
 	if err != nil {
 		return "", false, err
@@ -188,8 +242,14 @@ func installBinary(tools *disk.Dir) (string, bool, error) {
 	if err != nil {
 		return "", false, err
 	}
-	if installed, err := filepath.EvalSymlinks(target); err == nil && installed == self {
+	if sameBinary(target, self) {
 		return target, false, nil
+	}
+	if runtime.GOOS == "windows" {
+		if err := installWindowsBinary(tools, self); err != nil {
+			return "", false, err
+		}
+		return target, true, nil
 	}
 	if err := copyInto(tools, self, "bin/lacia.next"); err != nil {
 		return "", false, err
@@ -383,6 +443,9 @@ const pathLine = `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc`
 // as lacia codex and lacia doctor, and the PATH of a Mac on which nothing
 // has added ~/.local/bin does not have it. It is "" when lacia is found.
 func pathAdvice() string {
+	if runtime.GOOS == "windows" {
+		return fmt.Sprintf("Windowsのターミナルでは、%sを実行してレイシアのコマンドを使えます。", filepath.Join(home.Dir(os.Getenv), windowsBinary))
+	}
 	if _, err := program.Lacia("lacia").Find(); err == nil {
 		return ""
 	}

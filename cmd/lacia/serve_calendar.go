@@ -72,6 +72,9 @@ func (s *serveRun) startCalendarFetcher() error {
 		if clientID, clientSecret, err = gcal.LoadClient(googleClient); err != nil {
 			return err
 		}
+	} else if site == "" {
+		// A build may provide a client for connections over loopback.
+		clientID, clientSecret = gcal.DefaultClient()
 	}
 	// Google sends the user back to the public address, or, without
 	// one, to this server on the loopback interface.

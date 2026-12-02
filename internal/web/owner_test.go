@@ -141,3 +141,22 @@ func TestRestartRequestIsKeptByTheServer(t *testing.T) {
 		t.Fatalf("without a state directory = %d %s", rec.Code, rec.Body)
 	}
 }
+
+func TestReleaseNoteKeepsConversationKeyAcrossDisplayNames(t *testing.T) {
+	_, h := setup(t)
+	who := caller.Caller{Place: "work", Host: "example-pod", Agents: []caller.Agent{{Kind: caller.Codex, PID: 10, Session: "thread-1"}}}
+	as(t, h, who, "POST", "/api/tasks/T1002", `{"actor":"local-claude 2","log":"公開候補 0123456789abcdef0123456789abcdef01234567 生成"}`)
+	response := httptest.NewRecorder()
+	h.ServeHTTP(response, httptest.NewRequest("GET", "/api/tasks/T1002/release-reviews", nil))
+	var lines []string
+	if err := json.Unmarshal(response.Body.Bytes(), &lines); response.Code != 200 || err != nil || len(lines) == 0 {
+		t.Fatalf("history = %d, %d lines, %v", response.Code, len(lines), err)
+	}
+	var event task.Event
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &event); err != nil {
+		t.Fatal(err)
+	}
+	if event.By != "local-claude 2" || event.Session != who.Key() {
+		t.Errorf("note did not record the actual conversation: %+v", event)
+	}
+}

@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -26,10 +28,28 @@ import (
 
 func runServe(args []string) error {
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	if runtime.GOOS == "windows" {
+		var err error
+		args, err = prepareWindowsServe(args)
+		if err != nil {
+			return err
+		}
+		if log, err := openWindowsServeLog(); err != nil {
+			slog.Warn("log: could not open the server log", "error", err)
+		} else {
+			defer log.Close()
+			slog.SetDefault(slog.New(slog.NewTextHandler(io.MultiWriter(log, os.Stderr), nil)))
+		}
+	}
 	c, err := loadServeConfig(args)
 	if err != nil {
 		return err
 	}
+	unlock, err := lockServeState(c)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if tools, err := disk.OpenTools(home.Dir(os.Getenv)); err == nil {
 		if err := rotateServeLog(tools, maxServeLog, os.Stdout, os.Stderr); err != nil {
 			slog.Warn("log: could not set the log aside", "error", err)
@@ -58,7 +78,9 @@ func runServe(args []string) error {
 	restart := &idleRestart{last: time.Now()}
 	restart.state = s.state
 	s.restart = restart
-	s.server.RestartWhenIdle = func() error { return requestIdleRestart(s.state) }
+	if runtime.GOOS != "windows" {
+		s.server.RestartWhenIdle = func() error { return requestIdleRestart(s.state) }
+	}
 	s.restartBusy = func() bool { return fileExists(filepath.Join(s.stateDir, "drain")) }
 	if err := s.startCalendarFetcher(); err != nil {
 		return err

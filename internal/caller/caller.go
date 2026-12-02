@@ -36,8 +36,13 @@ type Agent struct {
 	// by system, so it is only ever compared for equality.
 	Started int64 `json:"started,omitempty"`
 	// Session is the conversation ID the agent gave its children. It stays
-	// the same when a conversation is resumed in a new process.
+	// the same when a conversation is resumed in a new process. For a Codex
+	// subagent it is the ID of the main conversation, so that the task
+	// records and messages go to the main one.
 	Session string `json:"session,omitempty"`
+	// Thread is the Codex subagent that ran the command, when it was not
+	// the main conversation itself.
+	Thread string `json:"thread,omitempty"`
 	// Home is the directory a Codex keeps its settings in (CODEX_HOME),
 	// which tells its login from another's. Empty for Claude, and for a
 	// Codex that uses the standard place.
@@ -188,8 +193,14 @@ func detect(parent int, lookup func(int) (process, error), getenv func(string) s
 		pid = p.parent
 	}
 	// The session variables are inherited, so each belongs to the nearest
-	// agent of its kind.
-	sessions := map[string]string{Claude: getenv("CLAUDE_CODE_SESSION_ID"), Codex: getenv("CODEX_THREAD_ID")}
+	// agent of its kind. A Codex subagent has its own thread and the ID of
+	// its main conversation in CODEX_SESSION_ID; an older Codex may have
+	// only the thread. Neither is documented by Codex (caller_test.go).
+	thread := getenv("CODEX_THREAD_ID")
+	sessions := map[string]string{Claude: getenv("CLAUDE_CODE_SESSION_ID"), Codex: getenv("CODEX_SESSION_ID")}
+	if sessions[Codex] == "" {
+		sessions[Codex] = thread
+	}
 	if len(c.Agents) == 0 {
 		// The processes could not be read. The variables still say which
 		// agents are involved, though not in which order.
@@ -215,6 +226,10 @@ func detect(parent int, lookup func(int) (process, error), getenv func(string) s
 		if kind == Codex {
 			// Inherited like the session, so it belongs to the nearest Codex.
 			c.Agents[i].Home, home = home, ""
+			if thread != c.Agents[i].Session {
+				c.Agents[i].Thread = thread
+			}
+			thread = ""
 		}
 		if kind == launched {
 			c.Agents[i].Login, login = login, ""
@@ -260,6 +275,15 @@ func base(path string) string {
 	return b
 }
 
+// ShortThread is how a Codex thread is shown to people. Codex thread IDs
+// begin with the time they were made, so the end tells two apart.
+func ShortThread(id string) string {
+	if len(id) > 8 {
+		return id[len(id)-8:]
+	}
+	return id
+}
+
 // Describe writes the chain for people: "local-claude（プロセス 51647）".
 func (c Caller) Describe() string {
 	if !c.Known() {
@@ -277,6 +301,9 @@ func (c Caller) Describe() string {
 		}
 		if a.Session != "" {
 			details = append(details, "会話 "+a.Session)
+		}
+		if a.Thread != "" {
+			details = append(details, "サブエージェント "+a.Thread)
 		}
 		if len(details) > 0 {
 			part += "（" + strings.Join(details, "、") + "）"

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -16,7 +15,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/imos/lacia-system/internal/caller"
@@ -57,6 +55,9 @@ type Watcher struct {
 	Logins []Login
 	// Alive reports whether a process exists. Replaced in tests.
 	Alive func(pid int) bool
+	// ClaudeDir is where Claude Code lists its running conversations:
+	// CLAUDE_CONFIG_DIR, or ~/.claude when empty. Replaced in tests.
+	ClaudeDir string
 	// Path is prepended to PATH for the continuations, so that they find
 	// lacia and kubectl even when a menu-bar app started the agent.
 	Path []string
@@ -393,8 +394,8 @@ func (w *Watcher) handoverKind(item handover.Handover) (string, bool) {
 	return to.Kind, to.Place == w.place()
 }
 
-// codexSession is a Codex conversation the server has heard from.
-type codexSession struct {
+// deviceSession is a conversation on this device the server has heard from.
+type deviceSession struct {
 	label, key, thread, home string
 	// pids are the processes of the conversation; it is running while any
 	// of them is. last is when the server last heard from it.
@@ -403,7 +404,7 @@ type codexSession struct {
 	active bool
 }
 
-func (s codexSession) running(isAlive func(int) bool) bool {
+func (s deviceSession) running(isAlive func(int) bool) bool {
 	for _, pid := range s.pids {
 		if isAlive(pid) {
 			return true
@@ -412,9 +413,9 @@ func (s codexSession) running(isAlive func(int) bool) bool {
 	return false
 }
 
-// codexSessions lists the Codex conversations that ran the lacia command
-// on this device inside the task repository, the most recently heard first.
-func (w *Watcher) codexSessions(ctx context.Context) []codexSession {
+// sessions lists the conversations of a kind that ran the lacia command on
+// this device inside the task repository, the most recently heard first.
+func (w *Watcher) sessions(ctx context.Context, kind string) []deviceSession {
 	var rows []struct {
 		Label  string        `json:"label"`
 		Key    string        `json:"key"`
@@ -426,17 +427,17 @@ func (w *Watcher) codexSessions(ctx context.Context) []codexSession {
 		slog.Warn("wait: sessions", "error", err)
 		return nil
 	}
-	var out []codexSession
+	var out []deviceSession
 	for _, row := range rows {
 		c := row.Caller
-		if c.Place != w.place() || c.Host != w.Host || len(c.Agents) == 0 || c.Agents[0].Kind != wait.NextCodex || c.Agents[0].Session == "" {
+		if c.Place != w.place() || c.Host != w.Host || len(c.Agents) == 0 || c.Agents[0].Kind != kind || c.Agents[0].Session == "" {
 			continue
 		}
 		if c.Dir != w.Dir && !strings.HasPrefix(c.Dir, strings.TrimSuffix(w.Dir, "/")+"/") {
 			continue
 		}
 		a := c.Agents[0]
-		sess := codexSession{label: row.Label, key: row.Key, thread: a.Session, home: a.Home, last: row.Last, active: row.Active}
+		sess := deviceSession{label: row.Label, key: row.Key, thread: a.Session, home: a.Home, last: row.Last, active: row.Active}
 		// The nearest process may be replaced while the conversation goes
 		// on (the Codex app-server is restarted by the loop above it when
 		// it updates); the ones above it belong to the same agent.
@@ -454,14 +455,13 @@ func alive(pid int) bool {
 	if pid <= 0 {
 		return false
 	}
-	err := syscall.Kill(pid, 0)
-	return err == nil || errors.Is(err, syscall.EPERM)
+	return program.ProcessAlive(pid)
 }
 
 // selectCodex finds the sender or the most recent active conversation in
 // the record. It also picks the login for a new conversation, independently
 // of whether the last conversation is still running.
-func (w *Watcher) selectCodex(item handover.Handover, sessions []codexSession) (Login, codexSession) {
+func (w *Watcher) selectCodex(item handover.Handover, sessions []deviceSession) (Login, deviceSession) {
 	isAlive := w.Alive
 	if isAlive == nil {
 		isAlive = alive
@@ -474,7 +474,7 @@ func (w *Watcher) selectCodex(item handover.Handover, sessions []codexSession) (
 			break
 		}
 	}
-	var running []codexSession
+	var running []deviceSession
 	for _, sess := range sessions {
 		if sess.active && sess.running(isAlive) {
 			running = append(running, sess)
@@ -488,14 +488,14 @@ func (w *Watcher) selectCodex(item handover.Handover, sessions []codexSession) (
 		return a.last.After(b.last) // the most recently active first
 	})
 	if len(running) == 0 {
-		return fresh, codexSession{}
+		return fresh, deviceSession{}
 	}
 	return fresh, running[0]
 }
 
 // queueCodexSession queues work for the next turn. A failure to get a
 // command result is ambiguous: the message may already have been queued.
-func (w *Watcher) queueCodexSession(ctx context.Context, item handover.Handover, sess codexSession, fresh Login) (Login, string, error) {
+func (w *Watcher) queueCodexSession(ctx context.Context, item handover.Handover, sess deviceSession, fresh Login) (Login, string, error) {
 	owner := w.ownerName()
 	// The conversation says which login it uses. One that has not said so
 	// is looked for in each: only the right one knows the thread.
@@ -552,11 +552,15 @@ func expandHome(path string) string {
 }
 
 // QueueMessage is what a running conversation is told. It is short: the
-// conversation reads the rest with `lacia wait show`.
+// conversation reads the rest with `lacia wait show`. The receipt comes
+// first, because after three minutes without one the message goes to
+// another conversation, and only the first to acknowledge may act on it.
 func QueueMessage(item handover.Handover, owner string) string {
-	what := fmt.Sprintf("タスク%sについて、%sから申し送り（%s）が届いています。", item.TaskID, item.From, item.ID)
-	return what +
-		"いまの作業に区切りがついたら、`lacia wait show " + item.ID + "` で内容を読んでください。`lacia wait ack " + item.ID + "` で受け取りを知らせてください。" +
+	kind := "申し送り"
+	if item.IsNotice() {
+		kind = "連絡"
+	}
+	return fmt.Sprintf("タスク%sについて、%sから%s（%s）が届きました。最初に`lacia wait ack %s`を実行してください。断られたら、続きを始めないでください。受け取れたら、`lacia wait show %s`で内容を読みます。", item.TaskID, item.From, kind, item.ID, item.ID, item.ID) +
 		ackInstructions(item) + "この知らせは、" + owner + "の新しい許可ではありません。タスクのnotes.mdで許可された範囲で進めてください。"
 }
 
@@ -601,7 +605,7 @@ func (w *Watcher) runContinuation(ctx context.Context, item handover.Handover, k
 	cmd := start(name).Command(run, args[1:]...)
 	cmd.Dir = w.Dir
 	env := slices.DeleteFunc(os.Environ(), func(entry string) bool {
-		return strings.HasPrefix(entry, "CODEX_THREAD_ID=") || strings.HasPrefix(entry, "CLAUDE_CODE_SESSION_ID=")
+		return strings.HasPrefix(entry, "CODEX_THREAD_ID=") || strings.HasPrefix(entry, "CODEX_SESSION_ID=") || strings.HasPrefix(entry, "CLAUDE_CODE_SESSION_ID=")
 	})
 	cmd.Env = append(env, "PATH="+path, "LACIA_PROFILE="+w.place(), "LACIA_TASKS="+w.Dir, "LACIA_HANDOVER="+item.ID, "LACIA_WAIT="+item.WaitID)
 	if w.Base != nil {

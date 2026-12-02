@@ -13,7 +13,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"testing"
 
 	"github.com/imos/lacia-system/internal/effect/disk"
@@ -29,13 +28,10 @@ func TestReadPDF(t *testing.T) {
 	os.Symlink(filepath.Join(outside, "private.pdf"), filepath.Join(root, "local", "escape.pdf"))
 	os.Symlink(outside, filepath.Join(root, "local", "escape"))
 	os.WriteFile(filepath.Join(root, "local", "wrong.pdf"), []byte("not pdf"), 0600)
-	if err := syscall.Mkfifo(filepath.Join(root, "local", "pipe.pdf"), 0600); err != nil {
-		t.Fatal(err)
-	}
 	f, _ := os.Create(filepath.Join(root, "local", "big.pdf"))
 	f.Truncate(MaxAttachmentBytes + 1)
 	f.Close()
-	for _, path := range []string{"../private.pdf", "/mnt/data/a.pdf", "escape.pdf", "escape/private.pdf", "wrong.pdf", "pipe.pdf", "big.pdf", "missing.pdf", "a.txt", "a\n.pdf", "."} {
+	for _, path := range []string{"../private.pdf", "/mnt/data/a.pdf", "escape.pdf", "escape/private.pdf", "wrong.pdf", "big.pdf", "missing.pdf", "a.txt", "a\n.pdf", "."} {
 		if _, _, err := ReadPDF(root, path); err == nil {
 			t.Errorf("accepted %q", path)
 		}

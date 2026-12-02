@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
-	"syscall"
 )
 
 // Program is one entry of list.go. Other packages make one only through the
@@ -54,7 +53,7 @@ func (p Program) Replace(args, env []string) error {
 	if err != nil {
 		return err
 	}
-	return syscall.Exec(path, append([]string{p.name}, args...), env)
+	return replace(p, path, args, env)
 }
 
 // ExitCode reports the exit code when err says the program ran and failed.

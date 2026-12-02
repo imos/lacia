@@ -127,8 +127,12 @@ func TestAHandoverDoesNotTakeATaskFromAThirdConversation(t *testing.T) {
 			t.Errorf("tell %s = %d", next, code)
 		}
 	}
+	// The notice goes to the keeper, and only the keeper receives it.
 	id = tell(t, h, window, handover.KindNotice)
-	as(t, h, newClaude, "POST", "/api/handovers/"+id, `{"ack":true}`)
+	if code := status(h, newClaude, "/api/handovers/"+id, `{"ack":true}`); code != http.StatusConflict {
+		t.Fatalf("another conversation received the keeper's notice: %d", code)
+	}
+	as(t, h, macClaude, "POST", "/api/handovers/"+id, `{"ack":true}`)
 	if got, _ = store.Get("T1001"); got.Keeper != "local-claude" || got.Status != task.Review {
 		t.Fatalf("after the notice = %+v", got)
 	}
@@ -138,5 +142,28 @@ func TestAHandoverDoesNotTakeATaskFromAThirdConversation(t *testing.T) {
 	as(t, h, newClaude, "POST", "/api/handovers/"+id, `{"ack":true}`)
 	if got, _ = store.Get("T1001"); got.KeeperSession != newClaude.Key() || got.OwnerSession != newClaude.Key() {
 		t.Fatalf("after the keeper's handover = %+v", got)
+	}
+}
+
+func TestATaskStaysWithTheConversationAfterClear(t *testing.T) {
+	store, s, h, _ := setupWaits(t)
+	s.Sessions.Seen(otherMacCodex)
+	as(t, h, macClaude, "POST", "/api/tasks/T1001", `{"keep":true}`)
+	as(t, h, macClaude, "POST", "/api/tasks/T1001", `{"status":"doing"}`)
+	// /clear: the same process, a new session ID.
+	cleared := macClaude
+	cleared.Agents = []caller.Agent{{Kind: caller.Claude, PID: 20, Session: "s-2"}}
+	out := as(t, h, cleared, "POST", "/api/sessions/moved", `{}`)
+	got, _ := store.Get("T1001")
+	if out["label"] != "local-claude" || got.KeeperSession != cleared.Key() || got.OwnerSession != cleared.Key() || got.Owner != "local-claude" {
+		t.Fatalf("moved = %v, task = %+v", out, got)
+	}
+	if _, ok := s.Sessions.Get(macClaude.Key()); ok {
+		t.Fatal("the old session is still listed")
+	}
+	// Another process is another conversation.
+	other := caller.Caller{Place: "local", Host: "mac", Agents: []caller.Agent{{Kind: caller.Claude, PID: 21, Session: "s-3"}}}
+	if out := as(t, h, other, "POST", "/api/sessions/moved", `{}`); len(out["tasks"].([]any)) != 0 || out["label"] != "local-claude 2" {
+		t.Fatalf("another process = %v", out)
 	}
 }

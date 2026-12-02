@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,6 +28,26 @@ func (c *taskCommand) showTask() error {
 		return json.NewEncoder(os.Stdout).Encode(detail)
 	}
 	printTaskDetail(detail)
+	return nil
+}
+
+func (c *taskCommand) printReleaseReviews() error {
+	if err := c.need(1, "ID"); err != nil {
+		return err
+	}
+	if c.api == "" || !*c.asJSON || *c.rounds || *c.round != 0 {
+		return fmt.Errorf("公開候補の判定を読むには、接続先を設定して task log --release-reviews --json を使ってください")
+	}
+	var lines []string
+	if err := c.api.call("GET", "/api/tasks/"+url.PathEscape(c.positional[0])+"/release-reviews", nil, &lines); err != nil {
+		return err
+	}
+	if *c.tail > 0 && len(lines) > *c.tail {
+		lines = lines[len(lines)-*c.tail:]
+	}
+	for _, line := range lines {
+		fmt.Println(line)
+	}
 	return nil
 }
 

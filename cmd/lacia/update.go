@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -39,6 +40,9 @@ func runUpdate(args []string) error {
 		return err
 	}
 	defer tools.Close()
+	if runtime.GOOS == "windows" {
+		return updateWindowsTrial(ctx, tools)
+	}
 	src := filepath.Join(tools.Path(), "src")
 	if !pathExists(src) {
 		if _, err := program.Curl().Output(ctx, "", "--proto", "=https", "--tlsv1.2", "-fsSL", "-o", filepath.Join(tools.Path(), "tmp", "install.sh"), "--create-dirs", installScript); err != nil {
@@ -80,6 +84,10 @@ func runUpdate(args []string) error {
 // releases above this binary. It reads, and changes nothing.
 func explainUpdate(ctx context.Context, out io.Writer, since string) error {
 	if !update.Comparable(release) {
+		if runtime.GOOS == "windows" {
+			fmt.Fprintln(out, "この実行ファイルは、ソースから作ったWindowsの試験版です。更新したいコミットをソースで取り出してから、lacia updateを実行してください。")
+			return nil
+		}
 		fmt.Fprintln(out, "この実行ファイルは、リリースではないビルドです。新しいリリースとは比べられません。クローンから入れた端末では、lacia updateが、クローンの取得元の変更を取り込んでビルドし直します。")
 		return nil
 	}
@@ -120,6 +128,11 @@ func runUninstall(args []string) error {
 	}
 	ctx := context.Background()
 	dir := home.Dir(os.Getenv)
+	if runtime.GOOS == "windows" {
+		if err := checkWindowsUninstall(dir); err != nil {
+			return err
+		}
+	}
 	root, _ := machineRoot()
 	src := filepath.Join(dir, "src")
 	if info, err := os.Lstat(src); err == nil && info.IsDir() {
@@ -127,7 +140,10 @@ func runUninstall(args []string) error {
 			return fmt.Errorf("%sに、コミットしていない変更があります。残すものを別の場所へ移してから実行するか、消してよろしければ--yesを付けてください", src)
 		}
 	}
-	fmt.Printf("次のものを消します。記録（%s）と、GitHubのリポジトリーは残します。\n  ログインのときにサーバーを起動する登録\n  %s\n  ~/.local/bin/lacia のリンク\n", orNone(root), dir)
+	fmt.Printf("次のものを消します。記録（%s）と、GitHubのリポジトリーは残します。\n  ログインのときにサーバーを起動する登録\n  %s\n", orNone(root), dir)
+	if runtime.GOOS != "windows" {
+		fmt.Println("  ~/.local/bin/lacia のリンク")
+	}
 	if notifierInstalled() {
 		fmt.Println("  通知アプリと、その設定")
 	}
@@ -154,7 +170,7 @@ func runUninstall(args []string) error {
 			return err
 		}
 	}
-	if link, err := os.Readlink(filepath.Join(os.Getenv("HOME"), ".local", "bin", "lacia")); err == nil && within(dir, link) {
+	if link, err := os.Readlink(filepath.Join(home.User(os.Getenv), ".local", "bin", "lacia")); err == nil && within(dir, link) {
 		if err := disk.UnlinkCommand(); err != nil {
 			return err
 		}

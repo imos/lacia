@@ -11,15 +11,28 @@ package home
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
+
+// User accepts HOME where it is explicitly set, including for separate
+// logins. Windows normally supplies USERPROFILE instead.
+func User(getenv func(string) string) string {
+	if dir := getenv("HOME"); dir != "" {
+		return dir
+	}
+	if runtime.GOOS == "windows" {
+		return getenv("USERPROFILE")
+	}
+	return ""
+}
 
 // Dir is the directory of the tool: LACIA_HOME, or ~/.lacia.
 func Dir(getenv func(string) string) string {
 	if dir := getenv("LACIA_HOME"); dir != "" {
 		return dir
 	}
-	return filepath.Join(getenv("HOME"), ".lacia")
+	return filepath.Join(User(getenv), ".lacia")
 }
 
 // Config holds the settings of the machine, and State what the server keeps
@@ -31,7 +44,7 @@ func State(getenv func(string) string) string  { return filepath.Join(Dir(getenv
 func oldConfig(getenv func(string) string) string {
 	base := getenv("XDG_CONFIG_HOME")
 	if base == "" {
-		base = filepath.Join(getenv("HOME"), ".config")
+		base = filepath.Join(User(getenv), ".config")
 	}
 	return filepath.Join(base, "lacia")
 }

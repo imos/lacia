@@ -146,6 +146,9 @@ func bodyWarnings(body string) []Warning {
 	if len(checks) > MaxCheckItems {
 		add("チェックリストが%d項目あります。目安は%d項目です。印の付いた項目を、「済んでいること」の1行にまとめてください。印の付いていない項目は、減らさないでください。", len(checks), MaxCheckItems)
 	}
+	if item := misplacedItem(body); item != "" {
+		add("チェックリストの「%s」が、「いまの状況」の「残っていること」の外にあります。「いまの状況」の中に「**残っていること**」の小見出しを置き、その下へ移してください。「次にすること」には書きません。", item)
+	}
 	if reported != "" {
 		add("チェックリストの「%s」が、報告の文になっています。項目は「〜する」の形のまま印だけを付け、結果は「今回したこと」か成果物に書いてください。", reported)
 	}
@@ -191,7 +194,7 @@ func Check(t Task, files []string) []Warning {
 		out = append(out, Warning{0, advice})
 	}
 	if t.Status != Todo && strings.Contains(t.Body, Placeholder) {
-		out = append(out, Warning{0, "「" + Placeholder + "」が残っています。着手したら、「ひとことで」と「次にすること」を書いてください。"})
+		out = append(out, Warning{0, "「" + Placeholder + "」が残っています。着手したら、「ひとことで」と「次にすること」を書いてください。作業が2つ以上あれば、「いまの状況」の「残っていること」にチェックリストを書きます。"})
 	}
 	next := Section(t.Body, "次にすること")
 	switch t.Status {

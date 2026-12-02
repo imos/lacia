@@ -15,15 +15,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/testrecords"
+	"github.com/imos/lacia-system/internal/testrecords"
 
-	"github.com/imos/lacia/internal/caller"
-	"github.com/imos/lacia/internal/effect/disk"
-	"github.com/imos/lacia/internal/effect/program"
-	"github.com/imos/lacia/internal/handover"
-	"github.com/imos/lacia/internal/task"
-	"github.com/imos/lacia/internal/wait"
-	"github.com/imos/lacia/internal/web"
+	"github.com/imos/lacia-system/internal/caller"
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/effect/program"
+	"github.com/imos/lacia-system/internal/handover"
+	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/wait"
+	"github.com/imos/lacia-system/internal/web"
 )
 
 // kubectl answers for a fake cluster.

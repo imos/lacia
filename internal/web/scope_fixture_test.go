@@ -1,6 +1,6 @@
 package web
 
-import "github.com/imos/lacia/internal/calendar"
+import "github.com/imos/lacia-system/internal/calendar"
 
 // The tests use the calendars of the first deployment. The binary carries
 // none; a server is told its calendars with --calendars.

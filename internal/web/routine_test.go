@@ -13,11 +13,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/routine"
-	"github.com/imos/lacia/internal/schedule"
-	"github.com/imos/lacia/internal/task"
-	"github.com/imos/lacia/internal/testrecords"
-	"github.com/imos/lacia/internal/todo"
+	"github.com/imos/lacia-system/internal/routine"
+	"github.com/imos/lacia-system/internal/schedule"
+	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/testrecords"
+	"github.com/imos/lacia-system/internal/todo"
 )
 
 func setupRoutine(t *testing.T) (*Server, http.Handler) {

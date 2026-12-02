@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/claudecode"
-	"github.com/imos/lacia/internal/effect/disk"
-	"github.com/imos/lacia/internal/effect/program"
+	"github.com/imos/lacia-system/internal/claudecode"
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/effect/program"
 )
 
 type Think func(context.Context, string) (string, error)

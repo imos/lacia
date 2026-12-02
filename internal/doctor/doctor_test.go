@@ -161,7 +161,7 @@ func TestTemplateTools(t *testing.T) {
 	if notes := strings.Join(Check(root, false).Notes, "\n"); strings.Contains(notes, "ひな形") {
 		t.Errorf("an own Makefile was taken for the template:\n%s", notes)
 	}
-	write(t, root, "LACIA_SOURCE", "https://github.com/imos/lacia.git\n")
+	write(t, root, "LACIA_SOURCE", "https://github.com/imos/lacia-system.git\n")
 	write(t, root, "tools/autostart.sh", "")
 	if notes := strings.Join(Check(root, false).Notes, "\n"); !strings.Contains(notes, "以前のひな形の道具が残っています: LACIA_SOURCE、Makefile、tools。") {
 		t.Errorf("notes:\n%s", notes)

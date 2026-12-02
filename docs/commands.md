@@ -7,15 +7,17 @@
 | コマンド | すること |
 | --- | --- |
 | `lacia task list`、`show`、`log` | タスクを読みます |
+| `lacia task check` | 本文のチェックリストの項目に印を付けます |
 | `lacia task new`、`set`、`field`、`note`、`attach`、`claim` | タスクを作り、状態を変え、履歴や成果物を足します |
-| `lacia task matters` | 定期タスクの現在の用件を読み、解決を確かめた用件を記録します |
+| `lacia task keep`、`unkeep` | この会話がタスクを受け持つことを記録し、終えるときに外します |
+| `lacia task matters` | 定期タスクの現在の用件と、未確認の受付を読みます。印を指定すると、用件の解決を記録し、受付を確認済みにします |
 | `lacia task lint` | タスクの文章を点検します |
 | `lacia ask` | レイシアへ依頼を送ります |
 | `lacia chat` | Webのチャットのやり取りを読みます |
 | `lacia rules` | 会話が従う決まりを出します |
 | `lacia words check` | 聞きなじみのない言葉とたとえの言葉がある箇所を、言い換えの候補と一緒に表示します |
 | `lacia setup` | この端末を、レイシアを使える状態にそろえます。はじめは記録を作り、実行ファイルを置き、ログインのときにサーバーが起動するよう登録します。何度実行してもかまいません |
-| `lacia update`、`lacia uninstall` | `update`で、導入のときと同じ方法で入れ直して、更新します。`uninstall`で、`lacia setup`が置いたものを消します。記録は残します |
+| `lacia update`、`lacia uninstall` | `update`で、導入のときと同じ方法で入れ直して、更新します。`update --check`は、更新せずに、新しいリリースの有無、セキュリティに関わる変更、更新が記録に及ぼす変化を表示します（[更新のお知らせ](design/install.md#更新のお知らせ)）。`--since <バージョン>`を足すと、そのバージョンからあとに入れたリリースの説明と、記録の直しを読み直せます。`uninstall`で、`lacia setup`が置いたものを消します。記録は残します |
 | `lacia init` | 記録のリポジトリーに、呼び名と、予定を読むアカウントを書きます |
 | `lacia codex`、`lacia claude` | 決まりと、きょうの状況を渡して、会話を起動します。記録の外で実行すると、記録の場所へ移って始めます |
 | `lacia codex-login` | 1つのサーバーの中で、ログインを分けてCodexを起動します |
@@ -31,7 +33,7 @@
 | `lacia notice`、`lacia self` | `notice`で思っていたことと違ったこと、相手について見えたこと、気づいた手間、心が動いたことを書き留め、`self`でいまの記録と、次の書き直しに使う書き留めを読みます。`self improve`で、仕組みで直せそうなことの候補を読み、行き先を残します |
 | `lacia who` | この会話の名前と、いま動いている会話の一覧を表示します |
 | `lacia agent` | サーバーから通知用の情報を読み、登録済みの端末に届く予約と申し送りも受け取ります。macOSの通知アプリも、このコマンドを起動します |
-| `lacia peer`、`lacia handoff` | `peer`で相手のプロファイルに伝言を送り、`handoff`でタスクの側へ用件を引き継ぎます |
+| `lacia peer`、`lacia handoff` | `peer`で相手のプロファイルに伝言を送り、`handoff`でタスクの側へ用件を引き継ぎます。`handoff --task`で、もとのタスクの履歴へ入れられます。`peer tell`の`--channel`と`--file`で、相手のレイシアが投稿するDiscordのチャンネルを指定し、PDFを添えられます |
 | `lacia discord` | Discordで依頼を受け付ける人を確かめたり、受け付けをしばらく止めたり、返事にPDFを添えたりできます |
 | `lacia wait`、`lacia job run`、`lacia tell` | `wait`で計算の終了を待ちます。`job run`はジョブの投入と待ちの登録をまとめて行い、`tell`は別の会話へ依頼を届けます。`tell --request`は、Webのチャットの発言から、登録した端末の会話に頼みます |
 | `lacia run report` | 定期タスクの実行の結果を保存します。定期タスクを受け持つ会話が使います |

@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/imos/lacia/docs/builtin"
+	"github.com/imos/lacia-system/docs/builtin"
 )
 
 // OwnerMark stands for the name Lacia calls the record's owner by.

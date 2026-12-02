@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/task"
-	"github.com/imos/lacia/internal/testrecords"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/testrecords"
 )
 
 func TestTaskAgeUsesTheRequestThatStartedWork(t *testing.T) {

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 func TestTaskPageShowsTheLastNoteUnderTheState(t *testing.T) {
@@ -50,7 +50,7 @@ func TestTaskPageShowsTheLastNoteUnderTheState(t *testing.T) {
 	if at < strings.Index(page, `class="status`) || at > strings.Index(page, `action="/tasks/`+item.ID+`/status"`) {
 		t.Error("the last note is not right under the state")
 	}
-	if long := noteSentence(strings.Repeat("あ", 200)); !strings.HasSuffix(long, "…") || len([]rune(long)) != maxLastNote+1 {
+	if long := task.NoteSentence(strings.Repeat("あ", 200)); !strings.HasSuffix(long, "…") || len([]rune(long)) != 161 {
 		t.Errorf("a long note is not cut: %q", long)
 	}
 }

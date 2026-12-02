@@ -12,7 +12,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/imos/lacia/internal/effect/network"
+	"github.com/imos/lacia-system/internal/effect/network"
 )
 
 // intents: guilds, guild messages, message content.

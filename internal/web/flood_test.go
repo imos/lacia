@@ -2,7 +2,7 @@ package web
 
 import (
 	"fmt"
-	"github.com/imos/lacia/internal/testrecords"
+	"github.com/imos/lacia-system/internal/testrecords"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/caller"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/caller"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // send is like as, but returns the status instead of failing on a refusal.

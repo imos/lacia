@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/imos/lacia/internal/schedule"
+	"github.com/imos/lacia-system/internal/schedule"
 )
 
 func (s *Server) scheduleWorker(w http.ResponseWriter, r *http.Request) {
@@ -45,12 +45,16 @@ func (s *Server) scheduleWorker(w http.ResponseWriter, r *http.Request) {
 		if !decode(&result) {
 			return
 		}
-		err = d.Finish(device, r.PathValue("run"), result.Claim, result.Result, result.Unknown)
+		err = d.FinishWorker(device, r.PathValue("run"), result)
 	default:
 		http.NotFound(w, r)
 		return
 	}
 	if err != nil {
+		if errors.Is(err, schedule.ErrRoutineReport) {
+			http.Error(w, "Macで保存した確認結果の内容を受け付けられませんでした", http.StatusUnprocessableEntity)
+			return
+		}
 		if errors.Is(err, schedule.ErrDispatchPaused) {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 			return

@@ -9,12 +9,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/imos/lacia/internal/caller"
-	"github.com/imos/lacia/internal/claudecode"
-	"github.com/imos/lacia/internal/codex"
-	"github.com/imos/lacia/internal/effect/disk"
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/rules"
+	"github.com/imos/lacia-system/internal/caller"
+	"github.com/imos/lacia-system/internal/claudecode"
+	"github.com/imos/lacia-system/internal/codex"
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/rules"
 )
 
 // requestRunners answer the requests of the queue. main takes what people
@@ -170,7 +170,13 @@ func (s *serveRun) addClaude(mainRunners, sideRunners map[string]request.Runner,
 		}
 	}
 	mainRunners[caller.Claude] = withDiscordContext(claude(state, instructions, false).Run)
-	sideRunners[caller.Claude] = withDiscordContext(claude(nil, codex.SideInstructions, true).Run)
+	side := withDiscordContext(claude(nil, codex.SideInstructions, true).Run)
+	if *c.on("discord") {
+		review := claudecode.New(claudecode.Config{Command: strings.Fields(*c.str("claude")), Workspace: s.dir,
+			Model: *c.str("claude-model"), Instructions: discordReviewRole, Ephemeral: true, ReviewOnly: true})
+		side = withDiscordReview(side, withDiscordContext(review.Run))
+	}
+	sideRunners[caller.Claude] = side
 	return nil
 }
 
@@ -211,6 +217,20 @@ func (s *serveRun) addCodex(mainRunners, sideRunners map[string]request.Runner, 
 			return res.Reply, res.TurnID, err
 		}
 	}
-	mainRunners[caller.Codex], sideRunners[caller.Codex] = runner(bridge, false), runner(sideBridge, true)
-	return bridge.LookupMail, func() { bridge.Close(); sideBridge.Close() }, nil
+	mainRunners[caller.Codex] = runner(bridge, false)
+	side := runner(sideBridge, true)
+	closeReview := func() {}
+	if *c.on("discord") {
+		reviewState, err := s.state.MakeSub("codex-discord-review", 0o700)
+		if err != nil {
+			bridge.Close()
+			return nil, nil, err
+		}
+		review := codex.New(codex.Config{Command: strings.Fields(*c.str("codex")), Workspace: s.dir, State: reviewState,
+			Model: model, Effort: effort, Instructions: discordReviewRole, Ephemeral: true, Threads: 1, ReviewOnly: true})
+		side = withDiscordReview(side, runner(review, true))
+		closeReview = review.Close
+	}
+	sideRunners[caller.Codex] = side
+	return bridge.LookupMail, func() { bridge.Close(); sideBridge.Close(); closeReview() }, nil
 }

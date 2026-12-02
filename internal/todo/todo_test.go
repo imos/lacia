@@ -1,14 +1,14 @@
 package todo
 
 import (
-	"github.com/imos/lacia/internal/testrecords"
+	"github.com/imos/lacia-system/internal/testrecords"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 func TestRender(t *testing.T) {

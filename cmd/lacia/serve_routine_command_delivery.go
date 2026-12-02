@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/schedule"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/schedule"
 )
 
 func (s *serveRun) commandDiscordDelivery(commands routineCommands, dispatch *schedule.Dispatch) commandDiscordDelivery {

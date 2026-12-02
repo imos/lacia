@@ -17,13 +17,18 @@ func Curl() Program        { return Program{"/usr/bin/curl"} }
 func Sh() Program          { return Program{"/bin/sh"} }
 func Make() Program        { return Program{"/usr/bin/make"} }
 func Python3() Program     { return Program{"/usr/bin/python3"} }
+func Ssh() Program         { return Program{"/usr/bin/ssh"} }
 
 // Git is found in PATH, as it always has been: owners install newer versions.
 func Git() Program { return Program{"git"} }
 
+// Gh is GitHub's command, found in PATH where the owner has installed it.
+func Gh() Program { return Program{"gh"} }
+
 // The owner chooses where these are installed. The path comes from a flag
 // or a setting outside the records, or is the bare name to find in PATH.
 func Kubectl(path string) Program    { return Program{path} }
+func KubeLogin(path string) Program  { return Program{path} }
 func Codex(path string) Program      { return Program{path} }
 func ClaudeCode(path string) Program { return Program{path} }
 
@@ -36,6 +41,10 @@ func Routine(path string) Program { return Program{path} }
 
 // Lacia is this binary, or the replacement a deployment has put in its place.
 func Lacia(path string) Program { return Program{path} }
+
+// NotifierApproval opens the local confirmation UI in the notifier that
+// started the device worker.
+func NotifierApproval(path string) Program { return Program{path} }
 
 // Shell is the owner's login shell, opened in the records by lacia shell.
 func Shell() Program {

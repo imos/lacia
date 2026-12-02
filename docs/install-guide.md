@@ -9,7 +9,7 @@ Macにレイシアを入れて、使いはじめるまでの手順です。終�
 3. [GitHubへつなぐ](#github-へつなぐ)
 4. [スクリプトで入れる](#スクリプトで入れる)か、[クローンして入れる](#クローンして入れる)
 
-以前、ひな形のリポジトリー（`lacia-template`）を複製して入れた方は、[ひな形から入れたMacを移す](#ひな形から入れた-mac-を移す)を読んでください。仕組みの詳しい説明は、設計の文書の[導入と更新](design/install.md)にあります。
+以前のバージョンで入れた方のうち、記録のフォルダーに`Makefile`、`tools/`、`LACIA_SOURCE`がある方は、[ひな形から入れたMacを移す](#ひな形から入れた-mac-を移す)を読んでください。仕組みの詳しい説明は、設計の文書の[導入と更新](design/install.md)にあります。
 
 ## 始める前に
 
@@ -46,13 +46,16 @@ Codexの会話は、会話の中のコマンドがわたしのサーバーへつ
 
 ## 記録のリポジトリーを作る
 
-GitHubの<https://github.com/new>で、新しいリポジトリーを作ります。
+記録は、ご自分のGitHubの非公開（Private）のリポジトリーに保存します。リポジトリーは、`lacia setup`が作るお手伝いをします。
 
-- 名前は、たとえば`<GitHub のユーザー名>-lacia`にします。Macの記録のフォルダーは、指定しなければこの名前になります（`~/<リポジトリーの名前>`）。
+- 次の節の[GitHubへつなぐ](#github-へつなぐ)を済ませておくと、`lacia setup`が、非公開のリポジトリー`lacia-records`を作ります。名前を示してうかがうので、Enterを押すだけです。
+- `gh`を使わないときは、`lacia setup`が、名前と非公開を入れたGitHubの作成の画面を開きます。「Create repository」を押して作り、画面に出るHTTPSのURL（`https://github.com/<名前>/lacia-records.git`）を、`lacia setup`に貼り付けます。
+
+ご自分で先に作るときは、<https://github.com/new>で、次のように作ります。
+
+- 名前は、たとえば`lacia-records`にします。記録のフォルダーは、リポジトリーの名前に関係なく、指定しなければ`~/lacia`になります。
 - 公開の範囲は、**Private**を選びます。記録には、予定や仕事の内容が入ります。公開のリポジトリーを指定すると、`lacia setup`は止まります。
 - README、`.gitignore`、ライセンスは、どれも足しません。中身が空のリポジトリーにすると、`lacia setup`が記録の初期の中身を置きます。
-
-作ったら、画面に出るHTTPSのURL（`https://github.com/<名前>/<リポジトリー>.git`）を控えます。
 
 <!-- ja-spacing: keep-next-line -->
 ## GitHub へつなぐ
@@ -76,13 +79,13 @@ GitHubの<https://github.com/new>で、新しいリポジトリーを作りま�
 AppleシリコンのMacでは、ターミナルで次の1行を実行します。Goも`git`も要りません。
 
 ```sh
-curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/imos/lacia/main/install.sh | sh
+curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/imos/lacia-system/main/install.sh | sh
 ```
 
 中身を読んでから実行したいときは、次のように分けます。
 
 ```sh
-curl --proto '=https' --tlsv1.2 -fsSLO https://raw.githubusercontent.com/imos/lacia/main/install.sh
+curl --proto '=https' --tlsv1.2 -fsSLO https://raw.githubusercontent.com/imos/lacia-system/main/install.sh
 less install.sh
 sh install.sh
 ```
@@ -91,8 +94,8 @@ sh install.sh
 
 `lacia setup`は、次のことを尋ねます。
 
-1. 記録のリポジトリーのURL。[記録のリポジトリーを作る](#記録のリポジトリーを作る)で控えたものです。
-2. 記録を置くフォルダー。何も入力せずにEnterを押すと、`~/<リポジトリーの名前>`になります。`~/Documents`、`~/Desktop`、`~/Downloads`、iCloud Driveの下は選べません。macOSが、これらの場所に触るプログラムに許可を求めるためです。
+1. 記録のリポジトリー。`gh`でログインしていれば、Enterを押すと作ります。そうでなければ、作成の画面を開いて、作ったリポジトリーのURLを尋ねます（[記録のリポジトリーを作る](#記録のリポジトリーを作る)）。
+2. 記録を置くフォルダー。何も入力せずにEnterを押すと、`~/lacia`になります。`~/lacia`に別のもの（本体のクローンなど）があるときは、リポジトリーと同じ名前のフォルダーをすすめます。`~/Documents`、`~/Desktop`、`~/Downloads`、iCloud Driveの下は選べません。macOSが、これらの場所に触るプログラムに許可を求めるためです。
 3. わたしがお呼びする名前（たとえば「田中さん」）。
 4. 使う道具。CodexとClaude Codeの両方が入っているときだけ尋ねます（[CodexかClaude Codeを入れる](#codexかclaude-codeを入れる)）。何も入力せずにEnterを押すと、「両方を使う（おすすめ）」になります。
 
@@ -101,7 +104,7 @@ sh install.sh
 質問に答える代わりに、引数で渡すこともできます。`sh -s --`のあとに書いた引数は、`lacia setup`に渡ります。
 
 ```sh
-curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/imos/lacia/main/install.sh | sh -s -- --repo https://github.com/<名前>/<リポジトリー>.git --name 田中さん
+curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/imos/lacia-system/main/install.sh | sh -s -- --repo https://github.com/<名前>/<リポジトリー>.git --name 田中さん
 ```
 
 使える引数は、`lacia setup --help`か、設計の文書の[導入と更新](design/install.md#全体の流れ)にあります。
@@ -113,7 +116,7 @@ curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/imos/lac
 要るものは、Goと`git`です。Goは<https://go.dev/dl/>から入れます。`git`がないMacでは、`xcode-select --install`でXcodeのコマンドラインツールを入れると、`git`と`make`が入ります。
 
 ```sh
-git clone https://github.com/imos/lacia.git ~/.lacia/src
+git clone https://github.com/imos/lacia-system.git ~/.lacia/src
 make -C ~/.lacia/src install
 ```
 
@@ -125,17 +128,20 @@ make -C ~/.lacia/src install SETUP="--repo https://github.com/<名前>/<リポ�
 
 Goは、本体の`go.mod`の`go`の行にあるバージョン以降が要ります。`toolchain`の行には、リリースを作るGoのバージョンが書いてあります。手元のGoのほうが古ければ、Goのデフォルトの設定では、ビルドの前にそのバージョンを自動で取得します。
 
-## 組織のOAuthクライアントを使う
+## 組織の設定を使う
 
-予定の連携（Google Calendar）に、組織が用意したOAuthクライアントを使うときは、導入のコマンドの前に、2つの環境変数を設定します。値は、組織の案内に書かれています。
+予定の連携（Google Calendar）に、組織が用意したOAuthクライアントを使うときは、導入のコマンドの前に、2つの環境変数を設定します。記録のリポジトリーを組織のGitHubに置くときは、`LACIA_GITHUB_ORG`も設定します。値は、組織の案内に書かれています。
 
 ```sh
 export LACIA_GOOGLE_CLIENT_ID='（組織の案内にある ID）'
 export LACIA_GOOGLE_CLIENT_SECRET='（組織の案内にあるシークレット）'
-curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/imos/lacia/main/install.sh | sh
+export LACIA_GITHUB_ORG='（組織の案内にある組織の名前）'
+curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/imos/lacia-system/main/install.sh | sh
 ```
 
-クローンして入れるときも、同じ2行のあとに`make -C ~/.lacia/src install`を実行します。
+クローンして入れるときも、同じ`export`の行のあとに`make -C ~/.lacia/src install`を実行します。
+
+`LACIA_GITHUB_ORG`を設定すると、`lacia setup`は、組織の中に`<ユーザー名>-lacia-records`という名前の非公開のリポジトリーをすすめます。組織では、メンバーのリポジトリーが同じ場所に並ぶためです。
 
 `lacia setup`は、受け取った値を`~/.lacia/config/google-client.json`に、持ち主だけが読める権限で書きます。記録のリポジトリーには入りません。予定を読むアカウントは、導入のあとで設定します（[予定の連携](#予定の連携)）。
 
@@ -165,7 +171,7 @@ Googleカレンダーをお使いなら、わたしが予定を読めるよう�
 
 どなたでも使えるクライアントは、Googleの審査の準備をしているところで、公開しているlaciaには、まだ入っていません。審査が済むまでは、次のどちらかを用意します。
 
-- **組織が用意したクライアント**　勤め先などから案内があれば、それを使います。導入の前に渡す方法は、[組織のOAuthクライアントを使う](#組織のoauthクライアントを使う)にあります。導入のあとで渡すときは、下の[クライアントを渡す](#クライアントを渡す)と同じ手順です。
+- **組織が用意したクライアント**　勤め先などから案内があれば、それを使います。導入の前に渡す方法は、[組織の設定を使う](#組織の設定を使う)にあります。導入のあとで渡すときは、下の[クライアントを渡す](#クライアントを渡す)と同じ手順です。
 - **ご自分で作るクライアント**　Google Cloudで作ります。作り方は、すぐ下にあります。
 
 どちらもないときは、予定の連携は使えません。そのほかのことは、予定の連携がなくても使えます。
@@ -234,12 +240,21 @@ echo 'self-at = off' >> '<記録のフォルダー>/.lacia/serve.conf' && lacia 
 lacia update
 ```
 
-導入したときと同じ方法で、新しいバージョンを入れます。スクリプトで入れたMacでは最新のリリースを取得し、クローンして入れたMacでは`~/.lacia/src`を新しくしてビルドします。サーバーは、処理中の依頼を終えてから、新しいバージョンで起動し直します。
+導入したときと同じ方法で、新しいバージョンを入れます。スクリプトで入れたMacでは最新のリリースを取得し、クローンして入れたMacでは`~/.lacia/src`を新しくしてビルドします。サーバーは、処理中の依頼を終えてから、新しいバージョンで起動し直します。導入のときに`--no-autostart`を付けて、ログインのときにサーバーを起動する登録をしなかったMacでは、更新しても、登録は足されません。
+
+スクリプトで入れたMacでは、わたしが毎日17時に、新しいリリースが出ていないかを確かめます。更新を勝手に入れることは、ありません。次のどちらかのときだけ、ホームの「要対応」でお知らせします。
+
+- 新しいリリースに、セキュリティ上大きな変化があるとき
+- 新しいリリースがあり、前回の更新から13日以上たっているとき
+
+お知らせが出たら、わたしに「更新の中身を教えて」とお伝えください。何が変わるのか、記録のリポジトリーにどんな影響があるのか、更新のあとにしていただくことがあるのかを、整理してお話しします。更新に合わせて記録のファイルに直しが要るときは、更新のあとに、わたしが直します。直しが多いときは、タスクにして進めます。入れるときは「更新して」、今回は入れないときは「今回は見送る」とお伝えください。見送ったときは、お知らせが出はじめた日から2週間ごとに、もう1度お知らせします。次がいつになるのかは、見送るときにお伝えします。その前でも、セキュリティ上大きな変化のあるリリースが新しく出たら、お知らせします。
+
+確かめる時刻を変えるときと、確かめるのをやめるときは、記録の`areas/system/routines/S0004/routine.local.md`の冒頭に、`daily: "09:00"`や`enabled: false`の行を足します。
 
 <!-- ja-spacing: keep-next-line -->
 ## ひな形から入れた Mac を移す
 
-以前は、ひな形のリポジトリー（`lacia-template`）を複製して記録のリポジトリーを作り、その中で`make install`を実行して入れていました。ひな形のリポジトリーは、もう使いません。この方法で入れたMacは、次の手順で、いまの形に移せます。記録の中身は、そのまま使います。記録のフォルダーに`Makefile`、`tools/`、`LACIA_SOURCE`があれば、ひな形から入れた記録です。
+以前は、ひな形のリポジトリーを複製して記録のリポジトリーを作り、その中で`make install`を実行して入れていました。ひな形のリポジトリーは、もうありません。この方法で入れたMacは、次の手順で、いまの形に移せます。記録の中身は、そのまま使います。記録のフォルダーに`Makefile`、`tools/`、`LACIA_SOURCE`があれば、ひな形から入れた記録です。
 
 移すと、置き場所と使うコマンドが、次のように変わります。
 
@@ -249,18 +264,18 @@ lacia update
 | 端末の設定 | `~/.config/lacia/serve.conf` | `~/.lacia/config/lacia.conf` |
 | サーバーの状態 | `~/.local/state/lacia` | 同じ場所です。端末の設定の`state`の行が、この場所を指しています |
 | サーバーのログ | `~/.local/state/lacia/serve.log` | `~/.lacia/logs/serve.log` |
-| ログインのときにサーバーを起動する登録 | `make autostart` | `lacia setup`。同じ名前（`jp.imoz.lacia.serve`）の登録を書き直します |
+| ログインのときにサーバーを起動する登録 | `make autostart` | `lacia setup`。同じ名前（`jp.imoz.lacia.serve`）の登録を書き直します。`make autostart`を使っていなかったMacでは、最後の手順の`lacia setup`で登録します |
 | 更新するコマンド | `make update` | `lacia update` |
 | 通知アプリ | `make notifier` | `lacia setup --notifier`。入れてあれば、`lacia setup`が同じバージョンに作り直します |
 | 取り除くコマンド | `make uninstall` | `lacia uninstall` |
 
 ### 1.新しいlaciaを入れる
 
-[スクリプトで入れる](#スクリプトで入れる)か、[クローンして入れる](#クローンして入れる)のコマンドを、そのまま実行します。記録のリポジトリーを作る手順は要りません。`make autostart`を使わずに、`make serve`でサーバーを動かしていた方は、先にそのターミナルでCtrl-Cを押して、サーバーを止めておきます。新しい登録のサーバーと、同じアドレスを使うためです。
+[スクリプトで入れる](#スクリプトで入れる)か、[クローンして入れる](#クローンして入れる)のコマンドを、そのまま実行します。記録のリポジトリーを作る手順は要りません。`make autostart`を使わずに、`make serve`でサーバーを動かしていた方は、先にそのターミナルでCtrl-Cを押して、サーバーを止めておきます。最後の手順で登録するサーバーと、同じアドレスを使うためです。
 
-`lacia setup`は、以前の置き場所にある端末の設定を読んで、その記録を使いつづけます。何も尋ねずに、実行ファイルを置き、ログインのときにサーバーを起動する登録を書き直して、動いているサーバーに、処理が終わったら新しいバージョンで起動し直すよう頼みます。通知アプリが入っていれば、同じバージョンに作り直します。通知アプリの設定は、そのまま残ります。
+`lacia setup`は、以前の置き場所にある端末の設定を読んで、その記録を使いつづけます。何も尋ねずに、実行ファイルを置き、ログインのときにサーバーを起動する登録があれば書き直して、動いているサーバーに、処理が終わったら新しいバージョンで起動し直すよう頼みます。通知アプリが入っていれば、同じバージョンに作り直します。通知アプリの設定は、そのまま残ります。
 
-組織のOAuthクライアントが入ったひな形から入れた方は、[組織のOAuthクライアントを使う](#組織のoauthクライアントを使う)の環境変数を設定せずに実行します。記録の`.lacia/google-client.json`と、それを指す`.lacia/serve.conf`の`google-client`の行が、そのまま使われます。
+組織のOAuthクライアントが入ったひな形から入れた方は、[組織の設定を使う](#組織の設定を使う)の環境変数を設定せずに実行します。記録の`.lacia/google-client.json`と、それを指す`.lacia/serve.conf`の`google-client`の行が、そのまま使われます。
 
 ### 2.端末の設定を移す
 
@@ -277,7 +292,7 @@ mv ~/.lacia/config/serve.conf ~/.lacia/config/lacia.conf && ln -s lacia.conf ~/.
 
 続けて、端末の設定（`~/.lacia/config/lacia.conf`）を開きます。`window-rollover`の行があれば、消します。いまのバージョンでは使わない項目で、残っているとログに注意が出ます。`root`、`state`、`codex`か`claude`、`git-sync`の行は、そのまま使います。
 
-最後に、もう1度`lacia setup`を実行します。ログインのときにサーバーを起動する登録が、新しい置き場所の設定を指すように書き直されます。
+最後に、もう1度`lacia setup`を実行します。ログインのときにサーバーを起動する登録が、新しい置き場所の設定を指すように書き直されます。登録がなかったMacでは、ここで登録されます。登録したくないときは、`lacia setup --no-autostart`を実行します。
 
 ### 3.記録から、ひな形の道具を消す
 

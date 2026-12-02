@@ -16,10 +16,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/imos/lacia/internal/chat"
-	"github.com/imos/lacia/internal/rules/docs"
-	"github.com/imos/lacia/internal/task"
-	"github.com/imos/lacia/internal/words"
+	"github.com/imos/lacia-system/internal/chat"
+	"github.com/imos/lacia-system/internal/rules/docs"
+	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/words"
 )
 
 const (
@@ -49,7 +49,7 @@ const (
 
 // TaskDocs are the documents about tasks alone. A repository that keeps no
 // tasks does not list them, unless it has its own.
-var TaskDocs = []string{"tasks", "projects", "waits"}
+var TaskDocs = []string{"tasks", "body", "projects", "waits"}
 
 // Fit keeps the lines meant for a repository that keeps tasks or for one
 // that keeps none, and drops the marks. Where a dropped block leaves two

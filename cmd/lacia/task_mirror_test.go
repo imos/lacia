@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 func taskMirrorFixture(t *testing.T, root string, readOnly bool) string {

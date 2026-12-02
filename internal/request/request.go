@@ -19,10 +19,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imos/lacia/internal/chat"
-	"github.com/imos/lacia/internal/discord"
-	"github.com/imos/lacia/internal/effect/disk"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/chat"
+	"github.com/imos/lacia-system/internal/discord"
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // Status of a request.
@@ -82,6 +82,12 @@ type Request struct {
 	DiscordMail          bool               `json:"discord_mail,omitempty"`
 	DiscordMailTarget    string             `json:"discord_mail_target,omitempty"`
 	DiscordReviewReply   bool               `json:"discord_review_reply,omitempty"`
+	// DiscordReviewCanStart is set by the Discord receiver for registered members.
+	DiscordReviewCanStart bool `json:"discord_review_can_start,omitempty"`
+	// DiscordChosenReply leaves posting to the conversation: only what
+	// follows a line saying [discord-reply] goes to ReplyTo, and without
+	// such a line nothing does. The whole reply stays in Reply.
+	DiscordChosenReply bool `json:"discord_chosen_reply,omitempty"`
 }
 
 // StatusLabel is the Japanese name of the status.
@@ -194,8 +200,12 @@ func open(dir *disk.Dir, interrupted bool) (*Queue, error) {
 			continue
 		}
 		if interrupted && r.Status == Running {
-			r.Status, r.Finished = Unknown, q.now()
-			r.Error = "処理の途中でサーバーが再起動しました。最後まで処理されたかどうかは分かりません。"
+			if r.CanStartDiscordReview() {
+				r.Status, r.Started = Queued, time.Time{}
+			} else {
+				r.Status, r.Finished = Unknown, q.now()
+				r.Error = "処理の途中でサーバーが再起動しました。最後まで処理されたかどうかは分かりません。"
+			}
 			if err := q.save(&r); err != nil {
 				return nil, err
 			}
@@ -332,7 +342,7 @@ func (q *Queue) AddMerging(r Request) (Request, bool, error) {
 	if chat && r.ID == "" {
 		r.ID = q.newID()
 	}
-	if r.Author == "" && !chat || r.ID == "" || r.Text == "" {
+	if r.DiscordReviewReply || r.Author == "" && !chat || r.ID == "" || r.Text == "" {
 		return q.Add(r)
 	}
 	q.mu.Lock()
@@ -720,6 +730,10 @@ func (q *Queue) Work(ctx context.Context, side bool, run Runner, draining func()
 			}
 		}
 		reply, turnID, err := run(context.WithValue(ctx, currentKey{}, *r), prompt)
+		if err == nil && r.acceptedDiscordReview(reply) {
+			q.startReviewedDiscordRequest(ctx, r)
+			continue
+		}
 		q.mu.Lock()
 		r.Reply, r.TurnID, r.Finished = reply, turnID, q.now()
 		switch {
@@ -802,7 +816,7 @@ func promptWith(r Request, context string) string {
 	if r.TaskID != "" {
 		b.WriteString("対象のタスク: " + r.TaskID + "\n")
 		if r.Kind == User && r.StatusPolicy != KeepStatus {
-			b.WriteString("次の会話が続きを進められるよう、作業を始めるときと区切りごとに記録を残してください。目的、完了条件、許可の範囲、確かめたこと、次にすることのうち、その時点で必要な内容を、タスクの本文、補足、履歴の該当する場所に書きます。根拠になる成果物なども添えてください。依頼の原文や秘密はGitの記録に写さないでください。\n")
+			b.WriteString("次の会話が続きを進められるよう、作業を始めるときと状態を変える前に、`lacia rules body`の手順で本文を書いてください。「今回したこと」には、この回のことだけを書きます。途中で確かめたことや細かい経過は、本文に足さずに`lacia task note`で履歴に書き、済んだ項目には`lacia task check`で印を付けます。目的、完了条件、許可の範囲のように、これからも守ることは補足に、詳しい結果や根拠は成果物に書きます。依頼の原文や秘密はGitの記録に写さないでください。\n")
 		}
 		if task.ValidRoutineID(r.TaskID) && r.StatusPolicy != KeepStatus && !r.DiscordReviewReply {
 			fmt.Fprintf(&b, "この依頼で定期タスクの用件に対応するときは、着手時に`lacia task matters %s`で現在の用件と印を確かめてください。別の定期タスクに用件を集めている場合は、そちらを確かめます。解決を確かめた用件だけ、結果を返す前に`lacia task matters <定期タスクID> <解決した用件の印>`で記録します。本文に書かれた対応が済んだときも、次にすることを更新してください。続く対応や確認に合わせて、タスクの状態を選んでください。作業を任せた場合は、解決した用件の記録まで済んだかを確かめてください。\n", r.TaskID)
@@ -819,8 +833,12 @@ func promptWith(r Request, context string) string {
 	} else {
 		b.WriteString("この返事を届ける場所では、メンションを使えません。宛先用の記法や実際のメンションを書かず、必要な呼びかけは本文に書いてください。\n")
 	}
-	if strings.HasPrefix(r.ReplyTo, "discord:") && r.ID != "" {
+	if strings.HasPrefix(r.ReplyTo, "discord:") && r.ID != "" && !r.DiscordReviewReply {
 		fmt.Fprintf(&b, "Discordの依頼ID: %s\nファイルを添付して返す許可があるときは、8 MiB以下のPDFを記録のリポジトリーの`local/`に置き、`lacia discord attach --request %s --file <local内の相対パス.pdf>` で元の依頼のチャンネルへ送ってください。`sandbox:/mnt/data` のようなリンクだけでは届きません。届いたか分からないときは、送り直さず、Discordで確かめてください。\n", r.ID, r.ID)
+	}
+	if r.DiscordChosenReply {
+		b.WriteString("この返事をDiscordへ投稿するかどうかは、あなたが決めます。投稿するときは、返事のなかに " + replyMark + " とだけ書いた行を置き、その次の行から、チャンネルにいる方々が読む文を書いてください。返事の先頭行に別の印を書くときは、この行をその印よりあとに置きます。この行より前に書いたことは、依頼の送り手だけに届きます。この行がなければ、何も投稿されません。\n" +
+			"だれに何を伝えるのかや、読んだ方からあとで返事が来たときにどう答えるのかが分からないときは、投稿せずに、足りないことを返事で尋ねてください。" + task.OwnerName + "本人の許可が要る投稿なのに、" + task.OwnerName + "の指示だと書かれていないときも、投稿せずに尋ねてください。投稿したときは、あとの返事に答えられるように、用件の要点を、記録の決まりが示す場所へ残してください。\n")
 	}
 	if r.ReplyTo == Chat && r.Kind == User && r.ID != "" {
 		fmt.Fprintf(&b, "返事は、Webのチャットに出ます。任せた作業の結果も、あとから同じチャットに出ます。チャットの依頼ID: %s\n", r.ID)
@@ -832,6 +850,11 @@ func promptWith(r Request, context string) string {
 	if context != "" {
 		b.WriteString("\n" + context)
 	}
-	b.WriteString("\n" + r.Text + "\n")
+	if r.DiscordReviewReply {
+		post, _ := json.Marshal(r.Text)
+		b.WriteString("\n今回のDiscordの投稿（JSON文字列）:\n" + string(post) + "\n")
+	} else {
+		b.WriteString("\n" + r.Text + "\n")
+	}
 	return b.String()
 }

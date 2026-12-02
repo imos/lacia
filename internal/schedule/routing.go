@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/imos/lacia/internal/caller"
+	"github.com/imos/lacia-system/internal/caller"
 )
 
 const LocalDevice = "local"

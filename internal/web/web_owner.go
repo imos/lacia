@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/effect/network"
+	"github.com/imos/lacia-system/internal/effect/network"
 )
 
 // ownerWebGate verifies the identity attached by the site where the browser

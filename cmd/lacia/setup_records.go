@@ -10,11 +10,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/effect/disk"
-	"github.com/imos/lacia/internal/effect/program"
-	"github.com/imos/lacia/internal/home"
-	"github.com/imos/lacia/internal/starter"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/effect/program"
+	"github.com/imos/lacia-system/internal/home"
+	"github.com/imos/lacia-system/internal/starter"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 const reachHelp = `リポジトリー%sを読めませんでした。URLと、この端末からGitHubへつなぐ設定を確かめてください。
@@ -30,7 +30,7 @@ GitHubへつなぐ設定がまだなら、次の2つを実行してから、HTTP
 func setupRecords(ctx context.Context, o *setupOptions, a *asker) (string, error) {
 	var err error
 	if o.repo == "" {
-		if o.repo, err = a.ask("記録を保存するGitHubのリポジトリーのURLを貼り付けて、Enterを押してください。GitHubで作った、空の非公開（Private）のリポジトリーです。ブラウザーでそのリポジトリーを開いたときのアドレス（例: https://github.com/tanaka/tanaka-lacia）でも、最後に .gitの付いたURLでもかまいません。", "", "--repo"); err != nil {
+		if o.repo, err = offerRepo(ctx, o, a); err != nil {
 			return "", err
 		}
 	}
@@ -42,8 +42,8 @@ func setupRecords(ctx context.Context, o *setupOptions, a *asker) (string, error
 		return "", fmt.Errorf("リポジトリー%sは、だれでも読める公開のリポジトリーです。記録には個人の情報が入るので、非公開にしてからやり直してください", o.repo)
 	}
 	if o.dir == "" {
-		def := filepath.Join(os.Getenv("HOME"), repoName(o.repo))
-		if o.dir, err = a.ask("このパソコンで記録を置くフォルダーを入力してください。ふつうは、何も入力せずにEnterを押せば足ります。そのときは、ホームのフォルダー（Finderの「移動」メニューの「ホーム」で開く場所）の中に、「"+repoName(o.repo)+"」というフォルダーを作ります。", def, "--dir"); err != nil {
+		def, note := defaultRecordsDir(ctx, o.repo)
+		if o.dir, err = a.ask(note+"このパソコンで記録を置くフォルダーを入力してください。ふつうは、何も入力せずにEnterを押せば足ります。そのときは、ホームのフォルダー（Finderの「移動」メニューの「ホーム」で開く場所）の中に、「"+filepath.Base(def)+"」というフォルダーを作ります。", def, "--dir"); err != nil {
 			return "", err
 		}
 	}
@@ -119,22 +119,17 @@ func allowedPlace(dir string) error {
 }
 
 // sameClone reports whether dir is already a clone of repo, to be used as
-// it is. A directory with anything else in it is refused; an empty one is
-// left for the clone.
+// it is. Anything else there is refused; an empty folder is left for the
+// clone.
 func sameClone(ctx context.Context, dir, repo string) (bool, error) {
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, os.ErrNotExist) || err == nil && len(entries) == 0 {
-		return false, nil
+	clone, taken := occupied(ctx, dir, repo)
+	if taken {
+		return false, fmt.Errorf("%sには、別のものがあります。空のフォルダーか、まだない場所を--dirで指定してください", dir)
 	}
-	if err != nil {
-		return false, err
-	}
-	origin, err := program.Git().Output(ctx, dir, "remote", "get-url", "origin")
-	if err == nil && strings.TrimSuffix(strings.TrimSpace(string(origin)), ".git") == strings.TrimSuffix(repo, ".git") {
+	if clone {
 		fmt.Printf("%sにある、同じリポジトリーのクローンを使います。\n", dir)
-		return true, nil
 	}
-	return false, fmt.Errorf("%sには、別のものがあります。空のフォルダーか、まだない場所を--dirで指定してください", dir)
+	return clone, nil
 }
 
 // requireRecords looks into a repository that is not empty, through a

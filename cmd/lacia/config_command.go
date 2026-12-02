@@ -8,8 +8,8 @@ import (
 	"runtime/debug"
 	"strings"
 
-	"github.com/imos/lacia/internal/effect/disk"
-	"github.com/imos/lacia/internal/home"
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/home"
 )
 
 // release is the version a release build is made as

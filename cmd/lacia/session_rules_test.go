@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/effect/disk"
-	"github.com/imos/lacia/internal/rules"
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/rules"
 )
 
 func TestSessionRulesFollowExecutableAndFallback(t *testing.T) {

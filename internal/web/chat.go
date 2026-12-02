@@ -13,10 +13,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/login"
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/schedule"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/login"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/schedule"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // The chat is one place to talk with Lacia: everything whose reply goes to

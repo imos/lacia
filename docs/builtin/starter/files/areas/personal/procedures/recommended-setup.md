@@ -94,7 +94,7 @@ updated: 2026-11-29
 
 2026-11-29に、それぞれの公式の案内で確かめた内容です。画面の名前や条件は変わることがあるので、案内するときに読み直します。
 
-- 予定の連携とOAuthクライアントの作り方：[導入の案内の「予定の連携」](https://github.com/imos/lacia/blob/main/docs/install-guide.md#予定の連携)
+- 予定の連携とOAuthクライアントの作り方：[導入の案内の「予定の連携」](https://github.com/imos/lacia-system/blob/main/docs/install-guide.md#予定の連携)
 - Claude in Chrome：<https://code.claude.com/docs/en/chrome>
 - Claude CodeのMCPとコネクター：<https://code.claude.com/docs/en/mcp>
 - CodexのMCP：`codex mcp --help`

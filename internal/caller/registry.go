@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imos/lacia/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/effect/disk"
 )
 
 // Session is one conversation the server has heard from.

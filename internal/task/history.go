@@ -10,7 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/imos/lacia/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/effect/disk"
 )
 
 // HistoryFile holds the history of a task or a project, one JSON object per
@@ -37,6 +37,9 @@ const (
 	EventLegacy   = "legacy"
 	EventOrder    = "order"
 	EventRecheck  = "recheck"
+	EventChecked  = "checked"
+	EventDropped  = "dropped"
+	EventRefused  = "refused"
 )
 
 // MaxHandoverBody is how much of task.md a handover event keeps.
@@ -181,6 +184,8 @@ func (l Line) FormatIn(loc *time.Location) string {
 	switch {
 	case e.Type == EventHandover && e.Handover == "":
 		text = "このときの本文を残しました。"
+	case e.Type == EventDropped:
+		text += "\n" + e.Body
 	case text == "":
 		return l.Raw
 	}

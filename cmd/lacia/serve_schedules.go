@@ -7,11 +7,11 @@ import (
 	"os"
 	"time"
 
-	"github.com/imos/lacia/internal/login"
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/routine"
-	"github.com/imos/lacia/internal/schedule"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/login"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/routine"
+	"github.com/imos/lacia-system/internal/schedule"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // serveSchedules runs the scheduled jobs of the records, on this server or on
@@ -132,8 +132,7 @@ func (sc *serveSchedules) newRunLog() *schedule.RunLog {
 // submit starts one occurrence of a scheduled job, here or on the device it
 // is routed to.
 func (sc *serveSchedules) submit(id string, job schedule.Job) error {
-	dir, store, queue, dispatch, runs, routineActions := sc.dir, sc.store, sc.queue, sc.dispatch, sc.runs, sc.actions
-	nowPath := *sc.c.str("now")
+	queue, dispatch, runs := sc.queue, sc.dispatch, sc.runs
 	job.ExplicitMatters = *sc.c.on("routine-explicit-matters") && job.ID != ""
 
 	// Once the server reads the calendars itself, the Codex job that
@@ -149,8 +148,7 @@ func (sc *serveSchedules) submit(id string, job schedule.Job) error {
 		return err
 	}
 	if destination != schedule.LocalDevice {
-		prompt := job.Prompt + job.Late + schedule.SituationIn(dir, nowPath, time.Now(), store.Location()) + job.TaskInstruction(dir, routineActions.collects(job)) + job.ReportInstruction(id, routineActions.collects(job)) + routineActions.instruction(job)
-		if err := dispatch.Enqueue(id, job, prompt, time.Now()); err != nil {
+		if err := dispatch.Enqueue(id, job, sc.prompt(id, job), time.Now()); err != nil {
 			if errors.Is(err, schedule.ErrDispatchBusy) {
 				if err := dispatch.Skip(id, job, time.Now()); err != nil {
 					return err
@@ -176,7 +174,7 @@ func (sc *serveSchedules) submit(id string, job schedule.Job) error {
 		}
 		return nil
 	}
-	prompt := job.Prompt + job.Late + schedule.SituationIn(dir, nowPath, time.Now(), store.Location()) + job.TaskInstruction(dir, routineActions.collects(job)) + job.ReportInstruction(id, routineActions.collects(job)) + routineActions.instruction(job)
+	prompt := sc.prompt(id, job)
 	if err := dispatch.Enqueue(id, job, prompt, time.Now()); err != nil {
 		return err
 	}
@@ -189,6 +187,18 @@ func (sc *serveSchedules) submit(id string, job schedule.Job) error {
 		slog.Error("schedule run log", "detail", "定期タスクの実行履歴を記録できませんでした。", "job", job.Name, "error", err)
 	}
 	return nil
+}
+
+// prompt is what the conversation of one occurrence is asked. Work the
+// server does itself has no conversation to instruct: its text only tells a
+// reader what the routine does.
+func (sc *serveSchedules) prompt(id string, job schedule.Job) string {
+	if job.Builtin {
+		return job.Prompt
+	}
+	collected := sc.actions.collects(job)
+	return job.Prompt + job.Late + schedule.SituationIn(sc.dir, *sc.c.str("now"), time.Now(), sc.store.Location()) +
+		job.TaskInstruction(sc.dir, collected) + job.ReportInstruction(id, collected) + sc.actions.instruction(job)
 }
 
 // settle writes what the runs that finished did.
@@ -309,6 +319,12 @@ func (sc *serveSchedules) unlessStopped(run request.Runner) request.Runner {
 				}
 				reply, err := sc.commands.run(ctx, e, sc.store.Location(), sc.routineCalendarReader(), sc.dir)
 				return reply, "", err
+			}
+			if e.Job.Builtin {
+				if err := dispatch.SelectLocal(e.ID, device, "builtin", ""); err != nil {
+					return "", "", err
+				}
+				return sc.runBuiltin(ctx, e)
 			}
 			if e.Job.Profile != "" {
 				list, err := login.LoadList(login.ListPath(os.Getenv))

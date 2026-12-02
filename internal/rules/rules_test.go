@@ -1,8 +1,8 @@
 package rules
 
 import (
-	"github.com/imos/lacia/internal/chat"
-	"github.com/imos/lacia/internal/rules/docs"
+	"github.com/imos/lacia-system/internal/chat"
+	"github.com/imos/lacia-system/internal/rules/docs"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -256,7 +256,7 @@ func TestRepositoryWithoutTasks(t *testing.T) {
 		t.Fatal("the setting was not read")
 	}
 	for _, doc := range List(root, "") {
-		if doc.Name == "tasks" || doc.Name == "projects" || doc.Name == "waits" {
+		if doc.Name == "tasks" || doc.Name == "body" || doc.Name == "projects" || doc.Name == "waits" {
 			t.Errorf("%s is listed for a repository without tasks", doc.Name)
 		}
 		text, err := Load(root, doc.Name, "")

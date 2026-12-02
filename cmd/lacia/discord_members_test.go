@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/codex"
-	"github.com/imos/lacia/internal/discord"
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/codex"
+	"github.com/imos/lacia-system/internal/discord"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 type recordingPauser struct{ paused []time.Duration }

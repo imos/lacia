@@ -2,11 +2,11 @@ package web
 
 import (
 	"context"
-	"github.com/imos/lacia/internal/testrecords"
+	"github.com/imos/lacia-system/internal/testrecords"
 	"net/http"
 	"testing"
 
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 func TestTaskListAdvertisesPublishedRevision(t *testing.T) {

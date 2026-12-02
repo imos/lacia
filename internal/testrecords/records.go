@@ -8,7 +8,7 @@ import (
 	"regexp"
 	"testing"
 
-	"github.com/imos/lacia/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/effect/disk"
 )
 
 // Init makes a test repository use format 2, preserving explicit settings.

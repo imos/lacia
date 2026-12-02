@@ -16,8 +16,8 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/imos/lacia/internal/daylog"
-	"github.com/imos/lacia/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/daylog"
+	"github.com/imos/lacia-system/internal/effect/disk"
 )
 
 // MaxAttachmentBytes is a conservative application limit, independent of
@@ -33,6 +33,18 @@ type AttachmentResult struct {
 	Filename  string `json:"filename"`
 	Status    string `json:"status"`
 	MessageID string `json:"message_id,omitempty"`
+}
+
+// CheckPDF is the one rule for a PDF that may be posted: its name, its size
+// and how it begins.
+func CheckPDF(name string, data []byte) error {
+	if !pdfName.MatchString(name) {
+		return errors.New("PDFのファイル名の先頭は半角英数字、末尾は.pdfにしてください。使える文字は半角英数字とピリオド、アンダースコア、ハイフンです")
+	}
+	if len(data) > MaxAttachmentBytes || !bytes.HasPrefix(data, []byte("%PDF-")) {
+		return errors.New("ファイルをPDFとして読めませんでした。PDF形式で、サイズが8 MiB以下かを確かめてください")
+	}
+	return nil
 }
 
 // ReadPDF opens only a regular PDF below root/local, including during symlink races.
@@ -61,7 +73,7 @@ func ReadPDF(root, path string) (string, []byte, error) {
 		return "", nil, errors.New("添付できるのは8 MiB以下の通常のPDFファイルです")
 	}
 	data, err := io.ReadAll(io.LimitReader(f, MaxAttachmentBytes+1))
-	if err != nil || len(data) > MaxAttachmentBytes || !bytes.HasPrefix(data, []byte("%PDF-")) {
+	if err != nil || CheckPDF(filepath.Base(path), data) != nil {
 		return "", nil, errors.New("ファイルをPDFとして読めませんでした。PDF形式で、サイズが8 MiB以下かを確かめてください")
 	}
 	return filepath.Base(path), data, nil
@@ -73,7 +85,7 @@ func ReadPDF(root, path string) (string, []byte, error) {
 // repeating this call only returns the saved outcome, including after restart.
 func (b *Bot) SendPDF(ctx context.Context, channel, requestID, filename string, data []byte) (AttachmentResult, error) {
 	result := AttachmentResult{RequestID: requestID, Filename: filename, Status: "unknown"}
-	if channel == "" || requestID == "" || !pdfName.MatchString(filename) || len(data) > MaxAttachmentBytes || !bytes.HasPrefix(data, []byte("%PDF-")) {
+	if channel == "" || requestID == "" || CheckPDF(filename, data) != nil {
 		return result, errors.New("PDFを送れません。送り先と元の依頼IDに加え、ファイル名、形式、サイズ（8 MiB以下）を確かめてください")
 	}
 	digest := sha256.Sum256(append(append([]byte(channel), 0), data...))
@@ -141,7 +153,7 @@ func (r *rest) postPDF(ctx context.Context, channel, filename string, data []byt
 		return "", err
 	}
 	req.Header.Set("Authorization", "Bot "+r.token)
-	req.Header.Set("User-Agent", "DiscordBot (https://github.com/imos/lacia, 1)")
+	req.Header.Set("User-Agent", "DiscordBot (https://github.com/imos/lacia-system, 1)")
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	// Redirects must not replay a POST or forward its credentials elsewhere.
 	client := *r.http

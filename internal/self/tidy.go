@@ -12,9 +12,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/imos/lacia/internal/builtin"
-	"github.com/imos/lacia/internal/rules"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/builtin"
+	"github.com/imos/lacia-system/internal/rules"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // Limits on what one night of tidying may bring back. Anything beyond them

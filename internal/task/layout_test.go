@@ -232,12 +232,12 @@ func TestCheckShape(t *testing.T) {
 			t.Errorf("no warning containing %q in:\n%s", want, text)
 		}
 	}
-	long := strings.Repeat("行\n", MaxBodyLines)
+	long := strings.Repeat("行\n", MaxBodyRunes/2)
 	if w := Lint(long); len(w) != 0 {
-		t.Errorf("%d lines got warnings: %v", MaxBodyLines, w)
+		t.Errorf("%d characters got warnings: %v", MaxBodyRunes, w)
 	}
-	if w := Lint(long + "行\n"); len(w) != 1 {
-		t.Errorf("%d lines got %v", MaxBodyLines+1, w)
+	if w := Lint(long + "行\n行\n"); len(w) != 1 {
+		t.Errorf("more than %d characters got %v", MaxBodyRunes, w)
 	}
 	if got := Body("a", "b"); got != "## ひとことで\n\na\n\n## 次にすること\n\nb\n" {
 		t.Errorf("body = %q", got)

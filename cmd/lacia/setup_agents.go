@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/imos/lacia/internal/caller"
+	"github.com/imos/lacia-system/internal/caller"
 )
 
 // agentsQuestion is asked when both agents are installed. Which company

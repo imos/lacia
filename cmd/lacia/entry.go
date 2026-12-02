@@ -9,7 +9,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/imos/lacia/internal/effect/program"
+	"github.com/imos/lacia-system/internal/effect/program"
 )
 
 // runOpen opens the home page of the web, or the page of a task, in the

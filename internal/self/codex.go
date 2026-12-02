@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/effect/disk"
-	"github.com/imos/lacia/internal/effect/program"
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/effect/program"
 )
 
 // CodexNight runs the night on a Codex app-server of its own, started for

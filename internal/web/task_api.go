@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/imos/lacia/internal/project"
-	"github.com/imos/lacia/internal/schedule"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/project"
+	"github.com/imos/lacia-system/internal/schedule"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 func (s *Server) apiTasks(w http.ResponseWriter, r *http.Request) {
@@ -73,10 +73,11 @@ func (s *Server) apiCreate(w http.ResponseWriter, r *http.Request) {
 func (s *Server) apiUpdate(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Status, Note, Field, Value, Log, Actor string
-		Claim                                  bool
+		Claim, Keep, Unkeep                    bool
 		// Recheck registers how often and until when a waiting task is
 		// looked at; Rechecked and Text record what one look found.
 		Recheck         *struct{ Every, Until, Next string }
+		Check           string // the beginning of an item to mark as done
 		Rechecked, Text string
 		ResolveMatters  []string `json:"resolve_matters"`
 	}
@@ -94,7 +95,7 @@ func (s *Server) apiUpdate(w http.ResponseWriter, r *http.Request) {
 	before, _ := s.Store.Get(id)
 	warning := ownedByOther(before, sess, known)
 	var err error
-	changed := false
+	changed, marked := false, ""
 	switch {
 	case in.Claim && !known:
 		err = errors.New("担当する会話を特定できませんでした。CodexかClaudeの会話から実行してください")
@@ -104,13 +105,22 @@ func (s *Server) apiUpdate(w http.ResponseWriter, r *http.Request) {
 			s.statusChanged(set, "")
 		}
 		warning = ""
+	case in.Keep:
+		_, changed, err = s.Store.Keep(id, task.Owner{Label: sess.Label(), Session: sess.Key}, actor)
+	case in.Unkeep:
+		_, changed, err = s.Store.Unkeep(id, sess.Key, actor)
+	case in.Check != "" && before.KeptByOther(sess.Key):
+		err = errors.New(warning)
 	case in.Status == string(task.Doing) && warning != "":
 		// Another conversation is working on it: leave the task as it is.
 	case in.Status != "":
 		var set task.Task
-		if set, changed, err = s.Store.SetStatus(id, task.Status(in.Status), actor, in.Note); err == nil && changed {
+		if set, changed, err = s.Store.FinishRound(id, task.Status(in.Status), actor, in.Note); err == nil && changed {
 			s.statusChanged(set, "")
 		}
+	case in.Check != "":
+		_, marked, err = s.Store.CheckItem(id, in.Check, actor)
+		changed = err == nil
 	case len(in.ResolveMatters) > 0:
 		if warning != "" {
 			err = errors.New(warning)
@@ -122,19 +132,7 @@ func (s *Server) apiUpdate(w http.ResponseWriter, r *http.Request) {
 	case in.Rechecked != "":
 		_, changed, err = s.Store.Rechecked(id, in.Rechecked, in.Text, actor)
 	case in.Field != "":
-		if in.Field == "after_run" {
-			in.Value, err = schedule.ResolveWait(s.Store.Root(), in.Value)
-		}
-		if in.Field == "on_ready" && s.ResolveDestination != nil {
-			if to, parseErr := task.ReadyDestination(in.Value); parseErr != nil {
-				err = parseErr
-			} else if to != "" {
-				_, err = s.ResolveDestination(to)
-			}
-		}
-		if err == nil {
-			_, changed, err = s.Store.SetField(id, in.Field, in.Value, actor)
-		}
+		changed, err = s.setField(id, in.Field, in.Value, actor)
 	case in.Log != "":
 		defer s.floodWrote(id, sess, known, "記録「"+summary(in.Log, 40)+"」", "log\x00"+strings.TrimSpace(in.Log))
 		// A note says who wrote it when a conversation or a name is known.
@@ -144,27 +142,58 @@ func (s *Server) apiUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 		err, changed = s.Store.Log(id, note), true
 	default:
-		err = errors.New("更新する内容に合わせて、status、claim、field、log、recheck、rechecked、resolve_mattersのいずれかを指定してください")
-	}
-	if errors.Is(err, task.ErrNotFound) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
-		return
+		err = errors.New("更新する内容に合わせて、status、claim、keep、unkeep、field、log、check、recheck、rechecked、resolve_mattersのいずれかを指定してください")
 	}
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		writeJSON(w, updateErrorCode(err), map[string]string{"error": err.Error()})
 		return
 	}
 	if changed {
 		s.changed()
 	}
 	t, _ := s.Store.Get(id)
-	out := map[string]any{"task": t, "changed": changed, "warning": warning}
+	out := map[string]any{"task": t, "changed": changed, "warning": warning, "marked": marked}
+	if changed && (in.Claim || in.Status != "") {
+		out["round"] = s.Store.RoundTurn(before, t)
+	}
 	if in.Status == string(task.Waiting) && t.Status == task.Waiting {
 		if advice := s.taskListContext().row(t).WaitingWarning(); advice != "" {
 			out["waiting_warning"] = advice
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) setField(id, field, value, actor string) (bool, error) {
+	var err error
+	if field == "after_run" {
+		if value, err = schedule.ResolveWait(s.Store.Root(), value); err != nil {
+			return false, err
+		}
+	}
+	if field == "on_ready" && s.ResolveDestination != nil {
+		to, err := task.ReadyDestination(value)
+		if err == nil && to != "" {
+			_, err = s.ResolveDestination(to)
+		}
+		if err != nil {
+			return false, err
+		}
+	}
+	_, changed, err := s.Store.SetField(id, field, value, actor)
+	return changed, err
+}
+
+// updateErrorCode lets a command tell a change refused for the body, after
+// which it shows how to write one, from a request that was wrong.
+func updateErrorCode(err error) int {
+	switch {
+	case errors.Is(err, task.ErrNotFound):
+		return http.StatusNotFound
+	case errors.Is(err, task.ErrRoundUnrevised):
+		return http.StatusConflict
+	}
+	return http.StatusBadRequest
 }
 
 // apiWaitingWarnings uses live server conditions even for lint on a read-only copy.

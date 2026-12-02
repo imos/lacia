@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/builtin"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/builtin"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 const (

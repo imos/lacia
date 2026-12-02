@@ -7,8 +7,8 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 const readyReviewSource = "着手条件の見直し"

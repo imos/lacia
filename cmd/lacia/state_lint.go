@@ -8,12 +8,12 @@ import (
 	"slices"
 	"time"
 
-	"github.com/imos/lacia/internal/caller"
-	"github.com/imos/lacia/internal/effect/disk"
-	"github.com/imos/lacia/internal/handover"
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/task"
-	"github.com/imos/lacia/internal/wait"
+	"github.com/imos/lacia-system/internal/caller"
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/handover"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/wait"
 )
 
 // stateLintContext reads only an explicitly selected server state directory.

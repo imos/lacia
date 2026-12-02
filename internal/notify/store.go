@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/imos/lacia/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/effect/disk"
 )
 
 var (

@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/docs/builtin"
-	"github.com/imos/lacia/internal/effect/disk"
+	"github.com/imos/lacia-system/docs/builtin"
+	"github.com/imos/lacia-system/internal/effect/disk"
 )
 
 var files, _ = fs.Sub(builtin.Starter, "starter/files")

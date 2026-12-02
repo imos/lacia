@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/daylog"
-	"github.com/imos/lacia/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/daylog"
+	"github.com/imos/lacia-system/internal/effect/disk"
 )
 
 func jstTime(s string) time.Time {
@@ -106,6 +106,44 @@ func TestBotKeepsWhatWasSaidAndPosted(t *testing.T) {
 	bot.Send(context.Background(), "300", "sched-morning-1", "おはようございます。")
 	if today = readLogOrEmpty(bot.Log, time.Now()); !strings.Contains(today, " レイシア（チャンネル 300） <!-- post:sched-morning-1 -->") {
 		t.Errorf("posts =\n%s", today)
+	}
+}
+
+// A message from the peer profile may name any place of the configured guild
+// that has a message timeline, and nothing else. The message is kept in the
+// log under the name of that place.
+func TestDestinationOfAMessageFromThePeer(t *testing.T) {
+	f := newFake(t)
+	f.channels["100"] = Channel{ID: "100", GuildID: "G", Name: "lacia"}
+	f.channels["200"] = Channel{ID: "200", GuildID: "G", Type: typePublicThread, ParentID: "100", Name: "旅行の相談"}
+	f.channels["303"] = Channel{ID: "303", GuildID: "Other", Name: "elsewhere"}
+	f.channels["304"] = Channel{ID: "304", GuildID: "G", Type: 4, Name: "category"}
+	dir := t.TempDir()
+	bot := New(Config{Token: "the-token", GuildID: "G", Channels: []string{"100"}, State: testDir(t, dir), StateName: "discord.json", api: f.server.URL + "/api"})
+	ctx := context.Background()
+	for channel, want := range map[string]string{"100": "#lacia", "200": "#lacia › 旅行の相談"} {
+		if got, err := bot.Destination(ctx, channel); err != nil || got != want {
+			t.Errorf("Destination(%s) = %q, %v", channel, got, err)
+		}
+	}
+	for channel, reason := range map[string]string{
+		"303": "設定されたサーバーの中の、投稿できるチャンネルではありません", "304": "投稿できるチャンネルではありません",
+		"999": "確かめられませんでした", "general": "1〜20桁の数字のIDで指定してください", "": "1〜20桁の数字のIDで指定してください",
+	} {
+		if got, err := bot.Destination(ctx, channel); err == nil || !strings.Contains(err.Error(), reason) {
+			t.Errorf("Destination(%q) = %q, %v", channel, got, err)
+		}
+	}
+
+	bot.Told(ctx, "200", daylog.Entry{Key: "peer:m-1", At: time.Now(), Who: "仕事モードのレイシアからの伝言", Text: "しおりをお送りください。"}) // no log, nothing kept
+	bot.Log = daylog.Discord(testDir(t, dir), "log")
+	e := daylog.Entry{Key: "peer:m-1", At: jstTime("2026-12-01 10:15"), Who: "仕事モードのレイシアからの伝言", Text: "しおりをお送りください。",
+		Files: []daylog.File{{Name: "shiori.pdf", Type: "application/pdf", Size: 4096}}, Remark: "この場所へ投稿するかどうかは、わたしが決めます。"}
+	bot.Told(ctx, "200", e)
+	bot.Told(ctx, "200", e)
+	const want = "\n## 10:15 仕事モードのレイシアからの伝言（#lacia › 旅行の相談） <!-- peer:m-1 -->\n\n> しおりをお送りください。\n\n添付ファイル: shiori.pdf（application/pdf、4 KiB）\n（この場所へ投稿するかどうかは、わたしが決めます。）\n"
+	if got := readLogOrEmpty(bot.Log, e.At); !strings.Contains(got, want) || strings.Count(got, "peer:m-1") != 1 {
+		t.Errorf("log =\n%s", got)
 	}
 }
 

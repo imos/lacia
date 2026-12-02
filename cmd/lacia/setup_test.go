@@ -11,10 +11,11 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
-	"github.com/imos/lacia/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/effect/disk"
 )
 
 // runChild runs `lacia <args>` in a process of its own, with env, and
@@ -61,7 +62,7 @@ func TestSetupMakesRecords(t *testing.T) {
 	if err != nil {
 		t.Fatalf("setup: %v\n%s", err, out)
 	}
-	records := filepath.Join(home, "tanaka-lacia")
+	records := filepath.Join(home, "lacia")
 	if got := gitOut(t, env, "", "--git-dir", remote, "show", "main:.lacia/config.json"); !strings.Contains(got, `"user": "田中さん"`) {
 		t.Errorf("the pushed config.json:\n%s", got)
 	}
@@ -105,7 +106,7 @@ func TestSetupMakesRecords(t *testing.T) {
 	if n := gitOut(t, env, "", "--git-dir", remote, "rev-list", "--count", "main"); n != "1" {
 		t.Errorf("the repository has %s commits, want 1", n)
 	}
-	if _, err := os.Stat(filepath.Join(otherHome, "tanaka-lacia", "memory", "profile.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(otherHome, "lacia", "memory", "profile.md")); err != nil {
 		t.Errorf("the second machine has no records: %v", err)
 	}
 }
@@ -151,7 +152,7 @@ func TestSetupNamesAgent(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%+v: %v\n%s", c, err, out)
 		}
-		paths, _ := filepath.Glob(filepath.Join(home, "tanaka-lacia", "areas", "personal", "tasks", "*", "T1000-welcome", "task.md"))
+		paths, _ := filepath.Glob(filepath.Join(home, "lacia", "areas", "personal", "tasks", "*", "T1000-welcome", "task.md"))
 		if len(paths) != 1 {
 			t.Fatalf("%+v: T1000 is at %q", c, paths)
 		}
@@ -387,5 +388,34 @@ func TestOpenHome(t *testing.T) {
 	openHome(context.Background(), &out, "127.0.0.1:10148", true)
 	if want := []string{"http://127.0.0.1:10148/"}; !slices.Equal(opened, want) {
 		t.Errorf("the browser was opened at %q, want %q", opened, want)
+	}
+}
+
+// An update replaces the binary of a machine set up before, and runs lacia
+// setup of the new one. Where the server is not registered to start at
+// login, it stays so: the owner declined it, or the machine only uses the
+// commands.
+func TestSetupOfAnUpdateAddsNoAutostart(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("the registration is for macOS")
+	}
+	env, home := setupEnv(t)
+	label := "jp.imoz.lacia.test-" + strconv.Itoa(os.Getpid())
+	env = append(env, "LACIA_LABEL="+label)
+	// Should the registration come back, it must not outlive the test.
+	t.Cleanup(func() {
+		exec.Command("/bin/launchctl", "bootout", "gui/"+strconv.Itoa(os.Getuid())+"/"+label).Run()
+	})
+	remote := filepath.Join(t.TempDir(), "tanaka-lacia.git")
+	gitOut(t, env, "", "init", "--quiet", "--bare", "-b", "main", remote)
+	if out, err := runChild(t, env, "setup", "--repo", remote, "--name", "田中さん", "--agents", "claude", "--no-autostart", "--no-open"); err != nil {
+		t.Fatalf("setup: %v\n%s", err, out)
+	}
+	out, err := runChild(t, env, "setup", "--no-open")
+	if err != nil || !strings.Contains(out, "更新では登録を足さないので、そのままにしました") {
+		t.Fatalf("setup of the update: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(home, "Library", "LaunchAgents", label+".plist")); err == nil {
+		t.Errorf("the update registered the server to start at login:\n%s", out)
 	}
 }

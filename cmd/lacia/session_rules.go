@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/chat"
-	"github.com/imos/lacia/internal/effect/program"
-	"github.com/imos/lacia/internal/rules"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/chat"
+	"github.com/imos/lacia-system/internal/effect/program"
+	"github.com/imos/lacia-system/internal/rules"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // sessionRulesWait bounds how long a conversation waits for the replacement

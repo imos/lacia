@@ -10,12 +10,16 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"path"
+	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/effect/network"
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/daylog"
+	"github.com/imos/lacia-system/internal/discord"
+	"github.com/imos/lacia-system/internal/effect/network"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // Two profiles can be peers. In these comments, the task side is the one
@@ -53,6 +57,12 @@ type Inbox struct {
 	// Discord is where a reply people on the chat should see is also posted, in the
 	// form of Request.ReplyTo. Empty when there is no such place.
 	Discord string
+	// Destination names a Discord channel a message asks to post in, or says
+	// why nothing can be posted there. Nil where Discord is not used.
+	Destination func(ctx context.Context, channel string) (string, error)
+	// Told, when set, keeps a message whose reply may be posted in channel
+	// in the day's log of the chat.
+	Told func(ctx context.Context, channel string, e daylog.Entry)
 }
 
 type message struct {
@@ -61,7 +71,20 @@ type message struct {
 	Text    string `json:"text"`
 	Task    string `json:"task,omitempty"`    // the task on the task side it is about
 	Discord bool   `json:"discord,omitempty"` // post the reply on the chat as well
+	// Channel is a Discord channel where the chat side's Lacia posts if she
+	// decides to. File is a PDF for her to attach where her reply is posted.
+	Channel string       `json:"channel,omitempty"`
+	File    *messageFile `json:"file,omitempty"`
 }
+
+type messageFile struct {
+	Name string `json:"name"`
+	Data []byte `json:"data"`
+}
+
+// messageLimit is the largest body of a message: its text, and one PDF in
+// base64.
+const messageLimit = 1<<20 + (discord.MaxAttachmentBytes+2)/3*4
 
 type messageState struct {
 	ID     string `json:"id"`
@@ -84,7 +107,7 @@ func (s *Server) apiInbox(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in message
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, messageLimit)).Decode(&in); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": invalidJSONMessage})
 		return
 	}
@@ -94,6 +117,11 @@ func (s *Server) apiInbox(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req := request.Request{ID: inboxPrefix + in.ID}
+	if old, ok := s.Requests.Get(req.ID); ok {
+		// Sent again: neither the request nor its file is stored twice.
+		writeJSON(w, http.StatusOK, stateOf(in.ID, old))
+		return
+	}
 	var text strings.Builder
 	switch in.Kind {
 	case FromUser:
@@ -108,21 +136,24 @@ func (s *Server) apiInbox(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "伝言の種類にはuser、notice、statusのどれかを指定してください"})
 		return
 	}
+	var to destination
 	if in.Kind != FromStatus {
+		var err error
+		if to, err = s.destination(r.Context(), in); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		if in.File != nil {
+			if err := s.Store.Records().WriteFile(filepath.Join("local", peerFile(in)), in.File.Data, 0o644); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "添えられたPDFを、記録のlocal/peer/に保存できませんでした。" + err.Error()})
+				return
+			}
+		}
+		req.ReplyTo, req.DiscordChosenReply = to.replyTo, to.chosen
 		if in.Task != "" {
 			text.WriteString(s.peerLabel() + "のタスク" + in.Task + "についての話です。")
 		}
-		replyPlace := "伝言の記録に保存され"
-		if in.Task != "" {
-			replyPlace = task.OwnerName + "のWebのタスク画面に表示され"
-		}
-		if in.Discord && s.Inbox.Discord != "" {
-			req.ReplyTo = s.Inbox.Discord
-			text.WriteString("あなたの返事は、" + replyPlace + "、Discordにも投稿されます。" + s.people() + "が読む文として書いてください。")
-		} else {
-			text.WriteString("あなたの返事は、" + replyPlace + "ます。Discordには投稿されません。")
-		}
-		text.WriteString("\n\n")
+		text.WriteString(s.replyNote(in, to) + "\n\n")
 	}
 	req.Text = text.String() + in.Text
 	saved, created, err := s.Requests.Add(req)
@@ -133,8 +164,94 @@ func (s *Server) apiInbox(w http.ResponseWriter, r *http.Request) {
 	status := http.StatusOK
 	if created {
 		status = http.StatusCreated
+		s.logTold(r.Context(), in, saved, to)
 	}
 	writeJSON(w, status, stateOf(in.ID, saved))
+}
+
+// destination is where the reply to a message may be posted on Discord.
+type destination struct {
+	replyTo string // as Request.ReplyTo; empty when nothing is posted
+	name    string // how people there call a channel the sender chose, e.g. "#general"
+	chosen  bool   // the conversation decides whether anything is posted
+}
+
+// destination settles where the reply to a message may be posted, and
+// refuses what cannot be delivered: a channel Discord does not confirm, or a
+// PDF with nowhere to be attached. The channel of the settings is the
+// owner's choice and is not checked.
+func (s *Server) destination(ctx context.Context, in message) (destination, error) {
+	var to destination
+	switch {
+	case in.Channel != "" && in.Discord:
+		return to, errors.New("返事の投稿先は、--discordと--channelのどちらか一方で指定してください")
+	case in.Channel != "" && s.Inbox.Destination == nil:
+		return to, errors.New(s.label() + "はDiscordを使っていないので、チャンネルを指定した伝言を受け付けられません")
+	case in.Channel != "":
+		name, err := s.Inbox.Destination(ctx, in.Channel)
+		if err != nil {
+			return to, err
+		}
+		to = destination{"discord:" + in.Channel, name, true}
+	case in.Discord:
+		to.replyTo = s.Inbox.Discord
+	}
+	if in.File == nil {
+		return to, nil
+	}
+	if to.replyTo == "" {
+		return to, errors.New("PDFを添えられるのは、返事をDiscordに投稿できる伝言だけです。--discordか--channelを指定してください。" + s.label() + "がDiscordを使っていないときは、添えられません")
+	}
+	return to, discord.CheckPDF(in.File.Name, in.File.Data)
+}
+
+// peerFile is where the PDF of a message is kept, below local/ of the
+// records: the place `lacia discord attach` reads from.
+func peerFile(in message) string { return path.Join("peer", in.ID, in.File.Name) }
+
+// replyNote tells the conversation where its reply goes and, with a PDF,
+// where the file is and how to attach it. How to post in a channel the
+// sender chose, and when to ask back instead, is in request.Prompt.
+func (s *Server) replyNote(in message, to destination) string {
+	note := "あなたの返事は、伝言の記録に保存され"
+	if in.Task != "" {
+		note = "あなたの返事は、" + task.OwnerName + "のWebのタスク画面に表示され"
+	}
+	switch {
+	case to.chosen:
+		note += "ます。Discordの" + to.name + "（チャンネルのID " + in.Channel + "）へは、あなたが投稿すると決めた文だけが投稿されます。投稿する文は、" + s.people() + "が読む文として書いてください。"
+	case to.replyTo != "":
+		note += "、Discordにも投稿されます。" + s.people() + "が読む文として書いてください。"
+	default:
+		note += "ます。Discordには投稿されません。"
+	}
+	if in.File != nil {
+		note += "\nこの伝言には、PDFが添えられています。記録の`local/" + peerFile(in) + "`に置きました。投稿に添えるときは、`lacia discord attach --request " + inboxPrefix + in.ID + " --file " + peerFile(in) + "`を実行してください。返事と同じチャンネルへ添付されます。"
+	}
+	return note
+}
+
+// logTold keeps a message whose reply may be posted on Discord in the day's
+// log, beside what is said there: someone who read the post may answer after
+// the conversation was compacted. Looking up the channel's name must not
+// hold the sender's server for long.
+func (s *Server) logTold(ctx context.Context, in message, saved request.Request, to destination) {
+	if s.Inbox.Told == nil || to.replyTo == "" {
+		return
+	}
+	e := daylog.Entry{Key: "peer:" + in.ID, At: s.Now(), Who: saved.From + "からの伝言", Text: in.Text, Remark: "返事は、この場所に投稿されます。"}
+	if saved.From == "" {
+		e.Who = task.OwnerName + "からの伝言"
+	}
+	if to.chosen {
+		e.Remark = "この場所へ投稿するかどうかは、わたしが決めます。投稿した文は、別の項目に残ります。"
+	}
+	if in.File != nil {
+		e.Files = []daylog.File{{Name: in.File.Name, Type: "application/pdf", Size: int64(len(in.File.Data))}}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	s.Inbox.Told(ctx, strings.TrimPrefix(to.replyTo, "discord:"), e)
 }
 
 // apiInboxStatus tells the task side's server how far a message has come.
@@ -197,10 +314,16 @@ func (s *Server) apiReply(w http.ResponseWriter, r *http.Request) {
 // call sends JSON and decodes the reply. Errors read as sentences, since
 // they are shown on the page.
 func call(ctx context.Context, client *http.Client, method, target string, in, out any) error {
+	return callWithin(ctx, 10*time.Second, client, method, target, in, out)
+}
+
+// callWithin is call with another limit, for a message that carries a file
+// or makes the chat side's server ask Discord before it answers.
+func callWithin(ctx context.Context, limit time.Duration, client *http.Client, method, target string, in, out any) error {
 	if client == nil {
 		client = network.Server(0)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	var body io.Reader
 	if in != nil {
@@ -251,8 +374,14 @@ func (s *Server) tell(ctx context.Context, m message) (request.Request, error) {
 	if m.Kind == FromLacia {
 		rec.Source, rec.From = s.label()+"から"+s.peerLabel()+"へ", s.label()+"のレイシア"
 	}
-	if m.Discord {
+	switch {
+	case m.Channel != "":
+		rec.Source += "（Discordのチャンネル" + m.Channel + "へ投稿するかは、" + s.peerLabel() + "のレイシアが決めます）"
+	case m.Discord:
 		rec.Source += "（返事はDiscordにも）"
+	}
+	if m.File != nil {
+		rec.Source += "（" + m.File.Name + "を添付）"
 	}
 	if m.Task != "" {
 		t, err := s.Store.Get(m.Task)
@@ -265,8 +394,12 @@ func (s *Server) tell(ctx context.Context, m message) (request.Request, error) {
 	if err != nil {
 		return request.Request{}, err
 	}
+	limit := 10 * time.Second
+	if m.Channel != "" || m.File != nil {
+		limit = time.Minute
+	}
 	var got messageState
-	if err := call(ctx, s.Peer.Client, http.MethodPost, s.Peer.URL+"/api/inbox", m, &got); err != nil {
+	if err := callWithin(ctx, limit, s.Peer.Client, http.MethodPost, s.Peer.URL+"/api/inbox", m, &got); err != nil {
 		err = fmt.Errorf("%sへ届けられませんでした。%w", s.peerLabel(), err)
 		rec, _ = s.Peer.Sent.Resolve(rec.ID, request.Failed, "", err.Error(), false)
 		return rec, err
@@ -341,7 +474,7 @@ func (s *Server) tellPeer(w http.ResponseWriter, r *http.Request) {
 // she sends is always marked as hers, never as the user's.
 func (s *Server) apiTellPeer(w http.ResponseWriter, r *http.Request) {
 	var in message
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, messageLimit)).Decode(&in); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": invalidJSONMessage})
 		return
 	}

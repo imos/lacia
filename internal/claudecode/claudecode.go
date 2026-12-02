@@ -17,9 +17,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/imos/lacia/internal/effect/disk"
-	"github.com/imos/lacia/internal/effect/program"
-	"github.com/imos/lacia/internal/rules"
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/effect/program"
+	"github.com/imos/lacia-system/internal/rules"
 )
 
 // Note is added to the instructions of a conversation run this way. The
@@ -50,7 +50,8 @@ type Config struct {
 	Permission string
 	Model      string
 	// Ephemeral starts a new conversation on every run.
-	Ephemeral bool
+	Ephemeral  bool
+	ReviewOnly bool // answer without tools
 }
 
 // Runner sends requests to one conversation, one at a time.
@@ -134,7 +135,13 @@ func (r *Runner) Run(ctx context.Context, text string) (reply, turn string, err 
 
 func (r *Runner) args(session, instructions string) []string {
 	args := append([]string{}, r.cfg.Command[1:]...)
-	args = append(args, "-p", "--output-format", "json", "--permission-mode", r.cfg.Permission, "--allowedTools", "Bash(lacia:*)")
+	args = append(args, "-p", "--output-format", "json")
+	if r.cfg.ReviewOnly {
+		args = append(args, "--permission-mode", "dontAsk", "--safe-mode", "--restricted", "--no-session-persistence",
+			"--strict-mcp-config", "--disallowedTools", "mcp__*", "--tools", "")
+	} else {
+		args = append(args, "--permission-mode", r.cfg.Permission, "--allowedTools", "Bash(lacia:*)")
+	}
 	if instructions != "" {
 		args = append(args, "--append-system-prompt", instructions)
 	}

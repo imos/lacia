@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/builtin"
-	"github.com/imos/lacia/internal/rules"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/builtin"
+	"github.com/imos/lacia-system/internal/rules"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // timings replace one another as a whole: a time of the records must not mix
@@ -275,16 +275,21 @@ func (d Definition) Text(version string, now time.Time) string {
 	case d.ID == task.NightRoutineID:
 		fmt.Fprintf(&b, "記録の置き場所　%s/\n", filepath.ToSlash(filepath.Join(task.RoutineBase(task.SystemArea), d.ID)))
 	}
+	body := "会話へ渡す本文"
+	if d.Builtin {
+		// The server does this work itself: the text is for a reader.
+		body = "サーバーが自分で実行します。会話は起動しません。本文は、することの説明です"
+	}
 	if d.Base == "" {
-		fmt.Fprintf(&b, "\n会話へ渡す本文\n\n%s\n", d.Prompt)
+		fmt.Fprintf(&b, "\n%s\n\n%s\n", body, d.Prompt)
 		if d.unused != "" {
 			fmt.Fprintf(&b, "\n使っていない本体の定義\n\n%s", d.unused)
 		}
 		return b.String()
 	}
-	fmt.Fprintf(&b, "\n会話へ渡す本文（本体の分）\n\n%s\n", d.Base)
+	fmt.Fprintf(&b, "\n%s（本体の分）\n\n%s\n", body, d.Base)
 	if d.Added != "" {
-		fmt.Fprintf(&b, "\n会話へ渡す本文（記録で足した分）\n\n%s\n", d.Added)
+		fmt.Fprintf(&b, "\n%s（記録で足した分）\n\n%s\n", body, d.Added)
 	}
 	return b.String()
 }

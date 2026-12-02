@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/project"
-	"github.com/imos/lacia/internal/schedule"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/project"
+	"github.com/imos/lacia-system/internal/schedule"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // projectBlock is a project on the home page: its next task as a row like

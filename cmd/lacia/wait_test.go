@@ -10,7 +10,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/imos/lacia/internal/caller"
+	"github.com/imos/lacia-system/internal/caller"
 )
 
 // fakeKubectl writes a script that prints the given output.

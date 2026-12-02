@@ -1,15 +1,15 @@
 package web
 
 import (
-	"github.com/imos/lacia/internal/testrecords"
+	"github.com/imos/lacia-system/internal/testrecords"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/imos/lacia/internal/schedule"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/schedule"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // A definition left in schedules/ does not run; the list, the trouble

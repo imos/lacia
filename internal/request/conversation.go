@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // Chat is the ReplyTo of the chat on the owner's pages. What is said there is
@@ -22,17 +22,23 @@ const Scheduled = "あらかじめ決めた条件"
 // delivery after it is saved.
 func Posts(replyTo string) bool { return replyTo != "" && replyTo != Chat }
 
+// replyMark, alone on a line, opens the part of a reply that is posted, for
+// a request whose conversation decides whether to post.
+const replyMark = "[discord-reply]"
+
 // Posted is what a finished request says where its reply goes, or "" when it
 // stays silent: a notice with nothing to report, or one that failed. A person
 // always gets an answer, including when something went wrong.
 func (r Request) Posted() string {
 	text := strings.TrimSpace(r.Reply)
-	if r.DiscordReviewReply {
+	if r.DiscordReviewReply || r.DiscordChosenReply {
 		if r.Status != Done {
 			return ""
 		}
-		reply, ok := strings.CutPrefix(text, "[discord-reply]\n")
-		if !ok || strings.HasPrefix(strings.TrimSpace(reply), "[discord-") {
+		// A review answers with the mark on its first line. A chosen reply
+		// may say something to the sender alone before the mark.
+		before, reply, ok := strings.Cut("\n"+text, "\n"+replyMark+"\n")
+		if !ok || r.DiscordReviewReply && before != "" || strings.HasPrefix(strings.TrimSpace(reply), "[discord-") {
 			return ""
 		}
 		return strings.TrimSpace(reply)

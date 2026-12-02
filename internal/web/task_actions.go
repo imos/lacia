@@ -10,9 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/imos/lacia/internal/handover"
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/handover"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 func (s *Server) setStatus(w http.ResponseWriter, r *http.Request) {
@@ -83,6 +83,22 @@ func undoView(t task.Task, lines []task.Line, operation string, home bool) *comp
 		return &completionUndo{ID: t.ID, From: taskListLabel(from), Operation: operation, Home: home}
 	}
 	return nil
+}
+
+// unkeep ends the keeping of a task from its page, for a conversation that
+// is gone or no longer in charge.
+func (s *Server) unkeep(w http.ResponseWriter, r *http.Request) {
+	t, changed, err := s.Store.Unkeep(r.PathValue("id"), "", "Web")
+	if err != nil {
+		s.fail(w, http.StatusNotFound, "タスクが見つかりませんでした。")
+		return
+	}
+	message := t.ID + "には、受け持ちの会話がありません。"
+	if changed {
+		s.changed()
+		message = t.ID + "の受け持ちを外しました。"
+	}
+	http.Redirect(w, r, "/tasks/"+t.ID+"?flash="+url.QueryEscape(message), http.StatusSeeOther)
 }
 
 // upload saves files chosen in the browser into the task's files/ or
@@ -188,6 +204,10 @@ func (s *Server) apiWriteDoc(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	before, _ := s.Store.Get(id)
+	if known && before.KeptByOther(sess.Key) {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": before.TakenNotice(sess.Key)})
+		return
+	}
 	t, err := s.Store.WriteDoc(id, name, string(data), actorFor(r.URL.Query().Get("actor"), sess, known))
 	switch {
 	case errors.Is(err, task.ErrNotFound):
@@ -203,9 +223,7 @@ func (s *Server) apiWriteDoc(w http.ResponseWriter, r *http.Request) {
 	advice := []string{}
 	switch name {
 	case task.TaskFile:
-		for _, warn := range append(task.Check(t, s.Store.Files(t)), task.Lint(t.Body)...) {
-			advice = append(advice, warn.String())
-		}
+		advice = append(advice, task.SaveAdvice(before.Body, t, s.Store.Files(t))...)
 	case task.NotesFile:
 		for _, warn := range task.LintDocument("notes", string(data)) {
 			advice = append(advice, warn.String())

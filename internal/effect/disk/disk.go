@@ -141,6 +141,16 @@ func (d *Dir) CreateNewSync(name string, data []byte, perm os.FileMode) error {
 	return d.fail("write", name, err)
 }
 
+// CreateNewAtomic publishes a complete file without replacing an existing one.
+func (d *Dir) CreateNewAtomic(name string, data []byte, perm os.FileMode) error {
+	tmp := filepath.Join(filepath.Dir(name), ".lacia-new-"+rand.Text())
+	if err := d.CreateNewSync(tmp, data, perm); err != nil {
+		return err
+	}
+	defer d.Remove(tmp)
+	return d.fail("link", name, d.root.Link(tmp, name))
+}
+
 func (d *Dir) Append(name string, data []byte, perm os.FileMode) error {
 	return d.fail("write", name, d.copyTo(name, bytes.NewReader(data), appendFlag, perm, false))
 }

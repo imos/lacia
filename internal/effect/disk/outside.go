@@ -184,3 +184,18 @@ func LinkLoginGit(target, path string) error {
 	defer d.Close()
 	return d.fail("link", filepath.Base(path), d.root.Symlink(target, filepath.Base(path)))
 }
+
+// OpenWorkKubeConfig opens the existing, standard Mac kubeconfig directory.
+// The caller uses the regular file config and cooperates with its config.lock.
+func OpenWorkKubeConfig() (*Dir, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	path := filepath.Join(home, ".kube")
+	info, err := os.Lstat(path)
+	if err != nil || !info.IsDir() {
+		return nil, fmt.Errorf("MacのKubernetes設定ディレクトリーを開けませんでした")
+	}
+	return open(path, 0o700)
+}

@@ -6,7 +6,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/imos/lacia"
+	"github.com/imos/lacia-system"
 	"github.com/yuin/goldmark/parser"
 )
 

@@ -63,11 +63,11 @@
 
 <section class="definition">
 <h2 id="definition">定義</h2>
-<p>{{if .Err}}{{.Err}}{{else}}{{.When}}に、{{if eq .ID "S0001"}}夜の処理専用の会話{{else if .Side}}定期処理用の会話{{else}}窓口の会話{{end}}で実行する設定です。{{if .To}}宛先は<code>{{.To}}</code>です。{{end}}{{if not .Enabled}}設定はオフです。{{end}}{{end}}{{if .DefinitionURL}} <a href="{{.DefinitionURL}}">定義を開く</a>{{end}}</p>
+<p>{{if .Err}}{{.Err}}{{else if .Builtin}}{{.When}}に、サーバーが自分で実行する設定です。会話は起動しません。{{else}}{{.When}}に、{{if eq .ID "S0001"}}夜の処理専用の会話{{else if .Side}}定期処理用の会話{{else}}窓口の会話{{end}}で実行する設定です。{{if .To}}宛先は<code>{{.To}}</code>です。{{end}}{{if not .Enabled}}設定はオフです。{{end}}{{end}}{{if .DefinitionURL}} <a href="{{.DefinitionURL}}">定義を開く</a>{{end}}</p>
 {{if .Definition.Layered}}<p>{{.Source}}。</p>
 <table class="tasks"><thead><tr><th>項目</th><th>値</th><th>出どころ</th></tr></thead><tbody>{{range .Definition.Settings}}<tr><td><code>{{.Key}}</code></td><td>{{.Value}}</td><td>{{.Source}}</td></tr>{{end}}</tbody></table>
 {{if .Definition.Note}}<p>{{.Definition.Note}}</p>{{end}}
-<p>会話へ渡す本文です。{{if .Definition.Added}}「この記録で足すこと」からが記録の分で、その前は本体の分です。{{else}}すべて本体の分です。{{end}}</p>{{else if .Source}}<p>{{.Source}}。</p>{{end}}
+<p>{{if .Builtin}}することの説明です。{{else}}会話へ渡す本文です。{{end}}{{if .Definition.Added}}「この記録で足すこと」からが記録の分で、その前は本体の分です。{{else}}すべて本体の分です。{{end}}</p>{{else if .Source}}<p>{{.Source}}。</p>{{end}}
 <div class="markdown routine-prompt">{{.PromptHTML}}</div>
 </section>
 

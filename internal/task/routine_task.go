@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/builtin"
+	"github.com/imos/lacia-system/internal/builtin"
 )
 
 // A routine may keep a task of its own: task.md in the routine's directory

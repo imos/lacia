@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/notify"
+	"github.com/imos/lacia-system/internal/notify"
 
-	"github.com/imos/lacia/internal/routine"
+	"github.com/imos/lacia-system/internal/routine"
 )
 
 func TestStructuredCheckResults(t *testing.T) {

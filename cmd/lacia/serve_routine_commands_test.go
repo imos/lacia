@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/gcal"
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/schedule"
-	"github.com/imos/lacia/internal/task"
-	"github.com/imos/lacia/internal/web"
+	"github.com/imos/lacia-system/internal/gcal"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/schedule"
+	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/web"
 )
 
 func TestRoutineCommandOnlyRunsWhenTheMachineBindsItsIDAndDestination(t *testing.T) {

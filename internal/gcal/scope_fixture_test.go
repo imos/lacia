@@ -1,6 +1,6 @@
 package gcal
 
-import "github.com/imos/lacia/internal/calendar"
+import "github.com/imos/lacia-system/internal/calendar"
 
 // The tests use the made-up calendars below. The binary carries
 // none; a server is told its calendars with --calendars.

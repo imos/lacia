@@ -3,6 +3,8 @@ package discord
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"regexp"
@@ -11,10 +13,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imos/lacia/internal/chat"
-	"github.com/imos/lacia/internal/daylog"
-	"github.com/imos/lacia/internal/effect/disk"
-	"github.com/imos/lacia/internal/effect/network"
+	"github.com/imos/lacia-system/internal/chat"
+	"github.com/imos/lacia-system/internal/daylog"
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/effect/network"
 )
 
 // Config says which messages count as requests.
@@ -406,6 +408,13 @@ func (b *Bot) heard(ctx context.Context, m Message, who Member) {
 	b.record(e)
 }
 
+// Told keeps, beside what is said on Discord, a message from the peer profile
+// whose reply may be posted in channel.
+func (b *Bot) Told(ctx context.Context, channel string, e daylog.Entry) {
+	e.Place = b.place(ctx, channel)
+	b.record(e)
+}
+
 // record never fails the caller: a message is answered whether or not it
 // could be written down.
 func (b *Bot) record(e daylog.Entry) {
@@ -426,12 +435,37 @@ func (b *Bot) place(ctx context.Context, id string) string {
 	if err != nil || c.Name == "" {
 		return "チャンネル " + id
 	}
+	return b.name(ctx, c)
+}
+
+func (b *Bot) name(ctx context.Context, c Channel) string {
 	if c.isThread() && c.ParentID != "" {
 		if parent, err := b.lookup(ctx, c.ParentID); err == nil && parent.Name != "" {
 			return "#" + parent.Name + " › " + c.Name
 		}
 	}
 	return "#" + c.Name
+}
+
+// Destination names a channel or thread that a message from the peer profile
+// asks to post in, or says why nothing can be posted there. Only a place of
+// the configured guild with a message timeline passes. Whether the bot may
+// write there is not known until it posts.
+func (b *Bot) Destination(ctx context.Context, channel string) (string, error) {
+	if !snowflake.MatchString(channel) {
+		return "", errors.New("Discordのチャンネルは、1〜20桁の数字のIDで指定してください")
+	}
+	c, err := b.lookup(ctx, channel)
+	if err != nil {
+		return "", fmt.Errorf("Discordのチャンネル%sを確かめられませんでした。IDが正しいかと、Botがそのチャンネルを見られるかを確かめてください（%w）", channel, err)
+	}
+	if c.ID != channel || c.GuildID != b.cfg.GuildID || !c.acceptsMessages() {
+		return "", errors.New("Discordのチャンネル" + channel + "は、設定されたサーバーの中の、投稿できるチャンネルではありません")
+	}
+	if c.Name == "" {
+		return "チャンネル " + channel, nil
+	}
+	return b.name(ctx, c), nil
 }
 
 func (b *Bot) reactUnlessReview(ctx context.Context, m Message, emoji string, review bool) error {

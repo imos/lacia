@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/task"
-	"github.com/imos/lacia/internal/testrecords"
+	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/testrecords"
 )
 
 func TestRenderListsClosingBelowReview(t *testing.T) {

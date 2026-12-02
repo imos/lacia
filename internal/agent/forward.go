@@ -5,15 +5,13 @@ package agent
 import (
 	"bufio"
 	"context"
-	"errors"
-	"fmt"
 	"net"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/imos/lacia/internal/effect/program"
+	"github.com/imos/lacia-system/internal/effect/program"
 )
 
 // Forward opens a connection when the local environment is configured to
@@ -27,10 +25,10 @@ type Forward struct {
 	LocalPort  int
 	RemotePort int
 
-	mu   sync.Mutex
-	cmd  *program.Cmd
-	done chan struct{}
-	last string // last line kubectl printed, for the log
+	mu      sync.Mutex
+	cmd     *program.Cmd
+	done    chan struct{}
+	failure ConnectionFailure
 }
 
 // Start launches kubectl and waits until it reports that it is forwarding.
@@ -38,53 +36,55 @@ func (f *Forward) Start(ctx context.Context) error {
 	// Refuse to talk to whatever else may already be listening on the port.
 	probe, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(f.LocalPort))
 	if err != nil {
-		return fmt.Errorf("ポート%dはすでに使われています", f.LocalPort)
+		return Configuration
 	}
 	probe.Close()
 	cmd := program.Kubectl(f.Kubectl).Command(context.Background(), "--context", f.Context, "-n", f.Namespace, "port-forward", "--address", "127.0.0.1",
 		f.Target, strconv.Itoa(f.LocalPort)+":"+strconv.Itoa(f.RemotePort))
 	out, err := cmd.StdoutPipe()
 	if err != nil {
-		return err
+		return Configuration
 	}
 	cmd.Stderr = cmd.Stdout
 	if err := cmd.Start(); err != nil {
-		return err
+		return Configuration
 	}
-	ready := make(chan bool, 1)
+	ready := make(chan struct{}, 1)
 	done := make(chan struct{})
+	f.mu.Lock()
+	f.cmd, f.done, f.failure = cmd, done, Unknown
+	f.mu.Unlock()
 	go func() {
+		defer close(done)
 		scanner := bufio.NewScanner(out)
-		first := true
 		for scanner.Scan() {
 			line := scanner.Text()
-			f.mu.Lock()
-			f.last = line
-			f.mu.Unlock()
-			if first {
-				first = false
-				ready <- strings.HasPrefix(line, "Forwarding from 127.0.0.1:")
+			if strings.HasPrefix(line, "Forwarding from 127.0.0.1:") {
+				select {
+				case ready <- struct{}{}:
+				default:
+				}
+			}
+			if reason := ClassifyKubectlOutput(line); reason != Unknown {
+				f.mu.Lock()
+				if f.failure == Unknown || reason == RefreshRejected {
+					f.failure = reason
+				}
+				f.mu.Unlock()
 			}
 		}
-		if first {
-			ready <- false
-		}
 		cmd.Wait()
-		close(done)
 	}()
-	f.mu.Lock()
-	f.cmd, f.done = cmd, done
-	f.mu.Unlock()
 	select {
-	case ok := <-ready:
-		if !ok {
-			f.Stop()
-			return errors.New("kubectl port-forwardを始められませんでした: " + f.Last())
-		}
+	case <-ready:
 		return nil
+	case <-done:
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.failure
 	case <-time.After(20 * time.Second):
 		f.Stop()
-		return errors.New("kubectl port-forwardが20秒たっても始まりませんでした")
+		return Network
 	case <-ctx.Done():
 		f.Stop()
 		return ctx.Err()
@@ -104,13 +104,6 @@ func (f *Forward) Alive() bool {
 	default:
 		return true
 	}
-}
-
-// Last returns the last line kubectl printed.
-func (f *Forward) Last() string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.last
 }
 
 // Stop ends kubectl and waits for it.

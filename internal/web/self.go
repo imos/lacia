@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/self"
+	"github.com/imos/lacia-system/internal/self"
 
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 type selfData struct {

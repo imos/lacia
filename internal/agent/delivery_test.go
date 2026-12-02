@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/handover"
+	"github.com/imos/lacia-system/internal/handover"
 )
 
 func TestDedicatedHandoverRecoversItsReservationAfterRestart(t *testing.T) {

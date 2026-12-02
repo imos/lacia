@@ -16,13 +16,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/imos/lacia/docs/builtin"
-	"github.com/imos/lacia/internal/chat"
-	"github.com/imos/lacia/internal/effect/disk"
-	"github.com/imos/lacia/internal/effect/network"
-	"github.com/imos/lacia/internal/effect/program"
-	"github.com/imos/lacia/internal/rules"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/docs/builtin"
+	"github.com/imos/lacia-system/internal/chat"
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/effect/network"
+	"github.com/imos/lacia-system/internal/effect/program"
+	"github.com/imos/lacia-system/internal/rules"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // Instructions is what the conversation is told about its role. The owner's
@@ -56,7 +56,8 @@ type Config struct {
 	Sandbox     string    // Codex sandbox mode; empty keeps Codex's default
 	Threads     int       // main conversation plus sub-agents
 	DisabledApp string    // an app reserved for a server-side tool
-	Ephemeral   bool      // do not keep the conversation (for tests)
+	Ephemeral   bool      // do not keep the conversation
+	ReviewOnly  bool      // classify a message without operation tools
 	// Instructions overrides the embedded text.
 	Instructions        string
 	CurrentInstructions func(context.Context) (string, rules.Revision)
@@ -209,7 +210,17 @@ func (b *Bridge) connectLocked(ctx context.Context) error {
 	if !network.Listening(b.socket()) {
 		b.socketDir.Remove(socketName)
 		args := WithMemoryDefaults(append(append([]string{}, b.cfg.Command[1:]...), "app-server"))
-		args = append(args, "--enable", "multi_agent", "--disable", "wake_on_agent_messages", "--listen", "unix://"+b.socket())
+		if b.cfg.ReviewOnly {
+			for _, feature := range []string{"apps", "plugins", "image_generation", "multi_agent", "multi_agent_v2",
+				"goals", "browser_use", "browser_use_external", "computer_use", "tool_suggest", "hooks", "shell_tool", "shell_snapshot"} {
+				args = append(args, "--disable", feature)
+			}
+			args = append(args, "-c", `web_search="disabled"`, "-c", "project_doc_max_bytes=0", "-c", "notify=[]",
+				"-c", `shell_environment_policy.inherit="core"`)
+		} else {
+			args = append(args, "--enable", "multi_agent", "--disable", "wake_on_agent_messages")
+		}
+		args = append(args, "--listen", "unix://"+b.socket())
 		cmd := program.Codex(b.cfg.Command[0]).Command(context.Background(), args...)
 		cmd.Dir = b.cfg.Workspace
 		cmd.Env = append(os.Environ(), b.cfg.Env...)
@@ -257,6 +268,14 @@ func (b *Bridge) connectLocked(ctx context.Context) error {
 		"agents.max_threads":              b.cfg.Threads,
 		"features.wake_on_agent_messages": false,
 	}
+	if b.cfg.ReviewOnly {
+		mcp, err := disabledMCP(ctx, c, b.cfg.Workspace)
+		if err != nil {
+			c.close()
+			return err
+		}
+		config["mcp_servers"] = mcp
+	}
 	if b.cfg.DisabledApp != "" {
 		config["apps"] = map[string]any{b.cfg.DisabledApp: map[string]bool{"enabled": false}}
 	}
@@ -278,10 +297,12 @@ func (b *Bridge) connectLocked(ctx context.Context) error {
 	if b.cfg.Effort != "" {
 		config["model_reasoning_effort"] = b.cfg.Effort
 	}
-	if b.cfg.Sandbox != "" {
+	if b.cfg.ReviewOnly {
+		params["sandbox"] = "read-only"
+	} else if b.cfg.Sandbox != "" {
 		params["sandbox"] = b.cfg.Sandbox
 	}
-	if OpensNetwork(Home(b.codexHome(), os.Getenv), []string{b.cfg.Sandbox}) {
+	if !b.cfg.ReviewOnly && OpensNetwork(Home(b.codexHome(), os.Getenv), []string{b.cfg.Sandbox}) {
 		config[NetworkSetting] = true
 	}
 	var started struct {
@@ -309,6 +330,12 @@ func (b *Bridge) connectLocked(ctx context.Context) error {
 	if err != nil {
 		c.close()
 		return err
+	}
+	if b.cfg.ReviewOnly {
+		if err := checkReviewMCP(ctx, c, started.Thread.ID); err != nil {
+			c.close()
+			return err
+		}
 	}
 	if !b.cfg.Ephemeral {
 		known.ThreadID, known.Rules = started.Thread.ID, ruleVersion

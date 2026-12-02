@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/caller"
-	"github.com/imos/lacia/internal/routine"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/caller"
+	"github.com/imos/lacia-system/internal/routine"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // setupAreaRoutine makes a repository of format 2 with two routines in the

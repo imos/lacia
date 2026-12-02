@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imos/lacia/internal/effect/disk"
-	"github.com/imos/lacia/internal/routine"
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/routine"
 )
 
 const (
@@ -415,6 +415,14 @@ func (d *Dispatch) Start(device, id, claim string, now time.Time) error {
 	})
 }
 func (d *Dispatch) Finish(device, id, claim string, res Result, unknown bool) error {
+	return d.finish(device, id, claim, res, unknown, nil)
+}
+
+func (d *Dispatch) FinishWorker(device, id string, result FinishRequest) error {
+	return d.finish(device, id, result.Claim, result.Result, result.Unknown, result.LocalReport)
+}
+
+func (d *Dispatch) finish(device, id, claim string, res Result, unknown bool, local *routine.Result) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	e, ok := d.data.Executions[id]
@@ -429,6 +437,15 @@ func (d *Dispatch) Finish(device, id, claim string, res Result, unknown bool) er
 	}
 	if e.Status != Executing || !res.Settled || res.Finished.IsZero() {
 		return errors.New("予約の終了を記録するには、実行中の回に結果と終了時刻を指定してください")
+	}
+	if local != nil {
+		if unknown || res.Failed || !IsLocalClusterCheck(e) || !localClusterTimes(e, res) ||
+			len(local.Matters)+len(local.Handoffs)+len(local.Resolved) != 0 || local.Reference != "" || len(local.Summary) > 1024 ||
+			e.Job.NormalizeCoverage(local) != nil || local.RequireScopes(e.Job.CheckScopes) != nil || local.CheckStatus == "" {
+			return ErrRoutineReport
+		}
+		local.RunID = id
+		e.Report, e.Started = local, res.Started
 	}
 	return d.update(func() {
 		e.Status = Completed

@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/imos/lacia/internal/discord"
+	"github.com/imos/lacia-system/internal/discord"
 )
 
 // MemberControl lets the conversation see who the members on

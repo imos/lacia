@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/imos/lacia/internal/discord"
+	"github.com/imos/lacia-system/internal/discord"
 )
 
 // runDiscord delivers approved PDF attachments, shows the members, and

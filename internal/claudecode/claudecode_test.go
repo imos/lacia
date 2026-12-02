@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imos/lacia/internal/effect/disk"
-	"github.com/imos/lacia/internal/rules"
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/rules"
 )
 
 // fake writes a stand-in for the claude command. It records its arguments

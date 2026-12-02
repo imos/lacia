@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/effect/disk"
 )
 
 func at(s string) time.Time {

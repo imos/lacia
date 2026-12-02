@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/handover"
-	"github.com/imos/lacia/internal/task"
-	"github.com/imos/lacia/internal/wait"
+	"github.com/imos/lacia-system/internal/handover"
+	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/wait"
 )
 
 func TestWaitOutboxRecoversBothSaveBoundaries(t *testing.T) {

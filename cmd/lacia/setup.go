@@ -12,17 +12,18 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/imos/lacia/internal/caller"
-	"github.com/imos/lacia/internal/effect/disk"
-	"github.com/imos/lacia/internal/effect/program"
-	"github.com/imos/lacia/internal/home"
-	"github.com/imos/lacia/internal/schedule"
+	"github.com/imos/lacia-system/internal/caller"
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/effect/program"
+	"github.com/imos/lacia-system/internal/home"
+	"github.com/imos/lacia-system/internal/schedule"
 )
 
 // setupOptions are what lacia setup is told on the command line or asks.
 type setupOptions struct {
 	repo, dir, name, addr  string
 	clientID, clientSecret string
+	githubOrg              string
 	agents                 string
 	autostart, open        bool
 	notifier               bool
@@ -144,12 +145,13 @@ func parseSetup(args []string) (setupOptions, error) {
 	fs := commandFlags("setup")
 	o := setupOptions{}
 	fs.StringVar(&o.repo, "repo", "", "記録のリポジトリーのURLです。GitHubで作った、空の非公開のリポジトリーを指定します")
-	fs.StringVar(&o.dir, "dir", "", "記録を置く場所です。省くと、ホームの下の、リポジトリーと同じ名前のフォルダーに置きます")
+	fs.StringVar(&o.dir, "dir", "", "記録を置く場所です。省くと、ホームの下のlaciaに置きます。そこに別のものがあれば、リポジトリーと同じ名前のフォルダーをすすめます")
 	fs.StringVar(&o.name, "name", "", "わたしに呼んでほしい名前です（例：田中さん）。新しい記録のときだけ使います")
 	fs.StringVar(&o.agents, "agents", "", "使う会話の道具です。recommended（おすすめ）、claude、codexのどれかを指定します。省くと、両方が入っているときだけ尋ねます。新しく書く端末の設定に入れます")
 	fs.StringVar(&o.addr, "addr", "", "サーバーが待ち受けるアドレスです。新しく書く端末の設定に入れます。省くと127.0.0.1:10148になります")
 	fs.StringVar(&o.clientID, "google-client-id", os.Getenv("LACIA_GOOGLE_CLIENT_ID"), "予定の連携に使うOAuthクライアントのIDです。環境変数LACIA_GOOGLE_CLIENT_IDでも渡せます")
 	fs.StringVar(&o.clientSecret, "google-client-secret", os.Getenv("LACIA_GOOGLE_CLIENT_SECRET"), "OAuthクライアントのシークレットです。環境変数LACIA_GOOGLE_CLIENT_SECRETでも渡せます")
+	fs.StringVar(&o.githubOrg, "github-org", os.Getenv("LACIA_GITHUB_ORG"), "記録のリポジトリーを作るGitHubの組織です。指定すると、<組織>/<ユーザー名>-lacia-recordsをすすめます。環境変数LACIA_GITHUB_ORGでも渡せます")
 	noAutostart := fs.Bool("no-autostart", false, "ログインのときにサーバーを起動する登録をしません。登録があれば外します")
 	noOpen := fs.Bool("no-open", false, "終わったあとに、わたしとの会話を始めず、ブラウザーも開きません")
 	fs.BoolVar(&o.notifier, "notifier", false, "Macの通知アプリも入れます")
@@ -164,6 +166,9 @@ func parseSetup(args []string) (setupOptions, error) {
 	}
 	if (o.clientID == "") != (o.clientSecret == "") {
 		return o, errors.New("OAuthクライアントのIDとシークレットは、2つそろえて渡してください")
+	}
+	if o.githubOrg != "" && !githubName.MatchString(o.githubOrg) {
+		return o, fmt.Errorf("%sは、GitHubの組織の名前として使えません。英数字とハイフンで書いてください", o.githubOrg)
 	}
 	o.autostart, o.open = !*noAutostart, !*noOpen
 	return o, nil

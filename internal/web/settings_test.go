@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imos/lacia/internal/calendar"
-	"github.com/imos/lacia/internal/effect/disk"
-	"github.com/imos/lacia/internal/gcal"
+	"github.com/imos/lacia-system/internal/calendar"
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/gcal"
 )
 
 func TestCalendarConnection(t *testing.T) {

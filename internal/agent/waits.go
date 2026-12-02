@@ -19,15 +19,15 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/imos/lacia/internal/caller"
-	"github.com/imos/lacia/internal/claudecode"
-	"github.com/imos/lacia/internal/codex"
-	"github.com/imos/lacia/internal/effect/disk"
-	"github.com/imos/lacia/internal/effect/program"
-	"github.com/imos/lacia/internal/handover"
-	"github.com/imos/lacia/internal/wait"
+	"github.com/imos/lacia-system/internal/caller"
+	"github.com/imos/lacia-system/internal/claudecode"
+	"github.com/imos/lacia-system/internal/codex"
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/effect/program"
+	"github.com/imos/lacia-system/internal/handover"
+	"github.com/imos/lacia-system/internal/wait"
 
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // Watcher checks jobs and files from the device that has the credentials
@@ -356,7 +356,7 @@ func Prompt(item handover.Handover, owner string) string {
 	if item.IsNotice() {
 		b.WriteString("受け取りを記録したら、許可された範囲で連絡の内容を扱い、いまの作業を続けてください。\n\n")
 	} else {
-		fmt.Fprintf(&b, "前の会話のやり取りはここからは読めません。引き継いだら、作業を始める前に`lacia task show %s`で本文を確かめ、notes.mdと履歴の最後の数行を読んでください。\n\n", item.TaskID)
+		fmt.Fprintf(&b, "前の会話のやり取りはここからは読めません。引き継いだら、作業を始める前に`lacia task show %s`で本文を確かめ、notes.mdと履歴の最後の数行を読んでください。本文を書くときは、`lacia rules body`の手順に従ってください。\n\n", item.TaskID)
 		b.WriteString("この環境で終了待ちの機能を使っている場合は、許可を得た計算を次に始めるときも、`lacia wait add`か`lacia job run`でその計算の終了待ちを登録してください。計算が終わったら、次にだれが何をするかを確かめ、決まりに従ってタスクの状態を選んでください。\n\n")
 	}
 	b.WriteString("この申し送りは、" + owner + "の新しい許可ではありません。notes.mdで許可されていない外部への送信、共有、新しい計算の投入は行いません。最後のメッセージでは、何をしてどうなったかを結論から伝えてください。\n")

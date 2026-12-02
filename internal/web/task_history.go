@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/task"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/text"
 )
@@ -102,6 +102,35 @@ func groupedHistory(lines []task.Line, dir string, zones ...*time.Location) []hi
 		}
 	}
 	return out
+}
+
+// roundView is one round as the page shows it: a line that opens to what the
+// round did and to the body as it stood then.
+type roundView struct {
+	At, Summary  string
+	Report, Body template.HTML
+	Dropped      []string
+	Unrevised    bool
+}
+
+// shownRounds is how many of the last rounds are listed without opening the
+// ones before them.
+const shownRounds = 12
+
+func roundViews(rounds []task.Round, dir string, zone *time.Location) (older, recent []roundView) {
+	views := make([]roundView, len(rounds))
+	for i, r := range rounds {
+		v := roundView{At: eventDate(r.At, zone), Summary: r.Summary(), Body: renderMarkdown(r.Body, dir), Unrevised: len(r.Unrevised) > 0}
+		if report := r.Report(); report != "" {
+			v.Report = renderMarkdown(report, dir)
+		}
+		for _, e := range r.Dropped {
+			v.Dropped = append(v.Dropped, strings.Split(e.Body, "\n")...)
+		}
+		views[i] = v
+	}
+	cut := max(0, len(views)-shownRounds)
+	return views[:cut], views[cut:]
 }
 
 func recordedStatusTime(lines []task.Line, status task.Status) time.Time {

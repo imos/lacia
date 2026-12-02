@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/effect/disk"
-	"github.com/imos/lacia/internal/schedule"
-	"github.com/imos/lacia/internal/testrecords"
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/schedule"
+	"github.com/imos/lacia-system/internal/testrecords"
 
-	"github.com/imos/lacia/internal/self"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/self"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 func TestSelf(t *testing.T) {

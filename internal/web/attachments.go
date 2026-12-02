@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/imos/lacia/internal/discord"
+	"github.com/imos/lacia-system/internal/discord"
 )
 
 // AttachmentSender is present only on the Discord server.
@@ -31,6 +31,10 @@ func (s *Server) apiDiscordAttachment(w http.ResponseWriter, r *http.Request) {
 	channel, routed := strings.CutPrefix(original.ReplyTo, "discord:")
 	if !ok || !routed || channel == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Discordから届いた元の依頼のIDを指定してください"})
+		return
+	}
+	if original.DiscordReviewReply {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "Discordの投稿を通常の依頼として受け付けてから、PDFを添付してください"})
 		return
 	}
 	name, data, err := discord.ReadPDF(s.Store.Root(), in.Path)

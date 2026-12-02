@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/codex"
-	"github.com/imos/lacia/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/codex"
+	"github.com/imos/lacia-system/internal/effect/disk"
 )
 
 // runCodexProbe sends one message through the bridge on a throwaway

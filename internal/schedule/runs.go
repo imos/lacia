@@ -13,9 +13,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imos/lacia/internal/effect/disk"
-	"github.com/imos/lacia/internal/routine"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/routine"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // Outcomes of one run.

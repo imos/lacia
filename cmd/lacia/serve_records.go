@@ -7,11 +7,11 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/imos/lacia/internal/calendar"
-	"github.com/imos/lacia/internal/gitsync"
-	"github.com/imos/lacia/internal/schedule"
-	"github.com/imos/lacia/internal/task"
-	"github.com/imos/lacia/internal/todo"
+	"github.com/imos/lacia-system/internal/calendar"
+	"github.com/imos/lacia-system/internal/gitsync"
+	"github.com/imos/lacia-system/internal/schedule"
+	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/todo"
 )
 
 // openRecords reads the records' own settings and opens the tasks.

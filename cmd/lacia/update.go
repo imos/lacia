@@ -3,25 +3,37 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
-	"github.com/imos/lacia/internal/effect/disk"
-	"github.com/imos/lacia/internal/effect/program"
-	"github.com/imos/lacia/internal/home"
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/effect/program"
+	"github.com/imos/lacia-system/internal/home"
+	"github.com/imos/lacia-system/internal/update"
 )
 
-const installScript = "https://raw.githubusercontent.com/imos/lacia/main/install.sh"
+const installScript = "https://raw.githubusercontent.com/imos/lacia-system/main/install.sh"
 
 // runUpdate runs the way in that set this machine up once more: make install
 // in the clone at ~/.lacia/src, or the install script. Either ends in lacia
 // setup of the new binary, which replaces this one.
 func runUpdate(args []string) error {
-	if len(args) > 0 {
+	fs := commandFlags("update")
+	check := fs.Bool("check", false, "更新せずに、新しいリリースがあるかと、更新が記録に及ぼす変化を表示します")
+	since := fs.String("since", "", "--checkと一緒に使います。このバージョンからいまのバージョンまでに入ったリリースの説明と、記録の直しを表示します")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 || *since != "" && !*check {
 		return usageError("update")
 	}
 	ctx := context.Background()
+	if *check {
+		return explainUpdate(ctx, os.Stdout, *since)
+	}
 	tools, err := disk.OpenTools(home.Dir(os.Getenv))
 	if err != nil {
 		return err
@@ -33,7 +45,23 @@ func runUpdate(args []string) error {
 			return fmt.Errorf("導入のスクリプトを取得できませんでした: %w", err)
 		}
 		defer tools.Remove("tmp/install.sh")
-		return attached(program.Sh().Command(ctx, filepath.Join(tools.Path(), "tmp", "install.sh")), "")
+		// Read before the installer replaces this binary: after it, the
+		// releases are no longer above the version in use.
+		var fixes []string
+		if update.Comparable(release) {
+			if notice, err := findUpdate(ctx, time.Now()); err == nil {
+				fixes = notice.Fixes
+			}
+		}
+		if err := attached(program.Sh().Command(ctx, filepath.Join(tools.Path(), "tmp", "install.sh")), ""); err != nil {
+			return err
+		}
+		if len(fixes) > 0 {
+			// An owner who updates at the terminal has no conversation
+			// that goes on to fix the records.
+			fmt.Printf("入れたリリース（%s）には、記録の直しがあります。会話から更新したときは、わたしが続けて行います。ターミナルで更新したときは、わたしに「更新のあとの直しをして」とお伝えください。手順は、lacia update --check --since %sで読めます。\n", strings.Join(fixes, "、"), release)
+		}
+		return nil
 	}
 	git := program.Git()
 	if changes, err := git.Output(ctx, src, "status", "--porcelain"); err != nil {
@@ -46,6 +74,29 @@ func runUpdate(args []string) error {
 		}
 	}
 	return attached(program.Make().Command(ctx, "install"), src)
+}
+
+// explainUpdate prints what a conversation needs to tell the owner about the
+// releases above this binary. It reads, and changes nothing.
+func explainUpdate(ctx context.Context, out io.Writer, since string) error {
+	if !update.Comparable(release) {
+		fmt.Fprintln(out, "この実行ファイルは、リリースではないビルドです。新しいリリースとは比べられません。クローンから入れた端末では、lacia updateが、クローンの取得元の変更を取り込んでビルドし直します。")
+		return nil
+	}
+	if since != "" && !update.Comparable(since) {
+		return fmt.Errorf("--sinceには、v0.1.3のようなバージョンを指定してください")
+	}
+	releases, installed, err := updateFacts(ctx)
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	notice := update.Check(release, releases, installed, now)
+	if since != "" {
+		notice = update.Updated(since, release, releases, installed)
+	}
+	fmt.Fprint(out, notice.Explain(now))
+	return nil
 }
 
 // attached runs the command with this terminal, so that its questions and

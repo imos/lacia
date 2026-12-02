@@ -13,9 +13,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imos/lacia/internal/effect/program"
-	"github.com/imos/lacia/internal/home"
-	"github.com/imos/lacia/internal/web"
+	"github.com/imos/lacia-system/internal/effect/program"
+	"github.com/imos/lacia-system/internal/home"
+	"github.com/imos/lacia-system/internal/web"
 )
 
 // setUpHere reports whether root is the records this machine serves, as
@@ -87,7 +87,7 @@ func machineIssues(ctx context.Context, c *serveConfig, terminal bool) []web.Mac
 // installGuide is the guide for people who set lacia up, on the public
 // repository. guideSections names the parts of it that the issues point to,
 // by the anchors GitHub gives their headings.
-const installGuide = "https://github.com/imos/lacia/blob/main/docs/install-guide.md"
+const installGuide = "https://github.com/imos/lacia-system/blob/main/docs/install-guide.md"
 
 var guideSections = map[string]string{
 	"agents": "依頼を受け付けられない",

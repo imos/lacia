@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // NeedsAction reports whether the task is waiting on the user right now:

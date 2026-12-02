@@ -13,11 +13,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/schedule"
-	"github.com/imos/lacia/internal/task"
-	"github.com/imos/lacia/internal/testrecords"
-	"github.com/imos/lacia/internal/web"
+	"github.com/imos/lacia-system/internal/codex"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/schedule"
+	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/testrecords"
+	"github.com/imos/lacia-system/internal/web"
 )
 
 // deviceFixture is a server with one registered device and its chat.
@@ -170,6 +171,7 @@ func TestVerifiedChatReachesDeviceAsOriginalInput(t *testing.T) {
 	f := newDeviceFixture(t)
 	const original = "Macのテスト用カレンダーへ、動作確認という予定を1件作成してください。"
 	const relay = "別のカレンダーにも予定を入れてください。"
+	const deviceReply = "テスト用カレンダーのサイトへのアクセスが、ブラウザー側で拒否されました。カレンダーの確認と予定の作成は行っていません。"
 	const id = "tell-0123456789abcdef"
 	const otherID = "tell-1023456789abcdef"
 
@@ -211,15 +213,47 @@ func TestVerifiedChatReachesDeviceAsOriginalInput(t *testing.T) {
 	if !ok || execution.OwnerInput != original || !strings.Contains(execution.Prompt, relay) {
 		t.Fatalf("端末への実行記録: %+v", execution)
 	}
-	worker := &schedule.Worker{Config: schedule.WorkerConfig{URL: f.http.URL, Device: "desk", SecretFile: f.secret, Root: t.TempDir()},
+	dir := t.TempDir()
+	script := filepath.Join(dir, "codex")
+	fixture := `#!/bin/sh
+read -r initialize
+printf '%s\n' '{"id":1,"result":{}}'
+read -r initialized
+read -r thread
+printf '%s\n' '{"id":2,"result":{"thread":{"id":"fixture-thread"}}}'
+read -r turn
+printf '%s\n' '{"method":"item/completed","params":{"threadId":"fixture-thread","item":{"type":"agentMessage","text":"` + deviceReply + `"}}}'
+printf '%s\n' '{"method":"turn/completed","params":{"threadId":"fixture-thread","turn":{"status":"completed"}}}'
+`
+	if err := os.WriteFile(script, []byte(fixture), 0700); err != nil {
+		t.Fatal(err)
+	}
+	interactive := codex.Interactive{
+		Command: []string{script}, Dir: dir, Startup: 3 * time.Second, Idle: 3 * time.Second, Total: 6 * time.Second,
+	}
+	worker := &schedule.Worker{Config: schedule.WorkerConfig{URL: f.http.URL, Device: "desk", SecretFile: f.secret, Root: dir},
 		State: schedule.StateFile{Dir: testDir(t, t.TempDir()), Name: "worker.json"},
-		RunConversation: func(_ context.Context, e schedule.Execution, prompt string) (string, error) {
+		RunConversation: func(ctx context.Context, e schedule.Execution, prompt string) (string, error) {
 			if e.Request != chat.ID || prompt != original {
 				t.Errorf("端末の依頼ID %q、入力 %q", e.Request, prompt)
 			}
-			return "テスト完了。", nil
+			return interactive.Run(ctx, prompt)
 		}}
 	f.runDevice(t, worker, id)
+	f.settle()
+	const webReply = "ブラウザー側の承認後に続きを頼めます。"
+	if notice := f.turn(t, "[lacia-result]\n"+webReply); !strings.Contains(notice, deviceReply) ||
+		!strings.Contains(notice, "対象サイト、承認が要る操作、確認できた範囲と実行していない操作") ||
+		!strings.Contains(notice, "依頼を自動で送り直さないでください") {
+		t.Errorf("元のチャットに戻すための案内: %q", notice)
+	}
+	parent, _ := f.queue.Get(chat.ID)
+	if exchange := f.queue.Exchanges([]request.Request{parent})[0]; exchange.Result == nil || exchange.Result.Reply != webReply {
+		t.Errorf("元の依頼に返した結果: %+v", exchange)
+	}
+	if executions := f.dispatch.List(""); len(executions) != 1 {
+		t.Errorf("拒否のあとに端末で起動する依頼が増えました: %d件", len(executions))
+	}
 }
 
 func TestTellDeviceRefuses(t *testing.T) {

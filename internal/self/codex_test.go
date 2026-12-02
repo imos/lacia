@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/codex"
+	"github.com/imos/lacia-system/internal/codex"
 )
 
 // TestMain lets the test binary stand in for codex app-server, when

@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/imos/lacia/internal/schedule"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/schedule"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // checkDocuments checks only active record documents, never archives or artifacts.
@@ -27,7 +27,7 @@ func checkDocuments(r *Report, root string, cfg task.Config, jobs []schedule.Job
 			}
 			for _, field := range doc.Fields {
 				known := false
-				for _, key := range []string{"id", "title", "status", "created", "done", "due", "parent", "priority", "project", "resume_on", "review_at", "after", "on_ready", "ready_since", "stopped_at", "owner", "owner_session"} {
+				for _, key := range []string{"id", "title", "status", "created", "done", "due", "parent", "priority", "project", "resume_on", "review_at", "after", "on_ready", "ready_since", "stopped_at", "owner", "owner_session", "keeper", "keeper_session"} {
 					if key == field.Key {
 						known = true
 					}

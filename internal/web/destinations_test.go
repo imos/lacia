@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imos/lacia/internal/caller"
-	"github.com/imos/lacia/internal/handover"
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/caller"
+	"github.com/imos/lacia-system/internal/handover"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 func setDestinationTestServer(s *Server) {

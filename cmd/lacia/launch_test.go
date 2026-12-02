@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/calendar"
-	"github.com/imos/lacia/internal/chat"
-	"github.com/imos/lacia/internal/codex"
-	"github.com/imos/lacia/internal/login"
-	"github.com/imos/lacia/internal/rules"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/calendar"
+	"github.com/imos/lacia-system/internal/chat"
+	"github.com/imos/lacia-system/internal/codex"
+	"github.com/imos/lacia-system/internal/login"
+	"github.com/imos/lacia-system/internal/rules"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 func TestLaunchPrompt(t *testing.T) {

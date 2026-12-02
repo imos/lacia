@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/builtin"
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/task"
-	"github.com/imos/lacia/internal/web"
+	"github.com/imos/lacia-system/internal/builtin"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/web"
 )
 
 // changesServer is a server over records that follow S0002 and have a

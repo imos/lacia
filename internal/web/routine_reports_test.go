@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/routine"
-	"github.com/imos/lacia/internal/schedule"
+	"github.com/imos/lacia-system/internal/routine"
+	"github.com/imos/lacia-system/internal/schedule"
 )
 
 func TestRoutineReportAndNotifications(t *testing.T) {

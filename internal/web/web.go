@@ -12,15 +12,15 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imos/lacia/internal/calendar"
-	"github.com/imos/lacia/internal/caller"
-	"github.com/imos/lacia/internal/handover"
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/routine"
-	"github.com/imos/lacia/internal/schedule"
-	"github.com/imos/lacia/internal/self"
-	"github.com/imos/lacia/internal/task"
-	"github.com/imos/lacia/internal/wait"
+	"github.com/imos/lacia-system/internal/calendar"
+	"github.com/imos/lacia-system/internal/caller"
+	"github.com/imos/lacia-system/internal/handover"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/routine"
+	"github.com/imos/lacia-system/internal/schedule"
+	"github.com/imos/lacia-system/internal/self"
+	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/wait"
 )
 
 //go:embed templates/*.html

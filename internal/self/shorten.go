@@ -12,7 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/imos/lacia/internal/builtin"
+	"github.com/imos/lacia-system/internal/builtin"
 )
 
 // A document over a target is made shorter before the rewrite, in two steps

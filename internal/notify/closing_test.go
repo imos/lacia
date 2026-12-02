@@ -3,7 +3,7 @@ package notify
 import (
 	"testing"
 
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 func TestClosingIsAnnouncedAsFinishedWork(t *testing.T) {

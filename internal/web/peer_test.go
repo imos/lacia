@@ -1,7 +1,10 @@
 package web
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -10,10 +13,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imos/lacia/internal/testrecords"
+	"github.com/imos/lacia-system/internal/testrecords"
 
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/daylog"
+	"github.com/imos/lacia-system/internal/discord"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 func TestTalkingToTheHomeMode(t *testing.T) {
@@ -204,4 +209,156 @@ func mustGet(t *testing.T, store *task.Store, id string) task.Task {
 		t.Fatal(err)
 	}
 	return got
+}
+
+// A message may name a Discord channel and carry a PDF. The chat side's
+// server checks both before it makes a request, keeps the file where
+// `lacia discord attach` reads, and leaves the posting to the conversation.
+func TestInboxTakesAChannelAndAFile(t *testing.T) {
+	open := func() *task.Store {
+		store, err := task.Open(testrecords.Init(t, t.TempDir()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return store
+	}
+	queue := func() *request.Queue {
+		q, err := request.Open(testDir(t, t.TempDir()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return q
+	}
+	homeStore, homeQueue, sent := open(), queue(), queue()
+	var told []string
+	inbox := &Inbox{Discord: "discord:1",
+		Destination: func(_ context.Context, channel string) (string, error) {
+			if channel != "300" {
+				return "", errors.New("Discordのチャンネル" + channel + "は、設定されたサーバーの中の、投稿できるチャンネルではありません")
+			}
+			return "#general", nil
+		},
+		Told: func(_ context.Context, channel string, e daylog.Entry) {
+			files := ""
+			for _, f := range e.Files {
+				files += " " + f.Name
+			}
+			told = append(told, channel+" "+e.Key+" "+e.Who+": "+e.Text+files+" "+e.Remark)
+		}}
+	sender := &attachmentRecorder{}
+	homeHandler, err := (&Server{Store: homeStore, Requests: homeQueue, DoorOnly: true, Inbox: inbox, Attachments: sender, Label: "家庭モード", PeerLabel: "仕事モード", People: "ご家族"}).Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := httptest.NewServer(homeHandler)
+	defer home.Close()
+	work, err := (&Server{Store: open(), Peer: &Peer{URL: home.URL, Sent: sent}, Label: "仕事モード", PeerLabel: "家庭モード"}).Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	post := func(h http.Handler, target string, m message) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(m)
+		req := httptest.NewRequest("POST", target, bytes.NewReader(body))
+		req.RemoteAddr = "127.0.0.1:40000"
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	// Larger than the limit a message without a file had.
+	pdf := append([]byte("%PDF-1.7\n"), bytes.Repeat([]byte("しおり"), 200_000)...)
+	kept := func(id, name string) []byte {
+		data, _ := os.ReadFile(filepath.Join(homeStore.Root(), "local", "peer", id, name))
+		return data
+	}
+
+	// What cannot be delivered makes no request and keeps no file, and the
+	// sender is told why.
+	for reason, m := range map[string]message{
+		"投稿できるチャンネルではありません":       {ID: "m-refused1", Kind: FromLacia, Text: "お送りください。", Channel: "999", File: &messageFile{"a.pdf", pdf}},
+		"どちらか一方で指定してください":         {ID: "m-refused2", Kind: FromLacia, Text: "お送りください。", Channel: "300", Discord: true},
+		"返事をDiscordに投稿できる伝言だけです":  {ID: "m-refused3", Kind: FromLacia, Text: "お送りください。", File: &messageFile{"a.pdf", pdf}},
+		"PDFとして読めませんでした":          {ID: "m-refused4", Kind: FromLacia, Text: "お送りください。", Channel: "300", File: &messageFile{"a.pdf", []byte("not a PDF")}},
+		"サイズが8 MiB以下かを確かめてください":   {ID: "m-refused5", Kind: FromLacia, Text: "お送りください。", Channel: "300", File: &messageFile{"a.pdf", append([]byte("%PDF-"), make([]byte, discord.MaxAttachmentBytes)...)}},
+		"ファイル名の先頭は半角英数字、末尾は.pdfに": {ID: "m-refused6", Kind: FromLacia, Text: "お送りください。", Discord: true, File: &messageFile{"../a.pdf", pdf}},
+	} {
+		rec := post(homeHandler, "/api/inbox", m)
+		if _, queued := homeQueue.Get(inboxPrefix + m.ID); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), reason) || queued {
+			t.Errorf("%s: %d %s (queued %v)", reason, rec.Code, rec.Body.String(), queued)
+		}
+		if _, err := os.Stat(filepath.Join(homeStore.Root(), "local", "peer", m.ID)); err == nil {
+			t.Errorf("%s: a file of a refused message was kept", reason)
+		}
+	}
+	if len(told) != 0 {
+		t.Errorf("refused messages reached the log: %v", told)
+	}
+
+	// Through the task side's server, as `lacia peer tell --channel --file` sends it.
+	rec := post(work, "/api/peer/messages", message{ID: "m-shiori01", Kind: FromUser, Text: "しおりのPDFを、Xさんへお送りください。", Channel: "300", File: &messageFile{"shiori.pdf", pdf}})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("tell with a channel and a file = %d %s", rec.Code, rec.Body.String())
+	}
+	if r, _ := sent.Get("m-shiori01"); r.Source != "仕事モードから家庭モードへ（Discordのチャンネル300へ投稿するかは、家庭モードのレイシアが決めます）（shiori.pdfを添付）" || strings.Contains(r.Text, "%PDF") {
+		t.Errorf("record on the task side = %+v", r)
+	}
+	got, _ := homeQueue.Get(inboxPrefix + "m-shiori01")
+	const note = "仕事モードのレイシアが書いた伝言です。オーナーさん本人の言葉ではありません。" +
+		"あなたの返事は、伝言の記録に保存されます。Discordの#general（チャンネルのID 300）へは、あなたが投稿すると決めた文だけが投稿されます。投稿する文は、ご家族が読む文として書いてください。\n" +
+		"この伝言には、PDFが添えられています。記録の`local/peer/m-shiori01/shiori.pdf`に置きました。投稿に添えるときは、`lacia discord attach --request inbox-m-shiori01 --file peer/m-shiori01/shiori.pdf`を実行してください。返事と同じチャンネルへ添付されます。" +
+		"\n\nしおりのPDFを、Xさんへお送りください。"
+	if got.ReplyTo != "discord:300" || !got.DiscordChosenReply || got.From != "仕事モードのレイシア" || got.Text != note {
+		t.Errorf("request on the chat side = %+v", got)
+	}
+	if !bytes.Equal(kept("m-shiori01", "shiori.pdf"), pdf) {
+		t.Error("the PDF was not kept under local/peer/")
+	}
+	if want := "300 peer:m-shiori01 仕事モードのレイシアからの伝言: しおりのPDFを、Xさんへお送りください。 shiori.pdf この場所へ投稿するかどうかは、わたしが決めます。投稿した文は、別の項目に残ります。"; len(told) != 1 || told[0] != want {
+		t.Errorf("log of the message = %q", told)
+	}
+	// The conversation attaches the file with the command it was told.
+	attach := httptest.NewRequest("POST", "http://127.0.0.1/api/discord/attachments", strings.NewReader(`{"request_id":"inbox-m-shiori01","path":"peer/m-shiori01/shiori.pdf"}`))
+	attach.RemoteAddr = "127.0.0.1:40000"
+	attached := httptest.NewRecorder()
+	homeHandler.ServeHTTP(attached, attach)
+	if attached.Code != http.StatusOK || sender.channel != "300" || sender.name != "shiori.pdf" {
+		t.Errorf("attach = %d %s to %q", attached.Code, attached.Body.String(), sender.channel)
+	}
+	// The task side always gets the whole reply, posted or not.
+	workServer := httptest.NewServer(work)
+	defer workServer.Close()
+	const reply = "Xさんへお送りしました。\n[discord-reply]\nしおりをお送りします。"
+	got, _ = homeQueue.Resolve(got.ID, request.Done, reply, "", false)
+	ReplyToPeer(context.Background(), nil, workServer.URL, homeQueue, got)
+	if r, _ := sent.Get("m-shiori01"); r.Reply != reply || got.Posted() != "しおりをお送りします。" {
+		t.Errorf("reply on the task side = %q, posted %q", r.Reply, got.Posted())
+	}
+
+	// Sent again under the same ID, nothing is stored twice.
+	if rec := post(homeHandler, "/api/inbox", message{ID: "m-shiori01", Kind: FromLacia, Text: "別の文です。", Channel: "300", File: &messageFile{"shiori.pdf", []byte("%PDF-other")}}); rec.Code != http.StatusOK || !bytes.Equal(kept("m-shiori01", "shiori.pdf"), pdf) || len(told) != 1 {
+		t.Errorf("sent again = %d %s", rec.Code, rec.Body.String())
+	}
+
+	// --discord keeps posting the whole reply to the channel of the settings.
+	if rec := post(homeHandler, "/api/inbox", message{ID: "m-always01", Kind: FromLacia, Text: "予定表です。", Discord: true, File: &messageFile{"plan.pdf", pdf}}); rec.Code != http.StatusCreated {
+		t.Fatalf("--discord with a file = %d %s", rec.Code, rec.Body.String())
+	}
+	always, _ := homeQueue.Get(inboxPrefix + "m-always01")
+	if always.ReplyTo != "discord:1" || always.DiscordChosenReply || !strings.Contains(always.Text, "Discordにも投稿されます。ご家族が読む文として書いてください。\nこの伝言には、PDFが添えられています。") || !bytes.Equal(kept("m-always01", "plan.pdf"), pdf) {
+		t.Errorf("--discord with a file = %+v", always)
+	}
+	if len(told) != 2 || !strings.HasPrefix(told[1], "1 peer:m-always01 ") || !strings.HasSuffix(told[1], " plan.pdf 返事は、この場所に投稿されます。") {
+		t.Errorf("log of the --discord message = %q", told)
+	}
+
+	// A refusal on the chat side is what the command shows.
+	rec = post(work, "/api/peer/messages", message{ID: "m-elsewhere", Text: "お送りください。", Channel: "999"})
+	if r, _ := sent.Get("m-elsewhere"); rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "家庭モードへ届けられませんでした。Discordのチャンネル999は") || r.Status != request.Failed {
+		t.Errorf("refusal passed back = %d %s %+v", rec.Code, rec.Body.String(), r)
+	}
+
+	// Without Discord, a channel cannot be checked, so it is refused.
+	inbox.Destination = nil
+	if rec := post(homeHandler, "/api/inbox", message{ID: "m-nodiscord", Kind: FromLacia, Text: "お送りください。", Channel: "300"}); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "家庭モードはDiscordを使っていないので") {
+		t.Errorf("a channel without Discord = %d %s", rec.Code, rec.Body.String())
+	}
 }

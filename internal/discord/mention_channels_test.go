@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/daylog"
+	"github.com/imos/lacia-system/internal/daylog"
 )
 
 func TestMentionChannelsAcceptOnlyDirectMentionsFromPermittedPeople(t *testing.T) {

@@ -163,7 +163,7 @@ func (r *rest) do(ctx context.Context, method, path string, body, out any) error
 			return err
 		}
 		req.Header.Set("Authorization", "Bot "+r.token)
-		req.Header.Set("User-Agent", "DiscordBot (https://github.com/imos/lacia, 1)")
+		req.Header.Set("User-Agent", "DiscordBot (https://github.com/imos/lacia-system, 1)")
 		if body != nil {
 			req.Header.Set("Content-Type", "application/json")
 		}

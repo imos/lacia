@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/effect/disk"
-	"github.com/imos/lacia/internal/project"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/project"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // runProject writes to a project. "note" adds an entry to its history,

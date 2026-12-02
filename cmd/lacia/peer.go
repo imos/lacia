@@ -4,11 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/self"
+	"github.com/imos/lacia-system/internal/discord"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/self"
 )
 
 // peerLabel asks the server how the settings call the peer profile. A
@@ -41,11 +43,33 @@ func runPeer(args []string) error {
 	}
 	fs := commandFlags("peer tell")
 	taskID := fs.String("task", "", "話の対象のタスクのID")
-	discord := fs.Bool("discord", false, "相手のレイシアの返事を、相手側のDiscordにも投稿します")
+	toDiscord := fs.Bool("discord", false, "相手のレイシアの返事を、相手側のDiscordにも投稿します")
+	channel := fs.String("channel", "", "相手側のDiscordのチャンネルのID。相手のレイシアが、投稿するかどうかを決めます")
+	file := fs.String("file", "", "相手のレイシアへ渡すPDFのパス。--discordか--channelと一緒に指定します")
 	id := fs.String("id", "", "伝言のID（送り直すときに同じものを指定します）")
 	wait := fs.Bool("wait", false, "返事が届くまで待ちます")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
+	}
+	if *toDiscord && *channel != "" {
+		return errors.New("--discordと--channelは、どちらか一方だけを指定してください")
+	}
+	body := map[string]any{"discord": *toDiscord, "channel": *channel}
+	if *file != "" {
+		if !*toDiscord && *channel == "" {
+			return errors.New("--fileは、--discordか--channelと一緒に指定してください")
+		}
+		pdf, err := readPDF(*file)
+		if err != nil {
+			return err
+		}
+		body["file"] = pdf
+	}
+	timeout := 30 * time.Second
+	if *channel != "" || *file != "" {
+		// The chat side's server asks Discord about the channel, and a file
+		// may take as long as one sent with `lacia task attach`.
+		timeout = uploadTimeout
 	}
 	text := strings.Join(fs.Args(), " ")
 	if text == "-" || text == "" {
@@ -58,8 +82,9 @@ func runPeer(args []string) error {
 	if *id == "" {
 		*id = "m-" + request.NewToken()
 	}
+	body["id"], body["text"], body["task"] = *id, text, *taskID
 	var got request.Request
-	if err := apiCall("POST", "/api/peer/messages", map[string]any{"id": *id, "text": text, "task": *taskID, "discord": *discord}, &got); err != nil {
+	if err := apiClient(apiBase()).request("POST", "/api/peer/messages", body, &got, timeout); err != nil {
 		return fmt.Errorf("%w\n届いたかどうか分からないときは、lacia peer status %sで確かめてください", err, *id)
 	}
 	peer := peerLabel()
@@ -74,6 +99,24 @@ func runPeer(args []string) error {
 		}
 	}
 	return printTold(got, peer)
+}
+
+// readPDF reads the PDF that goes with a message. The chat side's server
+// applies the same rule again before it keeps the file.
+func readPDF(path string) (map[string]any, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > discord.MaxAttachmentBytes {
+		return nil, errors.New("添えられるのは、8 MiB以下の通常のPDFファイルです")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	name := filepath.Base(path)
+	return map[string]any{"name": name, "data": data}, discord.CheckPDF(name, data)
 }
 
 func printTold(r request.Request, peer string) error {

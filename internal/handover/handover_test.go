@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/effect/disk"
 )
 
 func TestWaitOutboxSurvivesRetryAndRestart(t *testing.T) {

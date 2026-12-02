@@ -10,14 +10,13 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
-	"github.com/imos/lacia/internal/handover"
-	"github.com/imos/lacia/internal/project"
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/schedule"
-	"github.com/imos/lacia/internal/task"
-	"github.com/imos/lacia/internal/wait"
+	"github.com/imos/lacia-system/internal/handover"
+	"github.com/imos/lacia-system/internal/project"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/schedule"
+	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/wait"
 )
 
 type taskData struct {
@@ -28,6 +27,7 @@ type taskData struct {
 	ListStatus  task.Status
 	Conditions  Row
 	Owner       *ownerInfo // the conversation working on the task, if known
+	Keeper      *ownerInfo // the conversation in charge of the task, if any
 	LastNote    *lastNote  // the newest line a conversation wrote to the history
 	Body        template.HTML
 	ReviewSince string
@@ -41,6 +41,9 @@ type taskData struct {
 	ArtifactInfo  []artifactInfo
 	StoredInfo    []artifactInfo
 	History       []historyGroup
+	Rounds        []roundView // how the task came to be, oldest first
+	OlderRounds   []roundView // the rounds before those
+	Unrevised     []string    // why the last change of status was refused at first
 	Notes         template.HTML
 	Recent        []string // latest entries of the history
 	HasLog        bool
@@ -73,7 +76,7 @@ func (s *Server) task(w http.ResponseWriter, r *http.Request) {
 		row.HandoverConditions = nil
 	}
 	row.ReadyReviewPending = s.readyReviewPending(t)
-	data := taskData{Task: t, ListStatus: row.ListStatus, Conditions: row, Owner: s.ownerOf(t), Waits: watched,
+	data := taskData{Task: t, ListStatus: row.ListStatus, Conditions: row, Owner: s.ownerOf(t), Keeper: s.keeperOf(t), Waits: watched,
 		Body: renderMarkdown(t.Body, t.Dir), Children: s.Store.Children(t.ID), Flash: r.URL.Query().Get("flash")}
 	if parent, err := s.Store.Get(t.Parent); t.Parent != "" && err == nil {
 		data.Parent = &parent
@@ -125,6 +128,15 @@ func (s *Server) task(w http.ResponseWriter, r *http.Request) {
 	data.ReviewSince = s.taskReviewSince(t, lines)
 	data.PastMaterials = pastMaterials(t, lines, s.Store.Location())
 	data.History = groupedHistory(lines, t.Dir, s.Store.Location())
+	// The rounds carry the bodies; the page of the whole history has them too.
+	for _, group := range data.History {
+		for i := range group.Entries {
+			group.Entries[i].Body = ""
+		}
+	}
+	rounds := task.Rounds(lines)
+	data.Unrevised = task.Unrevised(t, rounds)
+	data.OlderRounds, data.Rounds = roundViews(rounds, t.Dir, s.Store.Location())
 	s.addMaterialInfo(&data, lines)
 	if !t.Status.Closed() {
 		data.Warnings = append(task.Check(t, s.Store.Files(t)), task.Lint(t.Body)...)
@@ -217,9 +229,6 @@ type lastNote struct {
 	Text string
 }
 
-// maxLastNote is how many characters of the sentence the page shows.
-const maxLastNote = 160
-
 func latestNote(lines []task.Line) *lastNote {
 	for i := len(lines) - 1; i >= 0; i-- {
 		e := lines[i].Event
@@ -229,23 +238,11 @@ func latestNote(lines []task.Line) *lastNote {
 			continue
 		}
 		at, err := time.Parse(time.RFC3339, e.At)
-		text := noteSentence(e.Text)
+		text := task.NoteSentence(e.Text)
 		if err != nil || text == "" {
 			continue
 		}
 		return &lastNote{At: at, Text: text}
 	}
 	return nil
-}
-
-// noteSentence keeps the first line of text up to its first 。.
-func noteSentence(text string) string {
-	text, _, _ = strings.Cut(strings.TrimSpace(text), "\n")
-	if i := strings.Index(text, "。"); i >= 0 {
-		text = text[:i+len("。")]
-	}
-	if utf8.RuneCountInString(text) > maxLastNote {
-		text = string([]rune(text)[:maxLastNote]) + "…"
-	}
-	return strings.TrimSpace(text)
 }

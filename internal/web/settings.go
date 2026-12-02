@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imos/lacia/internal/calendar"
-	"github.com/imos/lacia/internal/gcal"
+	"github.com/imos/lacia-system/internal/calendar"
+	"github.com/imos/lacia-system/internal/gcal"
 )
 
 // Calendars is the direct connection to Google Calendar. With it set, the

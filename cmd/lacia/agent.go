@@ -11,18 +11,19 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
 
-	"github.com/imos/lacia/internal/agent"
-	"github.com/imos/lacia/internal/effect/disk"
-	"github.com/imos/lacia/internal/effect/network"
-	"github.com/imos/lacia/internal/login"
-	"github.com/imos/lacia/internal/notify"
-	"github.com/imos/lacia/internal/schedule"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/agent"
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/effect/network"
+	"github.com/imos/lacia-system/internal/login"
+	"github.com/imos/lacia-system/internal/notify"
+	"github.com/imos/lacia-system/internal/schedule"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // localSite is the server in the local environment, used when the config names no other.
@@ -47,6 +48,7 @@ type agentConfig struct {
 	TasksRepo string               `json:"tasks_repo"` // read-only copy to keep up to date
 	Place     string               `json:"place"`      // this agent's place for handovers; default local
 	Schedule  *agentScheduleConfig `json:"schedule,omitempty"`
+	WorkAuth  *workAuthConfig      `json:"work_auth_recovery,omitempty"`
 }
 
 // runAgent talks to lacia serve locally or on another server. It starts a
@@ -58,6 +60,7 @@ func runAgent(args []string) error {
 	configPath := fs.String("config", "", "設定ファイル（config.json）。接続先を省くと、手元で動いているlacia serveへつなぎます")
 	stateDir := fs.String("state", "", "端末の状態を記録するディレクトリー")
 	parentPID := fs.Int("parent-pid", 0, "この番号のプロセスが親でなくなったら、lacia agentを終了します")
+	approvalUI := fs.String("approval-ui", "", "通知アプリの端末確認画面を開く実行ファイルです")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -113,6 +116,25 @@ func runAgent(args []string) error {
 		return err
 	}
 	mirror := mirrorPoll{dir: cfg.TasksRepo, site: cfg.Site, files: files, stateName: stateName, state: state}
+	var recovery *workAuthRecovery
+	var transportFailure agent.ConnectionFailure
+	if runtime.GOOS == "darwin" && direct == "" && t.Context != "" && t.Namespace != "" && cfg.WorkAuth != nil {
+		recovery = &workAuthRecovery{files: files}
+		helper := notifierApprovalPath(*approvalUI, *parentPID)
+		if helper != "" {
+			recoverWorkKubeLock()
+		}
+		recovery.attempt = func(ctx context.Context) workAuthPhase {
+			return runWorkAuth(ctx, *cfg.WorkAuth, helper, t.Kubectl, t.Context, t.Namespace)
+		}
+		recovery.load()
+		defer func() {
+			stop()
+			if recovery.done != nil {
+				<-recovery.done
+			}
+		}()
+	}
 	writeOffline := func() {
 		now := time.Now()
 		configData, _ := os.ReadFile(*configPath)
@@ -123,6 +145,7 @@ func runAgent(args []string) error {
 			Calendar: notify.HealthDisabled, Transport: notify.HealthFailed,
 		}}
 		mirror.display(&manifest, now, config.Enabled)
+		recovery.display(&manifest, now, config.Enabled, transportFailure)
 		if err := notify.WriteManifest(files, manifestName, manifest); err != nil {
 			slog.Error("write manifest", "detail", "通知アプリに渡す通知の一覧を保存できませんでした。", "error", err)
 		}
@@ -196,11 +219,28 @@ func runAgent(args []string) error {
 	os.Setenv("PATH", strings.Join(append(append([]string{}, watcher.Path...), os.Getenv("PATH")), string(os.PathListSeparator)))
 	defer watcher.Stop()
 	if cfg.Schedule != nil {
-		conversations := scheduleConversations{root: cfg.TasksRepo, state: files, base: base(), place: cfg.Place, logins: list}
+		conversations := scheduleConversations{root: cfg.TasksRepo, state: files, base: base(), place: cfg.Place, logins: list,
+			approvalUI: notifierApprovalPath(*approvalUI, *parentPID)}
 		worker := &schedule.Worker{
 			Config: schedule.WorkerConfig{URL: base(), Device: cfg.Schedule.Device, Root: cfg.TasksRepo,
 				SecretFile: resolvePath(filepath.Dir(*configPath), cfg.Schedule.SecretFile), AuthCheck: cfg.Schedule.AuthCheck},
 			State: schedule.StateFile{Dir: files, Name: "schedule-worker.json"}, Client: client, Available: alive, RunConversation: conversations.run, SelectProfile: conversations.selection,
+		}
+		if check := cfg.Schedule.ClusterCheck; check != nil && runtime.GOOS == "darwin" && direct == "" && t.Context != "" {
+			checks, checkErr := files.MakeSub("local-cluster-checks", 0o700)
+			if checkErr != nil {
+				return fmt.Errorf("Macの朝の認証確認の保存先を開けませんでした: %w", checkErr)
+			}
+			defer checks.Close()
+			local := clusterCheck{
+				files: checks, now: time.Now, config: *check,
+				jobs: func() []schedule.Job { return schedule.Load(cfg.TasksRepo) },
+				probe: func(ctx context.Context, name, ns string) agent.ConnectionFailure {
+					return checkKubernetes(ctx, t.Kubectl, name, ns)
+				},
+				recorded: func(job schedule.Job, at time.Time) bool { return recordedClusterCheck(cfg.TasksRepo, job.ID, at) },
+			}
+			worker.PrepareLocal, worker.LocalResult = local.prepare, local.load
 		}
 		if err := worker.Validate(); err != nil {
 			slog.Error("scheduled work misconfigured", "detail", "この端末で予約を実行できません。通知アプリの予約の設定を確かめてください。", "error", err)
@@ -231,7 +271,13 @@ func runAgent(args []string) error {
 				if ctx.Err() != nil {
 					return nil
 				}
-				slog.Error("port-forward", "detail", "サーバーへのポート転送を開始できませんでした。", "error", err)
+				transportFailure = agent.Failure(err)
+				slog.Error("port-forward", "detail", "サーバーへのポート転送を開始できませんでした。", "reason", transportFailure)
+				if recovery != nil {
+					now := time.Now()
+					recovery.refresh(now, false)
+					recovery.observe(ctx, now, transportFailure)
+				}
 				writeOffline()
 				// Keep the enrollment alive so the authentication probe can
 				// record what happened even before the API is reachable.
@@ -280,6 +326,16 @@ func runAgent(args []string) error {
 		} else if in.Tasks == nil {
 			in.Tasks = []task.Task{}
 		}
+		if recovery != nil {
+			_, _, healthErr := get("/healthz")
+			if healthErr != nil || in.TasksErr != nil {
+				transportFailure = "server"
+				recovery.refresh(in.Now, false)
+			} else {
+				transportFailure = ""
+				recovery.refresh(in.Now, true)
+			}
+		}
 		// A server too old to list them has no alerts to tell about.
 		if data, _, err := get("/api/schedule-troubles"); err == nil {
 			in.AlertsOK = json.Unmarshal(data, &in.Alerts) == nil
@@ -324,6 +380,7 @@ func runAgent(args []string) error {
 		mirror.observe(ctx, in.Now, revision, in.TasksErr)
 		manifest := notify.Plan(in, state)
 		mirror.display(&manifest, in.Now, config.Enabled)
+		recovery.display(&manifest, in.Now, config.Enabled, transportFailure)
 		stateErr := notify.SaveState(files, stateName, state)
 		if stateErr != nil {
 			slog.Error("save state", "detail", "通知の状態を保存できませんでした。", "error", stateErr)
@@ -381,4 +438,25 @@ func openLog(dir *disk.Dir, name string) (*os.File, error) {
 		dir.Rename(name, name+".old")
 	}
 	return dir.OpenAppend(name, 0o600)
+}
+
+// This path is a property of the installed Mac helper and is independent of
+// the record, the request, the selected login and the agent's PATH.
+func notifierApprovalPath(path string, parentPID int) string {
+	if runtime.GOOS != "darwin" || path == "" || parentPID <= 1 || os.Getppid() != parentPID {
+		return ""
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	expected := filepath.Join(home, "Applications", "Lacia Notifications.app", "Contents", "MacOS", "LaciaNotifier")
+	if path != expected {
+		return ""
+	}
+	info, err := os.Lstat(expected)
+	if err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	return expected
 }

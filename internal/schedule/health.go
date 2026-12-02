@@ -4,7 +4,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/imos/lacia/internal/routine"
+	"github.com/imos/lacia-system/internal/routine"
 )
 
 // ScopeHealth is how many runs in a row could not check a scope, since when.

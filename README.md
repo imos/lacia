@@ -14,7 +14,7 @@
 **AppleシリコンのMac**
 
 ```sh
-curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/imos/lacia/main/install.sh | sh
+curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/imos/lacia-system/main/install.sh | sh
 ```
 
 **IntelのMac・Linuxや、ソースからビルドする場合**
@@ -22,7 +22,7 @@ curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/imos/lac
 Go、Git、`make`が必要です。
 
 ```sh
-git clone https://github.com/imos/lacia.git ~/.lacia/src
+git clone https://github.com/imos/lacia-system.git ~/.lacia/src
 make -C ~/.lacia/src install
 ```
 

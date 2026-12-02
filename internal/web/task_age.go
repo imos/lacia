@@ -3,8 +3,8 @@ package web
 import (
 	"time"
 
-	"github.com/imos/lacia/internal/request"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/request"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 func (s *Server) setStatusAge(row *Row, list taskListContext) {

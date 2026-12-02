@@ -10,7 +10,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/rules"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 func runTask(args []string) error {
@@ -47,6 +48,8 @@ func runTask(args []string) error {
 		return c.setStatus()
 	case "claim":
 		return c.claimTask()
+	case "keep", "unkeep":
+		return c.keepTask(c.name == "keep")
 	case "field":
 		return c.setField()
 	case "recheck":
@@ -57,6 +60,8 @@ func runTask(args []string) error {
 		return c.attachFiles()
 	case "note":
 		return c.addNote()
+	case "check":
+		return c.checkItem()
 	case "write":
 		return c.writeDoc()
 	case "lint":
@@ -82,8 +87,8 @@ type taskCommand struct {
 	owner task.Owner
 
 	root, state, status, area, title, parent, slug, note, to, as, every, until, next *string
-	all, asJSON                                                                      *bool
-	tail                                                                             *int
+	all, asJSON, rounds                                                              *bool
+	tail, round                                                                      *int
 }
 
 func parseTaskCommand(args []string) (*taskCommand, error) {
@@ -95,6 +100,8 @@ func parseTaskCommand(args []string) (*taskCommand, error) {
 		area:   fs.String("area", "", "領域"),
 		all:    fs.Bool("all", false, "完了したタスクと取りやめたタスクも表示します"),
 		tail:   fs.Int("tail", 0, "履歴の末尾から表示する行数"),
+		rounds: fs.Bool("rounds", false, "logで、回ごとの経緯を古い順に表示します"),
+		round:  fs.Int("round", 0, "logで、その番号の回の本文を表示します"),
 		asJSON: fs.Bool("json", false, "listとshowではJSONで表示します。logでは履歴の各行をそのまま表示します"),
 		title:  fs.String("title", "", "題名"),
 		parent: fs.String("parent", "", "親のタスクのID"),
@@ -260,6 +267,9 @@ func outputTaskList(tasks []task.Task, statuses, area string, all, asJSON bool) 
 			if t.Status == task.Doing && t.Owner != "" {
 				line += "（" + t.Owner + "）"
 			}
+			if t.Keeper != "" {
+				line += "（受け持ち " + t.Keeper + "）"
+			}
 			fmt.Println(line)
 		}
 	}
@@ -355,6 +365,8 @@ type updateReply struct {
 	Changed        bool
 	Warning        string
 	WaitingWarning string `json:"waiting_warning"`
+	Round          task.RoundTurn
+	Marked         string // the item that was marked as done
 }
 
 func printWaitingGuidance(id, warning string) {
@@ -378,13 +390,43 @@ func noteActor(actor string) string {
 	return actor
 }
 
-func warnOwned(t task.Task) {
-	fmt.Fprintf(os.Stderr, "注意: %sは、いま%sが進めています。引き継ぐときは、lacia task claim %sを実行してください。\n", t.ID, t.Owner, t.ID)
+// refuseOrWarn fails when another conversation keeps the task, and warns when
+// one is only working on it.
+func refuseOrWarn(t task.Task, owner task.Owner) error {
+	notice := t.TakenNotice(owner.Session)
+	if t.KeptByOther(owner.Session) {
+		return errors.New(notice)
+	}
+	updateReply{Warning: notice}.warn()
+	return nil
+}
+
+// printBodyRules shows how to write task.md, at the moments it is written:
+// what a conversation read when it began is gone once it was compressed.
+func printBodyRules() {
+	root, owner := rulesFor()
+	if text, err := rules.Load(root, "body", owner); err == nil {
+		fmt.Fprintln(os.Stderr, "\n"+text)
+	}
+}
+
+func printRoundTurn(id string, turn task.RoundTurn) {
+	for _, line := range turn.Advice {
+		fmt.Printf("%s: %s\n", id, line)
+	}
+	if !turn.Begins {
+		return
+	}
+	if len(turn.Lost) > 0 {
+		fmt.Printf("前の回に、片づいたことを確かめられないまま、本文から消えた行があります。片づいていなければ、「残っていること」か「まだ確かめていないこと」に書き足してください。\n%s\n", strings.Join(turn.Lost, "\n"))
+	}
+	printBodyRules()
 }
 
 // remindToResume prints resumeReminder for the task. It reads the status from
 // the server when the command runs on a read-only copy, because the copy lags.
-func remindToResume(api apiClient, store *task.Store, ref string) {
+// A conversation that does not keep the task has nothing to resume.
+func remindToResume(api apiClient, store *task.Store, ref, session string) {
 	var t task.Task
 	if api != "" {
 		if api.call("GET", "/api/tasks/"+ref, nil, &t) != nil {
@@ -396,7 +438,7 @@ func remindToResume(api apiClient, store *task.Store, ref string) {
 			return
 		}
 	}
-	if line := resumeReminder(t); line != "" {
+	if line := resumeReminder(t); line != "" && !t.KeptByOther(session) {
 		fmt.Println(line)
 		fmt.Println(bodyReminder(t))
 	}

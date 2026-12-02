@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imos/lacia/internal/caller"
+	"github.com/imos/lacia-system/internal/caller"
 )
 
 // A script stuck in a loop once wrote the same six files and the same note

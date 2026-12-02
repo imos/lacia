@@ -3,6 +3,7 @@ package routine
 
 import (
 	"bufio"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,8 +15,8 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/imos/lacia/internal/effect/disk"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 // Matter identifies one external development. Both fields must be stable on retry.
@@ -51,6 +52,14 @@ type Result struct {
 	ProblemSince time.Time `json:"-"`
 
 	Handoffs []Handoff `json:"handoffs,omitempty"`
+}
+
+// Token names a receipt as it reads now. A conversation that marks receipts
+// as seen at the owner's word gives the tokens it read, so that it cannot
+// close one it has not seen.
+func (r Receipt) Token() string {
+	sum := sha256.Sum256([]byte(r.RunID + "\n" + r.Summary))
+	return fmt.Sprintf("r%d-%x", r.Sequence, sum[:4])
 }
 
 // ReceiptURL identifies one acceptance by its stable number within a routine.

@@ -22,9 +22,9 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/imos/lacia/internal/codex"
-	"github.com/imos/lacia/internal/effect/disk"
-	"github.com/imos/lacia/internal/effect/program"
+	"github.com/imos/lacia-system/internal/codex"
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/effect/program"
 )
 
 // DefaultDropTo is the user and group a start by root drops to where the

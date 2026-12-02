@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imos/lacia/internal/routine"
-	"github.com/imos/lacia/internal/schedule"
-	"github.com/imos/lacia/internal/task"
+	"github.com/imos/lacia-system/internal/routine"
+	"github.com/imos/lacia-system/internal/schedule"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 func newRoutineActionRuntime(t *testing.T, keepsTasks bool) routineActionRuntime {

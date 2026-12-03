@@ -87,7 +87,7 @@ func TestContinuationContract(t *testing.T) {
 	} {
 		t.Run(c.kind, func(t *testing.T) {
 			started := false
-			if code, tail := w.runContinuation(context.Background(), item, c.kind, c.command, func() { started = true }); code != 0 || !started {
+			if code, tail := w.runContinuation(context.Background(), item, c.kind, c.command, func(int) { started = true }); code != 0 || !started {
 				t.Fatalf("started = %v, exit = %d, output = %q", started, code, tail)
 			}
 			for filename, want := range map[string]string{

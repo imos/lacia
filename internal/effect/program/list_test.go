@@ -22,7 +22,7 @@ func TestList(t *testing.T) {
 			t.Errorf("system tool %q, want the absolute path %q", p.Name(), want)
 		}
 	}
-	for want, p := range map[string]Program{"git": Git(), "go": Go(), "xdg-open": XdgOpen(), "notify-send": NotifySend(), "systemctl": Systemctl(), "systemd-inhibit": SystemdInhibit()} {
+	for want, p := range map[string]Program{"git": Git(), "go": Go(), "xdg-open": XdgOpen(), "notify-send": NotifySend(), "systemctl": Systemctl(), "systemd-inhibit": SystemdInhibit(), "gh": Gh(), "winget": Winget()} {
 		if p.Name() != want {
 			t.Errorf("%q, want %s from PATH", p.Name(), want)
 		}

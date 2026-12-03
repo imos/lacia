@@ -74,6 +74,9 @@ func TestRunForBindsChildrenBeforeStartResponse(t *testing.T) {
 				for _, kind := range []string{"started", "completed"} {
 					write(map[string]any{"method": "item/completed", "params": map[string]any{"threadId": "root-thread", "turnId": "turn-a", "item": map[string]any{"type": "subAgentActivity", "agentThreadId": "child-a", "kind": kind}}})
 				}
+				for _, text := range []string{"記録を読んで確かめます。", "次に一覧を読みます。"} {
+					write(map[string]any{"method": "item/completed", "params": map[string]any{"threadId": "root-thread", "turnId": "turn-a", "item": map[string]any{"type": "agentMessage", "phase": "commentary", "text": text}}})
+				}
 				write(map[string]any{"method": "item/completed", "params": map[string]any{"threadId": "root-thread", "turnId": "turn-a", "item": map[string]any{"type": "agentMessage", "phase": "final_answer", "text": "調査を進めます。"}}})
 				write(map[string]any{"method": "turn/completed", "params": map[string]any{"threadId": "root-thread", "turn": map[string]any{"id": "turn-a", "status": "completed"}}})
 				result = map[string]any{"turn": map[string]any{"id": "turn-a"}}
@@ -93,9 +96,26 @@ func TestRunForBindsChildrenBeforeStartResponse(t *testing.T) {
 	b.OnChild = func(c Child) { mu.Lock(); got = append(got, c); mu.Unlock() }
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
+	told := make(chan string, 2)
+	ctx = agentcli.WithInterim(ctx, func(text string) { told <- text })
 	res, err := b.RunForImages(ctx, "依頼です", "request-a", []string{"/synthetic/label.png"})
 	if err != nil || res.Reply != "調査を進めます。" {
 		t.Fatalf("result %+v error %v", res, err)
+	}
+	// The commentary came before turn/start answered; it is passed on once
+	// the handler is known, and only the first.
+	select {
+	case text := <-told:
+		if text != "記録を読んで確かめます。" {
+			t.Errorf("interim = %q", text)
+		}
+	case <-ctx.Done():
+		t.Fatal("the first commentary was not passed on")
+	}
+	select {
+	case text := <-told:
+		t.Errorf("a second commentary was passed on: %q", text)
+	case <-time.After(50 * time.Millisecond):
 	}
 	mu.Lock()
 	defer mu.Unlock()

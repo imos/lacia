@@ -117,12 +117,27 @@ type Bridge struct {
 }
 
 type turn struct {
-	final    string
-	last     string
+	final string
+	last  string
+	// early is the first commentary, kept until the caller's interim
+	// handler is known; told is set once it has been passed on.
+	early    string
+	interim  func(string)
+	told     bool
 	status   string
 	errMsg   string
 	searched bool
 	done     chan struct{}
+}
+
+// tellEarly passes on the first commentary once both it and the handler are
+// known; the commentary may arrive before turn/start has answered.
+func (t *turn) tellEarly() {
+	if t.told || t.early == "" || t.interim == nil {
+		return
+	}
+	t.told = true
+	go t.interim(t.early)
 }
 
 // Nothing starts until Run.
@@ -327,6 +342,10 @@ func (b *Bridge) notify(method string, raw json.RawMessage) {
 				if p.Item.Phase == "final_answer" || p.Item.Phase == "final" {
 					t.final = p.Item.Text
 				}
+				if p.Item.Phase == "commentary" && t.early == "" {
+					t.early = p.Item.Text
+					t.tellEarly()
+				}
 			}
 		case "webSearch":
 			if method == "item/completed" && b.cfg.ReviewOnly && b.cfg.AllowWebSearch {
@@ -415,6 +434,8 @@ func (b *Bridge) RunForImages(ctx context.Context, text, requestID string, image
 	}
 	b.mu.Lock()
 	t := b.turn(started.Turn.ID)
+	t.interim = agentcli.Interim(ctx)
+	t.tellEarly()
 	b.mu.Unlock()
 	select {
 	case <-ctx.Done():

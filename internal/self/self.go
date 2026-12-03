@@ -36,10 +36,12 @@ const title = "# わたしのこと"
 // Above a target, the night is told by how much the text is over it and asked
 // to shorten the text by that much; a result that is still over the target is
 // kept. Only a result over a limit is refused, so that a document that has
-// grown seldom blocks what is new.
+// grown seldom blocks what is new. A document already over the limit, as
+// when the limit is lowered, may come back no longer than it was: it is
+// brought down over the nights instead of blocking every rewrite.
 const (
-	targetChars = 12000 // the whole document
-	limitChars  = 15000
+	targetChars = 8000 // the whole document
+	limitChars  = 10000
 	// The shared part must stay within what the other profile accepts in
 	// SetCore, so its limit is checked on the side that merges it as well.
 	// Both sides read the limit from here: when it grows, the side that
@@ -659,7 +661,7 @@ func (k *Keeper) check(previous, next string, weekly bool) error {
 	if !strings.Contains(next, "\n## "+k.Label+"で\n") {
 		return fmt.Errorf("自分についての記録に「%sで」の節がありません", k.Label)
 	}
-	if n := utf8.RuneCountInString(strings.TrimSpace(next)); n > limitChars {
+	if n := utf8.RuneCountInString(strings.TrimSpace(next)); n > max(limitChars, utf8.RuneCountInString(strings.TrimSpace(previous))) {
 		return fmt.Errorf("自分についての記録が%s字あり、上限の%s字を超えています。新しく気づいたことを見送る前に、いまある項目をまとめて減らしてください", grouped(n), grouped(limitChars))
 	}
 	// Refused here, the night gets its second try. Left to SetCore on the

@@ -21,9 +21,9 @@ func (t Task) KeptByOther(session string) bool {
 func (t Task) TakenNotice(session string) string {
 	switch {
 	case t.KeptByOther(session):
-		return fmt.Sprintf("%sは、%sが受け持っています。状態、本文、補足は変えずに、用件をlacia task note %sで履歴に書いて、受け持ちの会話へ知らせてください。%sから引き取るよう指示があったときは、lacia task claim %sを実行してください。", t.ID, t.Keeper, t.ID, OwnerName, t.ID)
+		return fmt.Sprintf("%sは、%sが受け持っています。状態、本文、補足は変えずに、用件をlacia task note %sで履歴に書いて、受け持ちの会話へ知らせてください。%sから引き取るよう指示があったときは、lacia task claim %sを実行してください。担当と受け持ちの決まりは、lacia rules sessionsにあります。", t.ID, t.Keeper, t.ID, OwnerName, t.ID)
 	case session != "" && t.Status == Doing && t.OwnerSession != "" && t.OwnerSession != session:
-		return fmt.Sprintf("%sは、いま%sが進めています。引き継ぐときは、lacia task claim %sを実行してください。", t.ID, t.Owner, t.ID)
+		return fmt.Sprintf("%sは、いま%sが進めています。引き継ぐときは、lacia task claim %sを実行してください。担当と受け持ちの決まりは、lacia rules sessionsにあります。", t.ID, t.Owner, t.ID)
 	}
 	return ""
 }
@@ -81,7 +81,7 @@ func keeperEvent(actor, value, text string) Event {
 
 // ClaimFrom is Claim for a handover sent by the conversation from. It leaves
 // the task alone when a third conversation keeps it or works on it.
-func (s *Store) ClaimFrom(ref string, owner Owner, from, actor, note string) (Task, bool, error) {
+func (s *Store) ClaimFrom(ref string, owner Owner, from, actor, note, id string) (Task, bool, error) {
 	if s.noTasks {
 		return Task{}, false, ErrNoTasks
 	}
@@ -92,7 +92,12 @@ func (s *Store) ClaimFrom(ref string, owner Owner, from, actor, note string) (Ta
 		if taken(doc, owner.Session, from) {
 			return Event{}, ErrTaken
 		}
-		return claim(doc, owner, actor, note), nil
+		e := claim(doc, owner, actor, note)
+		if e.Type != "" {
+			doc.Set(ownerHandoverField, id)
+			e.Handover = id
+		}
+		return e, nil
 	})
 }
 

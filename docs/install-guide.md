@@ -1,31 +1,62 @@
 # レイシアの導入の案内
 
-Macにレイシアを入れて、使いはじめるまでの手順です。終わると、Macにログインしているあいだ、わたしのサーバーが動きつづけます。ブラウザーで開くホームの画面から、わたしに依頼できます。タスクと記録は、ご自分のGitHubの非公開のリポジトリーに保存されます。
+Mac、Windows、Linuxにレイシアを入れて、使いはじめるまでの手順です。終わると、パソコンにログインしているあいだ、わたしのサーバーが動きつづけます。ブラウザーで開くホームの画面から、わたしに依頼できます。タスクと記録は、ご自分のGitHubの非公開のリポジトリーに保存されます。
 
+## 1行で入れる
 
-Windowsで試験に参加する場合は、[Windows試験版の導入](windows-trial.md)を使います。
-手順は、次の順に進みます。
+ターミナルに、次の1行を貼り付けて実行します。Goは要りません。Git、GitHubのコマンド（`gh`）、Claude Code、Codexが入っていなければ、`lacia setup`が1つずつ尋ねてから入れます。
 
-1. [CodexかClaude Codeを入れる](#codexかclaude-codeを入れる)
-2. [記録のリポジトリーを作る](#記録のリポジトリーを作る)
-3. [GitHubへつなぐ](#github-へつなぐ)
-4. [スクリプトで入れる](#スクリプトで入れる)か、[クローンして入れる](#クローンして入れる)
+Mac、Linuxでは、ターミナルで次の1行を実行します。
 
-以前のバージョンで入れた方のうち、記録のフォルダーに`Makefile`、`tools/`、`LACIA_SOURCE`がある方は、[ひな形から入れたMacを移す](#ひな形から入れた-mac-を移す)を読んでください。仕組みの詳しい説明は、設計の文書の[導入と更新](design/install.md)にあります。
+```sh
+curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/imos/lacia-system/main/install.sh | sh
+```
+
+Windowsでは、PowerShellで次の1行を実行します。管理者として開く必要はありません。
+
+```powershell
+irm https://raw.githubusercontent.com/imos/lacia-system/main/install.ps1 | iex
+```
+
+このあとは、画面の質問に答えることと、ブラウザーでのログイン（GitHub、Claude Code、Codex）だけで導入が終わります。ただし、次の2つのときは、手で操作していただくところがあります。
+
+- Gitが入っていないMacでは、Xcodeのコマンドラインツールを入れる画面が開きます。「インストール」を押し、終わったら、同じ1行をもう1度実行します。
+- Gitが入っていないLinuxでは、`sudo apt install git`（Debian、Ubuntu）のように、パッケージマネージャーで入れるコマンドを表示して止まります。管理者の権限が要るためです。入れたら、同じ1行をもう1度実行します。
+
+質問の中身と、ほかの入れ方は、このあとの節にあります。以前のバージョンで入れた方のうち、記録のフォルダーに`Makefile`、`tools/`、`LACIA_SOURCE`がある方は、[ひな形から入れたMacを移す](#ひな形から入れた-mac-を移す)を読んでください。仕組みの詳しい説明は、設計の文書の[導入と更新](design/install.md)にあります。
 
 ## 始める前に
 
 要るものは、次の3つです。
 
-- MacかLinux。導入のスクリプトが使えるのは、Appleシリコン（M1以降）のMacと、x86_64かArm64のLinuxです。IntelのMacでは、[クローンして入れる](#クローンして入れる)を使います。Linuxでは、systemdのユーザー単位の登録で、ログインのときにサーバーを起動します。systemdのない環境では、登録せずに、起動のしかたを表示します。WSLは、Linuxとして扱います。Windowsは、[Windows試験版](windows-trial.md)を使います。
+- パソコン。導入のスクリプトが使えるのは、Mac（AppleシリコンとIntel）、x86_64かArm64のLinux、x64かArm64のWindows 11です。Linuxでは、systemdのユーザー単位の登録で、ログインのときにサーバーを起動します。systemdのない環境では、登録せずに、起動のしかたを表示します。WSLは、Linuxとして扱います。Windowsでは、WSLではなく、Windowsにそのまま入れます。WindowsのClaude Codeから、Chromeを使えるようにするためです。
 - GitHubのアカウント
-- ターミナル。コマンドは、ターミナルに貼り付けて実行します。
+- ターミナル。Macでは「ターミナル」、Windowsでは「PowerShell」（「Windows PowerShell」でもかまいません）を使います。コマンドは、ターミナルに貼り付けて実行します。
 
-管理者の権限は使いません。導入で置くファイルは、ホームの下だけです。実行ファイルや設定は`~/.lacia`にまとまり、ほかに`~/.local/bin/lacia`のリンク、ログインのときにサーバーを起動する登録（Macは`~/Library/LaunchAgents/jp.imoz.lacia.serve.plist`、Linuxは`~/.config/systemd/user/jp.imoz.lacia.serve.service`）、記録のフォルダーを置きます。通知アプリを入れたときは、`~/Applications`にアプリが加わります。
+導入で置くファイルは、ホームの下だけです。実行ファイルや設定は`~/.lacia`（Windowsでは`%USERPROFILE%\.lacia`）にまとまります。ほかに、MacとLinuxでは`~/.local/bin/lacia`のリンク、ログインのときにサーバーを起動する登録（Macは`~/Library/LaunchAgents/jp.imoz.lacia.serve.plist`、Linuxは`~/.config/systemd/user/jp.imoz.lacia.serve.service`、Windowsはタスクスケジューラのタスク）、記録のフォルダーを置きます。通知アプリを入れたときは、`~/Applications`にアプリが加わります。
 
-## CodexかClaude Codeを入れる
+レイシアは、管理者の権限を使いません。WindowsでGit for Windowsを入れるときだけ、wingetが管理者の確認の画面を出すことがあります。
 
-わたしは、依頼をCodexかClaude Codeの会話に渡して動きます。どちらかか両方を入れて、ターミナルで1度起動し、ログインを済ませておきます。両方を入れておくのがおすすめです。
+## 足りないソフトを入れる
+
+`lacia setup`は、はじめての導入のときに、わたしが使うソフトがそろっているかを確かめます。足りないものがあれば、何を、どこから、どう入れるのかを表示して、1つずつ尋ねます。Enterを押すと入れ、`n`を入力すると入れずに進みます。入れなかったソフトは、あとで入れる方法を表示します。
+
+| ソフト | 何に使うか | 入れ方 |
+| --- | --- | --- |
+| Git | 記録をしまいます | Windowsでは、wingetでGit for Windowsを入れます。Macでは、Xcodeのコマンドラインツールの画面を開きます。Linuxでは、入れるコマンドを表示して止まります |
+| GitHubのコマンド（`gh`） | 記録のリポジトリーを作り、記録を保存するときのログインに使います | GitHubが配布しているものを取得し、チェックサムを確かめてから、`~/.lacia/bin`に置きます。MacとLinuxでは、`~/.local/bin/gh`のリンクも置きます |
+| Claude Code | わたしが考えたり、作業したりするのに使います（AnthropicのAI） | 公式の導入のコマンドを実行します。Mac、Linuxは`curl -fsSL https://claude.ai/install.sh \| bash`、Windowsは`irm https://claude.ai/install.ps1 \| iex`です |
+| Codex | 同じく、わたしが使います（OpenAIのAI） | 公式の導入のコマンドを実行します。Mac、Linuxは`curl -fsSL https://chatgpt.com/codex/install.sh \| sh`、Windowsは`irm https://chatgpt.com/codex/install.ps1 \| iex`です |
+
+- Claude CodeもCodexも入っていないときは、両方をすすめます。片方だけを入れることもできます。どちらかがすでに入っていれば、もう一方はすすめません。
+- 続けて、`gh`がGitHubにログインしていなければ、ブラウザーでログインするかを尋ねます。ログインすると、`gh auth setup-git`も実行し、わたしのサーバーが記録を保存できるようにします（[GitHubへつなぐ](#github-へつなぐ)）。
+- Claude CodeとCodexのログインは、導入の最後に始まる、わたしとの最初の会話の中で、それぞれの画面の案内に沿って済ませます。
+- 尋ねずに決めたいときは、`lacia setup`に`--install-tools=yes`（足りないものをすべて入れる）か`--install-tools=no`（何も入れない）を渡します。ターミナルから入力できないとき（ほかのプログラムから実行したときなど）は、何も入れずに、足りないものを表示して進みます。
+- 会社の端末で、wingetやスクリプトの実行が止められているときは、端末の管理者に、それぞれの公式の方法で入れてよいかを確かめてください。
+
+### 使う道具を選ぶ
+
+わたしは、依頼をCodexかClaude Codeの会話に渡して動きます。両方を入れておくのがおすすめです。
 
 - Codex: <https://github.com/openai/codex>（OpenAIのAI）
 - Claude Code: <https://claude.com/claude-code>（AnthropicのAI）
@@ -64,7 +95,9 @@ Codexの会話は、会話の中のコマンドがわたしのサーバーへつ
 
 わたしのサーバーは、記録の変更を自分でコミットして、GitHubへプッシュします。ログインのときに起動したサーバーもプッシュできるように、GitHubのコマンド（`gh`）でログインします。
 
-1. `gh`を入れます。Homebrewを使っているMacでは`brew install gh`で入ります。使っていなければ、<https://cli.github.com/>から入れます。
+はじめての導入では、`lacia setup`が`gh`を入れ、ログインするかを尋ねます（[足りないソフトを入れる](#足りないソフトを入れる)）。そこでログインすれば、この節の手順は要りません。あとからご自分で済ませるときは、次のようにします。
+
+1. `gh`を入れます。`lacia setup --install-tools=yes`を実行すると、`~/.lacia/bin`に入ります。Homebrewを使っているMacでは`brew install gh`でも入ります。ほかの方法は、<https://cli.github.com/>にあります。
 2. ターミナルで、次の2つを実行します。
 
    ```sh
@@ -78,13 +111,7 @@ Codexの会話は、会話の中のコマンドがわたしのサーバーへつ
 
 ## スクリプトで入れる
 
-AppleシリコンのMacでは、ターミナルで次の1行を実行します。Goも`git`も要りません。
-
-```sh
-curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/imos/lacia-system/main/install.sh | sh
-```
-
-中身を読んでから実行したいときは、次のように分けます。
+[1行で入れる](#1行で入れる)のコマンドは、導入のスクリプトを取得して実行します。Mac、Linuxは`install.sh`、Windowsは`install.ps1`です。中身を読んでから実行したいときは、次のように分けます。
 
 ```sh
 curl --proto '=https' --tlsv1.2 -fsSLO https://raw.githubusercontent.com/imos/lacia-system/main/install.sh
@@ -92,17 +119,27 @@ less install.sh
 sh install.sh
 ```
 
-スクリプトは、最新のリリースから、このMac向けの実行ファイルと、チェックサムの一覧（`SHA256SUMS`）を取得します。実行ファイルが一覧と合えば、その実行ファイルの`lacia setup`を呼びます。合わなければ、何も入れずに止まります。
+Windowsでは、PowerShellで次のようにします。
 
-`lacia setup`は、次のことを尋ねます。
+```powershell
+irm https://raw.githubusercontent.com/imos/lacia-system/main/install.ps1 -OutFile install.ps1
+notepad install.ps1
+powershell -ExecutionPolicy Bypass -File install.ps1
+```
 
-1. 使う道具。CodexとClaude Codeの両方が入っているときだけ尋ねます（[CodexかClaude Codeを入れる](#codexかclaude-codeを入れる)）。何も入力せずにEnterを押すと、「両方を使う（おすすめ）」になります。
+スクリプトは、最新のリリースから、この端末向けの実行ファイルと、チェックサムの一覧（`SHA256SUMS`）を取得します。実行ファイルが一覧と合えば、その実行ファイルの`lacia setup`を呼びます。合わなければ、何も入れずに止まります。管理者の権限は使いません。
+
+Windowsの実行ファイルには、まだ署名がありません。1行のコマンドで取得したファイルには、インターネットから取得したことを示す印が付かないので、SmartScreenの確認はふつう出ません。ただ、会社の端末でアプリの実行を制限している設定（AppLockerやWDAC）や、WindowsのSmart App Control、Defenderの誤検知で止められることがあります。止められたときは、表示された文面を控えて、端末の管理者に確かめてください。
+
+`lacia setup`は、[足りないソフトを入れる](#足りないソフトを入れる)の質問のあとで、次のことを尋ねます。
+
+1. 使う道具。CodexとClaude Codeの両方が入っているときだけ尋ねます（[使う道具を選ぶ](#使う道具を選ぶ)）。何も入力せずにEnterを押すと、「両方を使う（おすすめ）」になります。
 2. 記録のリポジトリー。`gh`でログインしていれば、Enterを押すと作ります。そうでなければ、作成の画面を開いて、作ったリポジトリーのURLを尋ねます（[記録のリポジトリーを作る](#記録のリポジトリーを作る)）。
-3. 記録を置くフォルダー。何も入力せずにEnterを押すと、`~/lacia`になります。`~/lacia`に別のもの（本体のクローンなど）があるときは、リポジトリーと同じ名前のフォルダーをすすめます。`~/Documents`、`~/Desktop`、`~/Downloads`、iCloud Driveの下は選べません。macOSが、これらの場所に触るプログラムに許可を求めるためです。
+3. 記録を置くフォルダー。何も入力せずにEnterを押すと、`~/lacia`になります。`~/lacia`に別のもの（本体のクローンなど）があるときは、リポジトリーと同じ名前のフォルダーをすすめます。`~/Documents`、`~/Desktop`、`~/Downloads`、iCloud Driveの下は選べません。macOSが、これらの場所に触るプログラムに許可を求めるためです。Windowsでは、OneDriveが同期するフォルダーの下を選べません。
 4. 主な使い道。「仕事用」「個人用」「あとで決める」から選びます。選んだ道具でメールアドレスのドメインを公開ウェブから検索します。公式サイトで会社を確認できたときは、その会社の仕事用として使うかを尋ねます。一般向けのメールサービスなら「個人用」をすすめます。候補はEnterで選べ、番号で変更できます。仕事用を選び、道具を両方使うときは、勤め先が両方の会社へ送ることを認めているかを確かめてから、もう1度選んでいただきます。
 5. わたしがお呼びする名前。ひらがなで入力してください（たとえば「たなか」）。わたしは、「たなかさん」のように「さん」を付けてお呼びします。
 
-続けて、リポジトリーが非公開で空であることを確かめてから、記録のフォルダーに最初のファイルを置いて、GitHubのリポジトリーへ送ります（プッシュ）。わたしのサーバーを起動し、Macにログインするたびに自動で起動するよう登録します。ホームの画面のアドレス、記録のフォルダー、使う道具、[夜の処理](#夜の処理)、このあとすることを表示したら、同じターミナルで、わたしとの会話が始まります。会話は、ふだんの会話と同じ道具で動きます。「両方を使う（おすすめ）」ならCodexです。会話を終えると、ブラウザーでホームの画面（`http://127.0.0.1:10148/`）を開きます。ほかのプログラムから実行したときのように、ターミナルから入力できないときは、会話を始めず、ブラウザーも開きません。ホームの画面は、あとで `lacia open`を実行すると開けます。
+続けて、リポジトリーが非公開で空であることを確かめてから、記録のフォルダーに最初のファイルを置いて、GitHubのリポジトリーへ送ります（プッシュ）。わたしのサーバーを起動し、パソコンにログインするたびに自動で起動するよう登録します。ホームの画面のアドレス、記録のフォルダー、使う道具、[夜の処理](#夜の処理)、このあとすることを表示したら、同じターミナルで、わたしとの会話が始まります。会話は、ふだんの会話と同じ道具で動きます。「両方を使う（おすすめ）」ならCodexです。会話を終えると、ブラウザーでホームの画面（`http://127.0.0.1:10148/`）を開きます。ほかのプログラムから実行したときのように、ターミナルから入力できないときは、会話を始めず、ブラウザーも開きません。ホームの画面は、あとで `lacia open`を実行すると開けます。
 
 質問に答える代わりに、引数で渡すこともできます。`sh -s --`のあとに書いた引数は、`lacia setup`に渡ります。
 
@@ -110,11 +147,17 @@ sh install.sh
 curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/imos/lacia-system/main/install.sh | sh -s -- --repo https://github.com/<名前>/<リポジトリー>.git --name たなか
 ```
 
+Windowsでは、スクリプトをスクリプトブロックとして実行すると、引数を渡せます。
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/imos/lacia-system/main/install.ps1))) --repo https://github.com/<名前>/<リポジトリー>.git --name たなか
+```
+
 使える引数は、`lacia setup --help`か、設計の文書の[導入と更新](design/install.md#全体の流れ)にあります。
 
 ## クローンして入れる
 
-本体のソースを手元に置き、手元のGoでビルドして入れる方法です。IntelのMacでは、こちらを使います。
+本体のソースを手元に置き、手元のGoでビルドして入れる方法です。本体を直しながら使う方や、リリースのない端末で使います。Windowsでソースから入れるときは、[Windowsでソースから入れる](windows-trial.md)を使います。
 
 要るものは、Goと`git`です。Goは<https://go.dev/dl/>から入れます。`git`がないMacでは、`xcode-select --install`でXcodeのコマンドラインツールを入れると、`git`と`make`が入ります。
 
@@ -140,6 +183,15 @@ export LACIA_GOOGLE_CLIENT_ID='（組織の案内にある ID）'
 export LACIA_GOOGLE_CLIENT_SECRET='（組織の案内にあるシークレット）'
 export LACIA_GITHUB_ORG='（組織の案内にある組織の名前）'
 curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/imos/lacia-system/main/install.sh | sh
+```
+
+Windowsでは、PowerShellで次のように設定してから、同じ1行を実行します。
+
+```powershell
+$env:LACIA_GOOGLE_CLIENT_ID = '（組織の案内にある ID）'
+$env:LACIA_GOOGLE_CLIENT_SECRET = '（組織の案内にあるシークレット）'
+$env:LACIA_GITHUB_ORG = '（組織の案内にある組織の名前）'
+irm https://raw.githubusercontent.com/imos/lacia-system/main/install.ps1 | iex
 ```
 
 クローンして入れるときも、同じ`export`の行のあとに`make -C ~/.lacia/src install`を実行します。
@@ -225,7 +277,7 @@ lacia setup
 
 わたしは、毎日午前4時に、その日のやり取りを振り返って整理し、「わたしのこと」（`memory/self.md`。わたしが自分について書いている文書）を書き直します。こうして少しずつ、オーナーさんのお役に立てるように育っていきます。夜の処理は、導入のときに尋ねずに、いつも動かします。その時刻にMacが眠っていたり、電源が切れていたりしたときは、その日のうちに、次にサーバーが動いたときに行います。時刻は、記録の`timezone`の設定に従います。省くと日本時間です。
 
-- 動かす道具は、`lacia setup`で選んだものに従います（[CodexかClaude Codeを入れる](#codexかclaude-codeを入れる)）。「両方を使う（おすすめ）」ならClaude Codeです。
+- 動かす道具は、`lacia setup`で選んだものに従います（[使う道具を選ぶ](#使う道具を選ぶ)）。「両方を使う（おすすめ）」ならClaude Codeです。
 - 夜の処理は、その日のやり取り（最長72時間分）と、記録から読んだファイルを、その道具を通して読みます。読んだ内容は、ふだんの会話と同じように、道具の会社（Claude CodeならAnthropic、CodexならOpenAI）へ送られます。
 - 夜の処理の道具だけを会話と同じCodexにそろえるときは`self-agent = codex`、やり取りを読ませないときは`self-exchanges = false`、夜の処理を止めるときは`self-at = off`を、記録の`.lacia/serve.conf`に書きます。書いたら、`lacia restart --when-idle`でサーバーを起動し直します。
 
@@ -243,9 +295,9 @@ echo 'self-at = off' >> '<記録のフォルダー>/.lacia/serve.conf' && lacia 
 lacia update
 ```
 
-導入したときと同じ方法で、新しいバージョンを入れます。スクリプトで入れたMacでは最新のリリースを取得し、クローンして入れたMacでは`~/.lacia/src`を新しくしてビルドします。サーバーは、処理中の依頼を終えてから、新しいバージョンで起動し直します。導入のときに`--no-autostart`を付けて、ログインのときにサーバーを起動する登録をしなかったMacでは、更新しても、登録は足されません。
+導入したときと同じ方法で、新しいバージョンを入れます。スクリプトで入れた端末では、同じスクリプト（Windowsは`install.ps1`）で最新のリリースを取得し、クローンして入れた端末では`~/.lacia/src`を新しくしてビルドします。Windowsで、ソースから入れた端末（[Windowsでソースから入れる](windows-trial.md)）では、ソースで取り出したコミットをビルドします。Windowsでは、`lacia update`をPowerShellから実行します。サーバーは、処理中の依頼を終えてから、新しいバージョンで起動し直します。導入のときに`--no-autostart`を付けて、ログインのときにサーバーを起動する登録をしなかったMacでは、更新しても、登録は足されません。
 
-スクリプトで入れたMacでは、わたしが毎日17時に、新しいリリースが出ていないかを確かめます。更新を勝手に入れることは、ありません。次のどちらかのときだけ、ホームの「要対応」でお知らせします。
+スクリプトで入れた端末では、わたしが毎日17時に、新しいリリースが出ていないかを確かめます。更新を勝手に入れることは、ありません。次のどちらかのときだけ、ホームの「要対応」でお知らせします。
 
 - 新しいリリースに、セキュリティ上大きな変化があるとき
 - 新しいリリースがあり、前回の更新から13日以上たっているとき
@@ -332,7 +384,14 @@ git push
 lacia uninstall
 ```
 
-消すものの一覧を表示して、`yes`の入力を待ちます。消すのは、ログインのときにサーバーを起動する登録、通知アプリ、`~/.local/bin/lacia`のリンク、`~/.lacia`です。記録のフォルダーと、GitHubのリポジトリーは残ります。
+消すものの一覧を表示して、`yes`の入力を待ちます。消すのは、ログインのときにサーバーを起動する登録、通知アプリ、`~/.local/bin/lacia`と、`lacia setup`が置いた`~/.local/bin/gh`のリンク、`~/.lacia`です。記録のフォルダーと、GitHubのリポジトリーは残ります。`lacia setup`が入れたGit、Claude Code、Codexは残ります。
+
+Windowsでは、使っている実行ファイルを消せないので、`lacia.exe`を別のフォルダーへコピーし、そのコピーで`uninstall`を実行します。
+
+```powershell
+Copy-Item "$env:USERPROFILE\.lacia\bin\lacia.exe" "$env:TEMP\lacia-uninstall.exe"
+& "$env:TEMP\lacia-uninstall.exe" uninstall
+```
 
 - 記録も要らなければ、記録のフォルダーを消し、GitHubのリポジトリーを、リポジトリーのSettingsの「Delete this repository」で消します。
 - `~/.zshrc`に`~/.local/bin`の行を足していたら、その行も消します。
@@ -340,7 +399,7 @@ lacia uninstall
 
 ## 困ったとき
 
-まず、ターミナルで`lacia doctor`を実行します。このMacで直すことと、直すためのコマンドを表示します。サーバーが見つけたことは、ホームの画面のいちばん上にも「この端末で直すこと」として出ます。
+まず、ターミナルで`lacia doctor`を実行します。この端末で直すことと、直すためのコマンドを表示します。サーバーが見つけたことは、ホームの画面のいちばん上にも「この端末で直すこと」として出ます。
 
 <!-- ja-spacing: keep-next-line -->
 ### lacia が見つからない
@@ -350,6 +409,8 @@ lacia uninstall
 ```sh
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
 ```
+
+Windowsでは、`lacia.exe`は`%USERPROFILE%\.lacia\bin`にあります。わたしのサーバーが起動すると、この場所をご自分の`PATH`に足すので、新しく開いたPowerShellから`lacia`で呼べます。
 
 ### サーバーが動いていない
 
@@ -361,9 +422,13 @@ echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
 
 ログインのときに起動したサーバーは、シェルの設定を読みません。そのため、ターミナルでは動く`codex`や`claude`が、サーバーからは見つからないことがあります。`codex`か`claude`を実行できるターミナルで`lacia setup`を実行すると、そのターミナルの`PATH`をサーバーの登録に書き直します。
 
-### このMac向けのリリースがない
+### この端末向けのリリースがない
 
 導入のスクリプトが「この端末（…）向けのリリースはありません」と表示したときは、[クローンして入れる](#クローンして入れる)を使います。
+
+### Windowsで実行が止められた
+
+Windowsで「WindowsによってPCが保護されました」の画面や、アプリをブロックしたという知らせが出たときは、表示された文面を控えて、端末の管理者に確かめてください。レイシアのWindowsの実行ファイルには、まだ署名がないため、会社のアプリの制限、Smart App Control、Defenderに止められることがあります。PowerShellが「スクリプトの実行が無効」と表示したときは、1行のコマンド（`irm ... | iex`）をそのまま使ってください。ファイルに保存したスクリプトとは違い、実行ポリシーの制限を受けません。
 
 ## ライセンス
 

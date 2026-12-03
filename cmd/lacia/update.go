@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,8 +15,6 @@ import (
 	"github.com/imos/lacia-system/internal/home"
 	"github.com/imos/lacia-system/internal/update"
 )
-
-const installScript = "https://raw.githubusercontent.com/imos/lacia-system/main/install.sh"
 
 // runUpdate runs the way in that set this machine up once more: make install
 // in the clone at ~/.lacia/src, or the install script. Either ends in lacia
@@ -44,10 +43,10 @@ func runUpdate(args []string) error {
 	}
 	src := filepath.Join(tools.Path(), "src")
 	if !pathExists(src) {
-		if _, err := program.Curl().Output(ctx, "", "--proto", "=https", "--tlsv1.2", "-fsSL", "-o", filepath.Join(tools.Path(), "tmp", "install.sh"), "--create-dirs", installScript); err != nil {
-			return fmt.Errorf("導入のスクリプトを取得できませんでした: %w", err)
+		script, err := installScriptURL()
+		if err != nil {
+			return err
 		}
-		defer tools.Remove("tmp/install.sh")
 		// Read before the installer replaces this binary: after it, the
 		// releases are no longer above the version in use.
 		var fixes []string
@@ -56,7 +55,7 @@ func runUpdate(args []string) error {
 				fixes = notice.Fixes
 			}
 		}
-		if err := attached(program.Sh().Command(ctx, filepath.Join(tools.Path(), "tmp", "install.sh")), ""); err != nil {
+		if err := runInstallScript(ctx, tools, script); err != nil {
 			return err
 		}
 		if len(fixes) > 0 {
@@ -77,6 +76,21 @@ func runUpdate(args []string) error {
 		}
 	}
 	return installFromClone(ctx, src)
+}
+
+// installScriptURL is the install script of this OS that lacia update runs
+// again. LACIA_INSTALL_URL replaces it, for a test against a script served
+// from this machine; the script then takes the release from where
+// LACIA_DOWNLOAD_URL says.
+func installScriptURL() (string, error) {
+	script := os.Getenv("LACIA_INSTALL_URL")
+	if script == "" {
+		return installScript, nil
+	}
+	if u, err := url.Parse(script); err == nil && (u.Scheme == "https" || u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost")) {
+		return script, nil
+	}
+	return "", fmt.Errorf("LACIA_INSTALL_URLには、https://で始まるURLを指定してください")
 }
 
 // installFromClone does what make install does, without make: it builds
@@ -187,9 +201,11 @@ func runUninstall(args []string) error {
 			return err
 		}
 	}
-	if link, err := os.Readlink(filepath.Join(home.User(os.Getenv), ".local", "bin", "lacia")); err == nil && disk.Within(dir, link) {
-		if err := disk.UnlinkCommand(); err != nil {
-			return err
+	for _, name := range []string{"lacia", "gh"} {
+		if link, err := os.Readlink(filepath.Join(home.User(os.Getenv), ".local", "bin", name)); err == nil && disk.Within(dir, link) {
+			if err := disk.UnlinkCommand(name); err != nil {
+				return err
+			}
 		}
 	}
 	if err := disk.RemoveTools(dir); err != nil {

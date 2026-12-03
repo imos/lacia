@@ -25,15 +25,16 @@ type projectBlock struct {
 type MachineIssue struct{ Problem, Fix, Guide string }
 
 type homeData struct {
-	Machine        []MachineIssue
-	Projects       []projectBlock // active projects, each with its next task
-	Chat           *chatData
-	Calendar       template.HTML
-	Sections       []Section
-	RecentRoutines []routineRecent
-	Recent         []task.Task
-	Flash          string
-	Undo           *completionUndo
+	Machine            []MachineIssue
+	ContinuationHealth []string
+	Projects           []projectBlock // active projects, each with its next task
+	Chat               *chatData
+	Calendar           template.HTML
+	Sections           []Section
+	RecentRoutines     []routineRecent
+	Recent             []task.Task
+	Flash              string
+	Undo               *completionUndo
 	// Tasks is false in a repository that keeps no tasks: the page then
 	// shows recurring work that needs attention.
 	Tasks bool
@@ -65,6 +66,9 @@ func (d homeData) Contents() []homeLink {
 	if len(d.Machine) > 0 {
 		links = append(links, homeLink{"machine", "この端末で直すこと", "🛠️", len(d.Machine)})
 	}
+	if len(d.ContinuationHealth) > 0 {
+		links = append(links, homeLink{"continuation-health", "稼働状況", "🛠️", len(d.ContinuationHealth)})
+	}
 	if d.Chat != nil {
 		links = append(links, homeLink{"chat", "チャット", "💬", 0})
 	}
@@ -93,10 +97,11 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	active, inProject := s.activePlans()
 	lists := s.homeLists(tasks, list, inProject)
 	data := homeData{
-		Projects: s.projectBlocks(active, list),
-		Recent:   lists.closed,
-		Flash:    r.URL.Query().Get("flash"),
-		Tasks:    true,
+		Projects:           s.projectBlocks(active, list),
+		Recent:             lists.closed,
+		Flash:              r.URL.Query().Get("flash"),
+		Tasks:              true,
+		ContinuationHealth: s.continuationHealth(list.now),
 	}
 	data.Sections = []Section{
 		s.section("review", "要対応", task.OwnerName+"に結果を読んでいただくか、判断、回答、操作をしていただくのを待っています。", lists.review, list),

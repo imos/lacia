@@ -9,15 +9,21 @@
 
 ## インストール
 
-はじめに、CodexかClaude Codeを入れてログインし、記録用に空の非公開GitHubリポジトリーをご用意ください。GitHub CLI（`gh`）で`gh auth login`と`gh auth setup-git`を実行したら、お使いの端末に合う方法でインストールしてください。準備から最初の依頼までの手順は、[導入の案内](docs/install-guide.md)にあります。
+お使いの端末に合う1行を、ターミナルに貼り付けて実行してください。Goは要りません。Git、GitHub CLI（`gh`）、Claude Code、Codexが入っていなければ、`lacia setup`が1つずつうかがってから入れ、GitHubへのログインも案内します。準備から最初の依頼までの手順は、[導入の案内](docs/install-guide.md)にあります。
 
-**AppleシリコンのMac**
+**Mac・Linux**
 
 ```sh
 curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/imos/lacia-system/main/install.sh | sh
 ```
 
-**IntelのMac・Linuxや、ソースからビルドする場合**
+**Windows（PowerShell）**
+
+```powershell
+irm https://raw.githubusercontent.com/imos/lacia-system/main/install.ps1 | iex
+```
+
+**ソースからビルドする場合**
 
 Go、Git、`make`が必要です。
 
@@ -26,7 +32,7 @@ git clone https://github.com/imos/lacia-system.git ~/.lacia/src
 make -C ~/.lacia/src install
 ```
 
-どちらの方法でも`lacia setup`が始まります。記録用のリポジトリーと、わたしに呼んでほしいお名前を設定してください。Linuxでは、セットアップの最後に表示される手順でサーバーを起動します。起動したら、Webのホームから話しかけてください。
+どの方法でも`lacia setup`が始まります。記録用のリポジトリーと、わたしに呼んでほしいお名前を設定してください。最後に、そのターミナルでわたしとの最初の会話が始まります。そのあとは、Webのホームから話しかけてください。Windowsの実行ファイルには、まだ署名がありません。会社の端末で実行が止められたときは、[導入の案内](docs/install-guide.md#windowsで実行が止められた)をご覧ください。
 
 ## 詳しい使い方
 

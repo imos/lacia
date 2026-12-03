@@ -29,6 +29,7 @@ main() {
 	platform="$(uname -s)/$(uname -m)"
 	case $platform in
 	Darwin/arm64) asset=lacia-darwin-arm64 ;;
+	Darwin/x86_64) asset=lacia-darwin-amd64 ;;
 	Linux/x86_64 | Linux/amd64) asset=lacia-linux-amd64 ;;
 	Linux/aarch64 | Linux/arm64) asset=lacia-linux-arm64 ;;
 	*) fail "この端末（${platform}）向けのリリースはありません。本体をクローンして、make installで入れてください。手順は https://github.com/imos/lacia-system/blob/main/docs/install-guide.md にあります。" ;;

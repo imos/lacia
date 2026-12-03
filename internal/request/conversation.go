@@ -54,6 +54,9 @@ func (r Request) Posted() string {
 	return text
 }
 
+// OpeningLabel marks what the conversation said first, before its reply.
+const OpeningLabel = "取りかかること"
+
 // Utterance is one thing said in a place where replies go.
 type Utterance struct {
 	RequestID string    `json:"request_id"`
@@ -93,6 +96,9 @@ func (q *Queue) utterances(replyTo string, include func(*Request) bool) []Uttera
 				said.Waiting = r.StatusLabel()
 			}
 			out = append(out, said)
+		}
+		if r.Opening != "" {
+			out = append(out, Utterance{RequestID: r.ID, At: r.OpeningAt, Lacia: true, Text: r.Opening, Stage: OpeningLabel, TaskID: r.TaskID})
 		}
 		if r.Finished.IsZero() {
 			continue
@@ -138,6 +144,11 @@ func (q *Queue) Context(r Request) string {
 	first := len(said)
 	for first > 0 && len(lines) < contextUtterances {
 		u := said[first-1]
+		if u.Stage == OpeningLabel {
+			// The reply that follows says it better.
+			first--
+			continue
+		}
 		text := u.Text
 		if runes := []rune(text); len(runes) > contextEachRunes {
 			text = string(runes[:contextEachRunes]) + "…（長いので、ここまでにしました。）"

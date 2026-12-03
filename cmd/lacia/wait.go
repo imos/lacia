@@ -191,7 +191,12 @@ func runWait(args []string) error {
 		method := "GET"
 		var in any
 		if args[0] != "show" {
-			method, in = "PATCH", map[string]bool{args[0]: true}
+			method = "PATCH"
+			body := map[string]any{args[0]: true}
+			if args[0] == "ack" && args[1] == os.Getenv("LACIA_HANDOVER") {
+				body["attempt"] = os.Getenv("LACIA_HANDOVER_ATTEMPT")
+			}
+			in = body
 		}
 		err := apiCall(method, path, in, &h)
 		if args[0] == "ack" && err != nil {

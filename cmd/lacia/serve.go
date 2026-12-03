@@ -186,7 +186,7 @@ const calendarOverridesDefault = ".lacia/calendar-overrides.json"
 // in AGENTS.md. The instructions leave to the rules what the rules of the
 // binary say about these matters, and such a repository may say nothing of
 // them.
-const ownRulesNote = "この会話では、記録の`AGENTS.md`を決まりの本文として使います。「目の前の状況に合わせる」「わたしのこと」「ブラウザーで公開ページを調べるとき」について、そこに決まりがなければ、`lacia rules`の該当する節を読んでください。別のプロファイルとのやり取りについても、決まりがなければ`lacia rules peers`を読んでください。内容が食い違うときは`AGENTS.md`に従ってください。\n"
+const ownRulesNote = "この会話では、記録の`AGENTS.md`を決まりの本文として使います。「目の前の状況に合わせる」「わたしのこと」について、そこに決まりがなければ、`lacia rules`の該当する節を読んでください。ブラウザーで公開ページを調べるときは、`lacia rules permissions`の該当する節を読んでください。別のプロファイルとのやり取りについても、決まりがなければ`lacia rules peers`を読んでください。内容が食い違うときは`AGENTS.md`に従ってください。\n"
 
 // windowInstructions fits the instructions of a conversation the server
 // starts to the repository it works in. The text marks where the owner's

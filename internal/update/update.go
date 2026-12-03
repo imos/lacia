@@ -378,7 +378,7 @@ const telling = `
 6. 更新のあとに、持ち主がすること
 7. 更新するときは「更新して」、見送るときは「今回は見送る」と伝えていただくこと。見送ったときに、次のお知らせがいつ出るのか
 
-更新は、持ち主の指示があってから、lacia updateで行います。前のバージョンへ戻すときは、mv ~/.lacia/bin/lacia.previous ~/.lacia/bin/lacia のあとに、lacia restart --when-idle を実行します。
+更新は、持ち主の指示があってから、lacia updateで行います。更新を終えたあとと、見送ると決まったあとは、lacia task matters S0004で用件の印を読み、その印を指定してもう1度実行して、お知らせの用件を閉じます。持ち主に画面で閉じていただく必要はありません。前のバージョンへ戻すときは、mv ~/.lacia/bin/lacia.previous ~/.lacia/bin/lacia のあとに、lacia restart --when-idle を実行します。
 `
 
 // fixing is how the conversation goes about what the releases say to change

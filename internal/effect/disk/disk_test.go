@@ -184,14 +184,14 @@ func TestInstall(t *testing.T) {
 
 	link := filepath.Join(home, ".local/bin/lacia")
 	for _, target := range []string{"/old/lacia", "/new/lacia"} {
-		if err := LinkCommand(target); err != nil {
+		if err := LinkCommand("lacia", target); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if got, _ := os.Readlink(link); got != "/new/lacia" {
 		t.Errorf("link points at %q", got)
 	}
-	if err := UnlinkCommand(); err != nil {
+	if err := UnlinkCommand("lacia"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(link); !os.IsNotExist(err) {
@@ -199,7 +199,7 @@ func TestInstall(t *testing.T) {
 	}
 
 	os.WriteFile(link, []byte("someone's binary"), 0o755)
-	if err := UnlinkCommand(); err != nil {
+	if err := UnlinkCommand("lacia"); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(t, link); got != "someone's binary" {

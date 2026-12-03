@@ -15,6 +15,8 @@ import (
 // fingerprints used to notice changes. The fingerprints have no live context
 // such as the current date or memory files.
 type SessionRules struct {
+	// Core holds All, the rules of the window conversation. The JSON name
+	// stays, so that a server can read it from an older or newer binary.
 	Core     string   `json:"core"`
 	Behavior string   `json:"behavior"`
 	Revision Revision `json:"revision"`
@@ -47,11 +49,13 @@ func ReadSessionRules(root, owner string) (SessionRules, error) {
 		if err != nil {
 			return SessionRules{}, err
 		}
-		if doc.Name == Core {
-			s.Core = text
-		}
 		add(doc.Name, text)
 	}
+	all, err := All(root, owner)
+	if err != nil {
+		return SessionRules{}, err
+	}
+	s.Core = all
 	return s, nil
 }
 

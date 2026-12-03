@@ -56,7 +56,7 @@ func (s *serveRun) startSelf() error {
 		if server.Changed != nil {
 			server.Changed()
 		}
-		text := "自分についての記録（`" + selfPath + "`）が新しくなりました。読み直して、これまでのやり取りを自分がどう受け止めてきたかを確かめてください。作業の許可については、これまでどおり決まりに従ってください。読み終えたら、「報告はありません。」とだけ答えてください。"
+		text := "自分についての記録（`" + selfPath + "`）が新しくなりました。読み直して、これまでのやり取りを自分がどう受け止めてきたかを確かめてください。作業の許可については、これまでどおり決まりに従ってください。項目の日付や願いごとの扱いは、`lacia rules self`にあります。読み終えたら、「報告はありません。」とだけ答えてください。"
 		if _, _, err := queue.Add(request.Request{ID: "self-" + night.At.UTC().Format("20060102-150405"), Kind: request.System, Source: "夜の書き直し", Text: text}); err != nil {
 			slog.Error("self notice", "detail", "「わたしのこと」を書き直したことを窓口に知らせられませんでした。", "error", err)
 		}

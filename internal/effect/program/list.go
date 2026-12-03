@@ -40,8 +40,14 @@ func Go() Program { return Program{"go"} }
 // PATH, as Systemctl is.
 func SystemdInhibit() Program { return Program{"systemd-inhibit"} }
 
-// Gh is GitHub's command, found in PATH where the owner has installed it.
+// Gh is GitHub's command, found in PATH where the owner has installed it,
+// or where lacia setup has put it, which it adds to PATH.
 func Gh() Program { return Program{"gh"} }
+
+// Winget is the package manager of Windows, which lacia setup asks to
+// install Git for Windows. It is found in PATH, under the WindowsApps of
+// the user.
+func Winget() Program { return Program{"winget"} }
 
 // The owner chooses where these are installed. The path comes from a flag
 // or a setting outside the records, or is the bare name to find in PATH.

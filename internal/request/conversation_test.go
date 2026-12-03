@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/imos/lacia-system/internal/agentcli"
 )
 
 func chatQueue(t *testing.T) *Queue {
@@ -210,5 +212,48 @@ func TestChosenReplyPostsOnlyBelowTheMark(t *testing.T) {
 	}
 	if strings.Contains(Prompt(Request{ID: "inbox-m-2", ReplyTo: "discord:1", Text: "伝言です。"}), replyMark) {
 		t.Error("a reply that is always posted was told about the mark")
+	}
+}
+
+// What the conversation says first appears in the chat while the request
+// runs, stays after the reply, and is not repeated to the conversation.
+func TestChatShowsTheOpeningEarly(t *testing.T) {
+	q := chatQueue(t)
+	asked := say(t, q, "T0001はどうなっていますか。")
+	q.Add(Request{ID: "scheduled-1", Source: Scheduled, ReplyTo: Chat, Text: "決めた時刻になりました。"})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	finished := 0
+	q.Finished = func(Request) {
+		if finished++; finished == 2 {
+			cancel()
+		}
+	}
+	var during []Utterance
+	q.Work(ctx, false, func(ctx context.Context, _ string) (string, string, error) {
+		tell := agentcli.Interim(ctx)
+		tell("T0001の本文を読みます。")
+		tell("次に履歴を読みます。")
+		if Current(ctx).ID == asked.ID {
+			during = q.Utterances(Chat, time.Time{}, 0)
+		}
+		return "T0001は確認待ちです。", "turn", nil
+	}, nil)
+	if len(during) != 2 || during[1].Text != "T0001の本文を読みます。" || during[1].Stage != OpeningLabel || !during[1].Lacia {
+		t.Fatalf("while running: %+v", during)
+	}
+	var got []string
+	for _, u := range q.Utterances(Chat, time.Time{}, 0) {
+		got = append(got, u.Text)
+	}
+	if want := "T0001はどうなっていますか。|T0001の本文を読みます。|T0001は確認待ちです。|T0001は確認待ちです。"; strings.Join(got, "|") != want {
+		t.Errorf("the chat = %q", got)
+	}
+	if r, _ := q.Get("scheduled-1"); r.Opening != "" {
+		t.Errorf("a scheduled request kept %q", r.Opening)
+	}
+	say(t, q, "ありがとう。")
+	if next := turn(t, q, "どういたしまして。", nil); strings.Contains(next, "本文を読みます") || !strings.Contains(next, "T0001は確認待ちです。") {
+		t.Errorf("the context = %q", next)
 	}
 }

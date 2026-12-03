@@ -53,6 +53,10 @@
   <p class="hint">サーバーが、この端末で見つけたことです。ターミナルでlacia doctorを実行すると、ほかの点検も行います。</p>
   <ul class="rows">{{range .Machine}}<li><p>{{.Problem}}{{if .Guide}} <a href="{{.Guide}}">案内を読む</a>{{end}}</p>{{if .Fix}}<pre>{{.Fix}}</pre>{{end}}</li>{{end}}</ul>
 </section>{{end}}
+{{if .ContinuationHealth}}<section class="list machine" id="home-continuation-health" tabindex="-1">
+  <h2>稼働状況 <span class="count">{{len .ContinuationHealth}}</span></h2>
+  <ul class="rows">{{range .ContinuationHealth}}<li><p>{{.}}</p></li>{{end}}</ul>
+</section>{{end}}
 {{if .Chat}}{{template "chat" .Chat}}{{end}}
 {{if .Calendar}}<section class="calendar" id="home-calendar" tabindex="-1">{{.Calendar}}</section>{{end}}
 

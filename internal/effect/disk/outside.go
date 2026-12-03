@@ -13,8 +13,8 @@ import (
 // directory:
 //
 //   - the definition that keeps the server running (a launchd agent, or a
-//     systemd unit of the user), and the link that puts lacia in PATH, each
-//     at a path fixed here;
+//     systemd unit of the user), and the links that put lacia, and the gh
+//     lacia setup installed, in PATH, each at a path fixed here;
 //   - a directory in the system's temporary directory for what lasts one
 //     conversation (TempDir), or for the socket of a Codex whose state
 //     directory belongs to another user (SocketDir);
@@ -105,9 +105,13 @@ func RemoveSystemdUnit(label string) error {
 	return dir.Remove(filepath.Base(path))
 }
 
-// LinkCommand makes ~/.local/bin/lacia a symbolic link to target, replacing
-// what was there in one step.
-func LinkCommand(target string) error {
+// LinkCommand makes ~/.local/bin/<name> a symbolic link to target,
+// replacing what was there in one step. The names are the commands lacia
+// setup puts there: lacia, and gh when it installed gh.
+func LinkCommand(name, target string) error {
+	if name != filepath.Base(name) {
+		return fmt.Errorf("%sは、~/.local/binに置くコマンドの名前ではありません", name)
+	}
 	dir, err := homeDir(".local/bin", 0o755)
 	if err != nil {
 		return err
@@ -116,27 +120,30 @@ func LinkCommand(target string) error {
 	tmp := ".lacia.tmp-" + rand.Text()
 	err = dir.root.Symlink(target, tmp)
 	if err == nil {
-		err = dir.root.Rename(tmp, "lacia")
+		err = dir.root.Rename(tmp, name)
 	}
 	if err != nil {
 		dir.root.Remove(tmp)
 	}
-	return dir.fail("link", "lacia", err)
+	return dir.fail("link", name, err)
 }
 
-// UnlinkCommand removes ~/.local/bin/lacia only when it is a link: a file
+// UnlinkCommand removes ~/.local/bin/<name> only when it is a link: a file
 // there was put by someone else.
-func UnlinkCommand() error {
+func UnlinkCommand(name string) error {
+	if name != filepath.Base(name) {
+		return fmt.Errorf("%sは、~/.local/binに置くコマンドの名前ではありません", name)
+	}
 	dir, err := homeDir(".local/bin", 0o755)
 	if err != nil {
 		return err
 	}
 	defer dir.Close()
-	info, err := dir.root.Lstat("lacia")
+	info, err := dir.root.Lstat(name)
 	if errors.Is(err, os.ErrNotExist) || err == nil && info.Mode()&os.ModeSymlink == 0 {
 		return nil
 	}
-	return dir.Remove("lacia")
+	return dir.Remove(name)
 }
 
 func homeDir(name string, mode os.FileMode) (*Dir, error) {

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/imos/lacia-system/internal/agentcli"
 	"github.com/imos/lacia-system/internal/effect/disk"
 	"github.com/imos/lacia-system/internal/fakecmd"
 	"github.com/imos/lacia-system/internal/rules"
@@ -91,7 +92,7 @@ func TestRunKeepsOneConversation(t *testing.T) {
 	if strings.Contains(args[0], "--resume") || !strings.HasSuffix(args[1], "--resume s-1") {
 		t.Errorf("the second run must resume the first:\n%s", strings.Join(args, "\n"))
 	}
-	for _, want := range []string{"-p --output-format json", "--permission-mode acceptEdits", "--allowedTools Bash(lacia:*)", "--append-system-prompt 指示"} {
+	for _, want := range []string{"-p --output-format stream-json --verbose", "--permission-mode acceptEdits", "--allowedTools Bash(lacia:*)", "--append-system-prompt 指示"} {
 		if !strings.Contains(args[0], want) {
 			t.Errorf("arguments lack %q: %s", want, args[0])
 		}
@@ -126,6 +127,37 @@ func TestRunReportsFailures(t *testing.T) {
 	}
 	if r.Session() != "" {
 		t.Error("an ephemeral runner keeps no session")
+	}
+}
+
+func TestRunPassesOnWhatIsSaidBeforeATool(t *testing.T) {
+	events := []string{
+		`{"type":"system","subtype":"init","session_id":"s-1"}`,
+		`{"type":"assistant","parent_tool_use_id":null,"message":{"content":[{"type":"thinking","thinking":""}]}}`,
+		`{"type":"assistant","parent_tool_use_id":null,"message":{"content":[{"type":"text","text":"T0001の本文を読みます。"}]}}`,
+		`{"type":"assistant","parent_tool_use_id":null,"message":{"content":[{"type":"tool_use","name":"Bash"}]}}`,
+		`{"type":"assistant","parent_tool_use_id":"tool-1","message":{"content":[{"type":"text","text":"サブエージェントの文です。"},{"type":"tool_use","name":"Bash"}]}}`,
+		`{"type":"assistant","parent_tool_use_id":null,"message":{"content":[{"type":"text","text":"次の一覧も読みます。"},{"type":"tool_use","name":"Bash"}]}}`,
+		`{"type":"assistant","parent_tool_use_id":null,"message":{"content":[{"type":"text","text":"終わりました。"}]}}`,
+		`{"type":"result","is_error":false,"result":"終わりました。","session_id":"s-1","uuid":"u-1"}`,
+	}
+	command, dir := fake(t, answer{Stdout: strings.Join(events, "\n") + "\n"})
+	r := New(Config{Command: []string{command}, Workspace: dir, Ephemeral: true})
+	var told []string
+	ctx := agentcli.WithInterim(context.Background(), func(text string) { told = append(told, text) })
+	reply, turn, err := r.Run(ctx, "読んでください")
+	if err != nil || reply != "終わりました。" || turn != "u-1" {
+		t.Fatalf("reply=%q turn=%q err=%v", reply, turn, err)
+	}
+	if len(told) != 1 || told[0] != "T0001の本文を読みます。" {
+		t.Fatalf("told %q", told)
+	}
+
+	// A reply without any tool says nothing early: the whole of it is the reply.
+	command, dir = fake(t, answer{Stdout: events[2] + "\n" + events[7]})
+	told = nil
+	if _, _, err := New(Config{Command: []string{command}, Workspace: dir, Ephemeral: true}).Run(ctx, "x"); err != nil || told != nil {
+		t.Fatalf("told %q err %v", told, err)
 	}
 }
 

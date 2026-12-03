@@ -28,6 +28,10 @@ func QueueMessage(item Handover, owner string) string {
 func ContinuationPrompt(item Handover, owner string) string {
 	var b strings.Builder
 	b.WriteString("作業ディレクトリーのAGENTS.mdを読み、この端末での決まりと文章の書き方に従ってください。\n\n")
+	if item.Resume != nil {
+		fmt.Fprintf(&b, "タスク%sの続きを始めます。まず `lacia wait ack %s` を実行してください。断られたら作業を始めないでください。\n\n%s\n", item.TaskID, item.ID, item.Then)
+		return b.String()
+	}
 	fmt.Fprintf(&b, "%sから、タスク%sの申し送りが届いています。\n\n%s\n\n", item.From, item.TaskID, indent(item.Then))
 	if item.WaitID != "" {
 		fmt.Fprintf(&b, "終了待ち%sの続きです。`lacia wait show %s`で、何を待っていたかと処理の結果を確かめられます。\n\n", item.WaitID, item.WaitID)

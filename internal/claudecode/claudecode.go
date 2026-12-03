@@ -34,6 +34,7 @@ Claude Codeは依頼ごとに起動し、返事を出すと終了します。窓
 - サブエージェントに任せた作業は、返事を終える前に結果を受け取ってください。作業中に返事を終えると、その作業も途中で止まります。
 - 完了の知らせがあとから別のメッセージで届くことはありません。受け取った結果は、今回の返事で伝えてください。
 - 長くかかる作業は、区切りごとにタスクの記録へ書いてから進めます。
+- 決まりに、作業を任せたら着手の返事で終えるとあっても、Claude Codeでは結果を受け取ってから返事を終えます。コマンドやサブエージェントを使う前に書いた最初の文は、Webのチャットでは「取りかかること」として、先に画面に出ます。
 `
 
 type Config struct {
@@ -82,7 +83,7 @@ func (r *Runner) Session() string {
 	return strings.TrimSpace(string(data))
 }
 
-// result is the last line `claude -p --output-format json` prints.
+// result is the last line `claude -p --output-format stream-json` prints.
 type result struct {
 	Type      string `json:"type"`
 	IsError   bool   `json:"is_error"`
@@ -161,7 +162,9 @@ func (r result) searched() bool {
 
 func (r *Runner) args(session, instructions string) []string {
 	args := append([]string{}, r.cfg.Command[1:]...)
-	args = append(args, "-p", "--output-format", "json")
+	// stream-json shows what is said before each tool while the turn goes
+	// on; it requires --verbose with -p.
+	args = append(args, "-p", "--output-format", "stream-json", "--verbose")
 	if r.cfg.ReviewOnly {
 		args = append(args, "--permission-mode", "dontAsk", "--safe-mode", "--restricted", "--no-session-persistence",
 			"--strict-mcp-config", "--disallowedTools", "mcp__*")
@@ -192,34 +195,107 @@ func (r *Runner) run(ctx context.Context, text, session, instructions string) (r
 	// The message goes in on standard input: it can be long, and arguments
 	// are visible to other processes.
 	cmd.Stdin = strings.NewReader(text)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	var stderr bytes.Buffer
+	out := &stream{interim: agentcli.Interim(ctx)}
+	cmd.Stdout, cmd.Stderr = out, &stderr
 	runErr := cmd.Run()
 	if ctx.Err() != nil {
 		return result{}, ctx.Err()
 	}
-	out := strings.TrimSpace(stdout.String())
-	if strings.Contains(out, "No conversation found") || strings.Contains(stderr.String(), "No conversation found") {
+	out.flush()
+	rest := strings.TrimSpace(string(out.rest))
+	if strings.Contains(rest, "No conversation found") || strings.Contains(stderr.String(), "No conversation found") {
 		return result{}, errNoSession
 	}
-	// The result is the last line that parses; warnings may come before it.
-	var res result
-	lines := strings.Split(out, "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		if json.Unmarshal([]byte(lines[i]), &res) == nil && res.Type == "result" {
-			break
-		}
-		res = result{}
-	}
+	res := out.result
 	switch {
 	case res.Type != "result" && runErr != nil:
 		return result{}, fmt.Errorf("Claude Codeを実行できませんでした: %w: %s", runErr, tail(stderr.String()))
 	case res.Type != "result":
-		return result{}, fmt.Errorf("Claude Codeの返事を読めませんでした: %s", tail(out))
+		return result{}, fmt.Errorf("Claude Codeの返事を読めませんでした: %s", tail(rest))
 	case res.IsError:
 		return result{}, fmt.Errorf("Claude Codeがエラーを返しました: %s", tail(res.Result))
 	}
 	return res, nil
+}
+
+// stream reads the events of `claude -p --output-format stream-json` as
+// they are written. It keeps the result, passes on the first text of the
+// main conversation that is followed by a tool, and keeps the end of
+// anything else for error messages.
+type stream struct {
+	interim func(string)
+	partial []byte
+	said    string // the last text of the main conversation since a tool
+	told    bool
+	result  result
+	rest    []byte
+}
+
+const restLimit = 8 << 10
+
+func (s *stream) Write(p []byte) (int, error) {
+	s.partial = append(s.partial, p...)
+	for {
+		i := bytes.IndexByte(s.partial, '\n')
+		if i < 0 {
+			return len(p), nil
+		}
+		s.line(s.partial[:i])
+		s.partial = s.partial[i+1:]
+	}
+}
+
+func (s *stream) flush() {
+	if len(s.partial) > 0 {
+		s.line(s.partial)
+		s.partial = nil
+	}
+}
+
+func (s *stream) line(line []byte) {
+	var event struct {
+		Type    string  `json:"type"`
+		Parent  *string `json:"parent_tool_use_id"`
+		Message struct {
+			Content []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"message"`
+	}
+	if json.Unmarshal(line, &event) != nil {
+		s.keep(line)
+		return
+	}
+	switch event.Type {
+	case "result":
+		s.result = result{}
+		json.Unmarshal(line, &s.result)
+		s.keep(line)
+	case "assistant":
+		if event.Parent != nil {
+			return // a sub-agent's words
+		}
+		for _, c := range event.Message.Content {
+			switch {
+			case c.Type == "text" && strings.TrimSpace(c.Text) != "":
+				s.said = strings.TrimSpace(c.Text)
+			case c.Type == "tool_use" && s.said != "" && !s.told:
+				s.told = true
+				if s.interim != nil {
+					s.interim(s.said)
+				}
+			}
+		}
+	}
+}
+
+func (s *stream) keep(line []byte) {
+	s.rest = append(append(s.rest, line...), '\n')
+	if len(s.rest) > restLimit {
+		s.rest = s.rest[len(s.rest)-restLimit:]
+	}
 }
 
 func tail(s string) string {

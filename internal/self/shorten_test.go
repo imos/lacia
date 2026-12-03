@@ -115,7 +115,7 @@ func TestLongItemsAreChosenUntilTheTargetsAreMet(t *testing.T) {
 		{"the whole far over", -500, 5000, []int{600, 420, 400, 300, 300, 251}, []int{600, 400, 300, 251}},
 		// Only the shared part is over: its items alone, on the side that merges it.
 		{"the shared part over", 100, -500, []int{420}, nil},
-		{"the shared part far over", 2000, -500, []int{420, 300}, nil},
+		{"the shared part far over", 1000, -500, []int{420, 300}, nil},
 		// What the shared part gives up counts for the whole: 220 of 500.
 		{"both over", 100, 500, []int{420, 600}, []int{600, 400}},
 	} {
@@ -489,7 +489,7 @@ func TestSleepShortensBeforeTheRewrite(t *testing.T) {
 	rewrite := m.last("rewrite")
 	for _, want := range []string{
 		"### 前の「わたしのこと」\n\n" + after + "\n\n### これまでの書き留め",
-		fmt.Sprintf("- いまの「わたしのこと」は、日付を除いて%s字です。目安の12,000字を%s字超えています。\n", grouped(whole), grouped(whole-targetChars)),
+		fmt.Sprintf("- いまの「わたしのこと」は、日付を除いて%s字です。目安の%s字を%s字超えています。\n", grouped(whole), grouped(targetChars), grouped(whole-targetChars)),
 		"前の「わたしのこと」は5文です。",
 		"そこで短くなった項目、1つになった項目、省かれた項目を、元の形に戻しません。",
 	} {

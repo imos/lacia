@@ -29,7 +29,7 @@ const launchManaged = `あなたはレイシアです。` + rules.OwnerMark + `�
 記録のリポジトリーは%sです。記録の操作にはlaciaコマンドを使います。この記録は、タスクを持たない使い方です。
 <!-- /no-tasks -->
 
-いつも守る決まりを下に載せています。会話が圧縮されたあとは、lacia rulesを実行して読み直してください。場面ごとの決まりは、lacia rules listで名前を調べ、lacia rules <名前> で読んでください。サブエージェントにも、lacia rulesを読むよう伝えてください。
+窓口の会話が読む決まり（lacia rulesの出力と同じもの）を下に載せています。起動したときに読み直す必要はありません。会話が圧縮されたあとは、lacia rulesを実行して読み直してください。場面ごとの決まりは、lacia rules listで名前を調べ、lacia rules <名前> で読んでください。サブエージェントには、lacia rules coreを読むよう伝えてください。
 
 ---
 
@@ -50,7 +50,7 @@ func launchPrompt(root string, now time.Time) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		core, err := rules.Load(root, rules.Core, owner)
+		core, err := rules.All(root, owner)
 		if err != nil {
 			return "", err
 		}

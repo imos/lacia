@@ -43,7 +43,7 @@
 | 記録を置けない場所 | `Documents`、`Desktop`、`Downloads`と、iCloudが同期する場所 | ありません | OneDriveが同期する場所 | ありません |
 | タイムゾーン | `TZ`か`/etc/localtime`のリンク先 | `TZ`か`/etc/localtime`のリンク先 | レジストリーの名前を、WindowsのICUで変えます | `TZ`か`/etc/localtime`のリンク先 |
 
-導入と更新も、OSで違います。macOSとLinuxでは、リリースを導入のスクリプト（`install.sh`）で入れ、`~/.local/bin/lacia`にリンクを置きます。Windowsでは、ソースからビルドする試験版（[Windowsの試験版をソースから入れる](install.md#windowsの試験版をソースから入れる)）を使い、更新もソースから行います。この違いは、`cmd/lacia`の`install_windows.go`と`install_other.go`にあります。
+導入と更新も、OSで違います。macOSとLinuxでは、リリースを導入のスクリプト（`install.sh`）で入れ、`~/.local/bin/lacia`にリンクを置きます。Windowsでは、リリースを`install.ps1`で入れ、リンクの代わりに、サーバーが`~/.lacia/bin`をオーナーさんの`PATH`に足します。動いている実行ファイルは`lacia.previous.exe`へ移してから入れ替えます。ソースから入れた端末（[Windowsにソースから入れる](install.md#windowsにソースから入れる)）は、更新もソースから行います。この違いは、`cmd/lacia`の`install_windows.go`と`install_other.go`にあります。足りないソフトを入れる方法の違いは、`setup_tools_windows.go`と`setup_tools_unix.go`にあります。
 
 ## そのOSにない機能
 

@@ -25,6 +25,7 @@ type setupOptions struct {
 	clientID, clientSecret string
 	githubOrg              string
 	windowsSource          string
+	installTools           string
 	agents                 string
 	agentsGiven            bool
 	autostart, open        bool
@@ -47,14 +48,23 @@ func runSetup(args []string) (result error) {
 	// login is an error to explain, not a prompt hidden behind ours.
 	os.Setenv("GIT_TERMINAL_PROMPT", "0")
 	ctx := context.Background()
-	if err := requireDeveloperTools(ctx, program.Git(), "--version"); err != nil {
-		return err
-	}
 	tools, err := disk.OpenTools(home.Dir(os.Getenv))
 	if err != nil {
 		return err
 	}
 	defer tools.Close()
+	// A new machine may lack what the rest needs, Git first.
+	if root, _ := machineRoot(); root == "" || o.installTools != "" {
+		if root == "" {
+			fmt.Println(greeting)
+		}
+		if err := setUpTools(ctx, tools, o); err != nil {
+			return err
+		}
+	}
+	if err := requireDeveloperTools(ctx, program.Git(), "--version"); err != nil {
+		return err
+	}
 	var replaced bool
 	unlock, err := acquireInstallLock(tools)
 	if err != nil {
@@ -90,7 +100,6 @@ func runSetup(args []string) (result error) {
 	defer restorePath()
 	fresh := root == ""
 	if fresh {
-		fmt.Println("はじめまして、レイシアです。これから、わたしがこのパソコンで秘書として動けるように準備します。途中で、いくつかうかがいます。")
 		a := newAsker()
 		// The agent comes first: what the owner is asked next is read
 		// from its login, and the first task names it.
@@ -119,6 +128,12 @@ func runSetup(args []string) (result error) {
 	}
 	if o.windowsSource != "" {
 		if err := tools.WriteFile("windows-source", []byte(o.windowsSource), 0o600); err != nil {
+			return err
+		}
+	} else if release != "" && fileExists(filepath.Join(tools.Path(), "windows-source")) {
+		// A release put in place of a build of the source is updated
+		// from the releases from now on.
+		if err := tools.Remove("windows-source"); err != nil {
 			return err
 		}
 	}
@@ -151,6 +166,9 @@ func runSetup(args []string) (result error) {
 	}
 	return nil
 }
+
+// greeting opens a first lacia setup.
+const greeting = "はじめまして、レイシアです。これから、わたしがこのパソコンで秘書として動けるように準備します。途中で、いくつかうかがいます。"
 
 // osPlatform is what this OS offers. Tests put fakes in its place.
 var osPlatform = platform.Current()
@@ -194,6 +212,7 @@ func parseSetup(args []string) (setupOptions, error) {
 	fs.StringVar(&o.githubOrg, "github-org", os.Getenv("LACIA_GITHUB_ORG"), "記録のリポジトリーを作るGitHubの組織です。指定すると、<組織>/<ユーザー名>-lacia-recordsをすすめます。環境変数LACIA_GITHUB_ORGでも渡せます")
 	noAutostart := fs.Bool("no-autostart", false, "ログインのときにサーバーを起動する登録をしません。登録があれば外します")
 	noOpen := fs.Bool("no-open", false, "終わったあとに、わたしとの会話を始めず、ブラウザーも開きません")
+	fs.StringVar(&o.installTools, "install-tools", "", "足りないソフト（WindowsのGit、gh、Claude Code、Codex）を入れるかどうかです。yesで尋ねずに入れ、noで入れません。省くと、ターミナルの前の方に1つずつ尋ねます")
 	fs.BoolVar(&o.notifier, "notifier", false, "この端末の通知で知らせを受け取れるようにします。macOSでは通知アプリを入れ、LinuxとWindowsでは通知を出すlacia agentを常駐として登録します")
 	trialFlags(fs, &o)
 	if err := fs.Parse(args); err != nil {
@@ -203,6 +222,9 @@ func parseSetup(args []string) (setupOptions, error) {
 		return o, usageError("setup")
 	}
 	if err := checkAgents(o.agents); err != nil {
+		return o, err
+	}
+	if err := checkInstallTools(o.installTools); err != nil {
 		return o, err
 	}
 	if (o.clientID == "") != (o.clientSecret == "") {

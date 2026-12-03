@@ -31,12 +31,12 @@ func TestEmbeddedRulesAreForAnyOwner(t *testing.T) {
 	if !strings.Contains(core, "田中さん") {
 		t.Error("core does not name the owner")
 	}
-	voice, err := Load("", "voice", "田中さん")
+	writing, err := Load("", Writing, "田中さん")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(voice, "この記録の持ち主に呼びかけるときは「田中さん」とお呼びします") {
-		t.Error("voice must use the configured name for the record owner")
+	if !strings.Contains(writing, "この記録の持ち主には「田中さん」と呼びかけます") {
+		t.Error("writing must use the configured name for the record owner")
 	}
 }
 
@@ -70,8 +70,9 @@ func TestRepositoryReplacesAndExtends(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasSuffix(core, "田中さんは朝が早いです。\n") {
-		t.Errorf("local.md was not appended to core:\n%s", core[max(0, len(core)-200):])
+	// local.md follows core, and the repository's writing follows both.
+	if !strings.HasSuffix(core, "田中さんは朝が早いです。\n\n# 自分の書き方\n\n短く書きます。\n") {
+		t.Errorf("local.md and writing do not follow core:\n%s", core[max(0, len(core)-200):])
 	}
 	if text, _ := Load(root, "writing", ""); text != "# 自分の書き方\n\n短く書きます。\n" {
 		t.Errorf("the repository's writing.md was not used: %q", text)
@@ -136,8 +137,8 @@ func TestLocalAdditions(t *testing.T) {
 		t.Errorf("mine = %q", mine)
 	}
 	core, _ := Load(root, Core, "")
-	if !strings.HasSuffix(core, "\n\n## 芯に足す\n\n足しました。\n\n## いつも\n\nいつもの決まりです。\n") {
-		t.Errorf("core ends with %q", core[len(core)-80:])
+	if !strings.Contains(core, "\n\n## 芯に足す\n\n足しました。\n\n## いつも\n\nいつもの決まりです。\n\n# 文章の書き方\n") {
+		t.Error("core.local.md and local.md must come between core and writing")
 	}
 	for _, doc := range List(root, "") {
 		if strings.Contains(doc.Name, ".") || doc.Name == Local {
@@ -289,5 +290,79 @@ func TestRepositoryWithoutTasks(t *testing.T) {
 	}
 	if !found {
 		t.Error("the repository's own tasks.md must be listed")
+	}
+}
+
+// The window conversation reads the two layers in one text: Core with
+// Writing, then Window and Voice. A subagent reads the first two alone.
+func TestAllHasTheTwoLayers(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, Dir), 0o755)
+	os.WriteFile(filepath.Join(root, Dir, "local.md"), []byte("## 芯の足し\n\nみんなが読みます。\n"), 0o644)
+	os.WriteFile(filepath.Join(root, Dir, "window.local.md"), []byte("## 窓口の足し\n\n窓口だけが読みます。\n"), 0o644)
+	all, err := All(root, "田中さん")
+	if err != nil {
+		t.Fatal(err)
+	}
+	core, _ := Load(root, Core, "田中さん")
+	last := -1
+	for _, part := range []string{"# わたしの決まりごと\n", "みんなが読みます。", "# 文章の書き方\n", "# 窓口の決まり\n", "窓口だけが読みます。", "# レイシアの口調と人柄\n"} {
+		i := strings.Index(all, part)
+		if i <= last {
+			t.Errorf("%q is missing or out of order", part)
+		}
+		last = i
+	}
+	if !strings.HasPrefix(all, core) || strings.Contains(core, "窓口だけが読みます。") || strings.Contains(core, "# レイシアの口調と人柄") {
+		t.Error("core must be the start of all, without the window's part")
+	}
+	if !strings.Contains(all, chat.BehaviorFor("田中さん")) {
+		t.Error("the window's part must hold the shared chat behavior")
+	}
+}
+
+// The table at the end of core is made from the documents themselves, so
+// that a new document cannot be left out of it.
+func TestSceneTableListsEveryDocument(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, Dir), 0o755)
+	os.WriteFile(filepath.Join(root, Dir, "attendance.md"), []byte("# 勤務表\n\n勤務表を付けるときに読みます。\n"), 0o644)
+	core, err := Load(root, Core, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(core, SceneMark) {
+		t.Fatal("the mark was left")
+	}
+	for _, doc := range List(root, "") {
+		row := "| `" + doc.Name + "` |"
+		if listed := strings.Contains(core, row); listed == (doc.Name == Core || doc.Name == Writing) {
+			t.Errorf("%s: listed in the table %v", doc.Name, listed)
+		}
+	}
+	if !strings.Contains(core, "| `attendance` | 勤務表を付けるときに読みます。 |") {
+		t.Error("the repository's own document must be in the table")
+	}
+}
+
+// Core, Writing, Window and Voice are read one after another. A paragraph
+// in two of them would be read twice and kept up in two places.
+func TestLayersDoNotRepeatEachOther(t *testing.T) {
+	seen := map[string]string{}
+	for _, name := range []string{Core, Writing, Window, Voice} {
+		text, err := load("", name, DefaultOwner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range strings.Split(text, "\n") {
+			line = strings.TrimSpace(strings.TrimLeft(line, "-0123456789. "))
+			if len([]rune(line)) < 30 || strings.HasPrefix(line, "|") || strings.HasPrefix(line, "#") {
+				continue
+			}
+			if other, ok := seen[line]; ok && other != name {
+				t.Errorf("%s and %s both say %.40q", other, name, line)
+			}
+			seen[line] = name
+		}
 	}
 }

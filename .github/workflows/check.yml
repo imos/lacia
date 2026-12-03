@@ -61,6 +61,12 @@ jobs:
           exit $failed
       - name: go test
         run: go test ./...
+      - name: Install from a release with the line of the install guide
+        # Builds lacia, serves it as a release from this machine, and runs
+        # install.sh on a home with nothing of lacia, then lacia update.
+        env:
+          LACIA_INSTALL_TEST: '1'
+        run: go test -count=1 -run '^TestInstallFromRelease$' -v .
       - name: Register and remove a systemd unit of the user
         # The user of the runner has no systemd of its own until lingering is
         # enabled for it.
@@ -203,6 +209,13 @@ jobs:
           if (!(Test-Path -LiteralPath (Join-Path $records '.lacia\config.json'))) {
             throw 'Uninstall removed the records.'
           }
+      - name: Install from a release with install.ps1
+        # Builds lacia.exe, serves it as a release from this machine, and
+        # runs the line of the install guide in Windows PowerShell on a home
+        # with nothing of lacia, then lacia update through the same script.
+        env:
+          LACIA_INSTALL_TEST: '1'
+        run: go test -count=1 -run '^TestInstallFromRelease$' -v .
       - name: Build for Windows Arm64
         shell: pwsh
         env:
@@ -228,3 +241,7 @@ jobs:
             xargs -n1 dirname | sort -u)
           echo "$packages"
           go test $packages
+      - name: Install from a release with the line of the install guide
+        env:
+          LACIA_INSTALL_TEST: '1'
+        run: go test -count=1 -run '^TestInstallFromRelease$' -v .

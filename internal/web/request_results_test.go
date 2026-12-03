@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/imos/lacia-system/internal/agentcli"
 	"github.com/imos/lacia-system/internal/request"
 )
 
@@ -56,4 +57,29 @@ func TestRequestResultAppearsOnTaskPage(t *testing.T) {
 	if strings.Contains(body, "手順を確かめました。") {
 		t.Error("result recorded on another request about the same task")
 	}
+}
+
+func TestOpeningAppearsOnTaskPageAndChat(t *testing.T) {
+	store, _ := setup(t)
+	q, err := request.Open(testDir(t, t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := (&Server{Store: store, Requests: q}).Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	q.Add(request.Request{ID: "web-opening", Source: "Web", TaskID: "T1002", ReplyTo: request.Chat, Text: "完了にしてください。"})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	q.Finished = func(request.Request) { cancel() }
+	q.Work(ctx, false, func(ctx context.Context, _ string) (string, string, error) {
+		agentcli.Interim(ctx)("T1002を完了にする作業を任せます。")
+		for _, path := range []string{"/tasks/T1002", "/chat/feed"} {
+			if _, body, _ := get(t, h, path); !strings.Contains(body, "取りかかること") || !strings.Contains(body, "T1002を完了にする作業を任せます。") {
+				t.Errorf("%s lacks the opening while running: %s", path, body)
+			}
+		}
+		return "[lacia-start]\n完了にする作業を進めます。", "", nil
+	}, nil)
 }

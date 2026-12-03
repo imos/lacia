@@ -117,8 +117,9 @@ type Task struct {
 	// Owner is the conversation working on the task while it is "doing",
 	// such as "local-claude". OwnerSession is its key in the registry of
 	// conversations.
-	Owner        string
-	OwnerSession string
+	Owner         string
+	OwnerSession  string
+	OwnerHandover string `json:"-"` // handover that gave the current owner the task
 	// Keeper is the conversation the user put in charge of the task. Unlike
 	// Owner, it stays while the task waits or is in review (keeper.go).
 	Keeper        string
@@ -206,6 +207,7 @@ func parseTask(d Doc, routine bool) (Task, error) {
 		StoppedAt:     d.Get("stopped_at"),
 		Owner:         d.Get("owner"),
 		OwnerSession:  d.Get("owner_session"),
+		OwnerHandover: d.Get(ownerHandoverField),
 		Keeper:        d.Get("keeper"),
 		KeeperSession: d.Get("keeper_session"),
 		Body:          d.Body,

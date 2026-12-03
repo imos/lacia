@@ -67,8 +67,8 @@ func TestNightPromptTellsTheSizeAndLeavesTheShorteningAsItIs(t *testing.T) {
 	k := keeper(t)
 	got := k.prompt(k.now(), first, nil, nil, "", false, "")
 	for _, want := range []string{
-		"長さの目安は、日付を除いて、全体で12,000字、「わたし自身」の節で4,000字です。全体が15,000字、「わたし自身」の節が5,000字を超えた案は、採用できません。",
-		fmt.Sprintf("- いまの「わたしのこと」は、日付を除いて%d字です。目安の12,000字まで、あと%s字です。\n", utf8.RuneCountInString(strings.TrimSpace(first)), grouped(12000-utf8.RuneCountInString(strings.TrimSpace(first)))),
+		"長さの目安は、日付を除いて、全体で8,000字、「わたし自身」の節で4,000字です。全体が10,000字、「わたし自身」の節が5,000字を超えた案は、採用できません。",
+		fmt.Sprintf("- いまの「わたしのこと」は、日付を除いて%d字です。目安の8,000字まで、あと%s字です。\n", utf8.RuneCountInString(strings.TrimSpace(first)), grouped(8000-utf8.RuneCountInString(strings.TrimSpace(first)))),
 		"- そのうち「わたし自身」の節は、日付を除いて21字です。目安の4,000字まで、あと3,979字です。\n",
 		"そこで短くなった項目、1つになった項目、省かれた項目を、元の形に戻しません。字数を減らすために、いまある項目を書き換える必要もありません。新しく気づいたことは、見送らずに書き足します。書き直したあとに目安を超えていても、採用します。",
 		// The length an item is asked to stay within is the one over which it is summed up.
@@ -86,20 +86,20 @@ func TestNightPromptTellsTheSizeAndLeavesTheShorteningAsItIs(t *testing.T) {
 	// Over a target, the night is told by how much, and is not asked to take
 	// it out: that is done before the rewrite. The days at the head of the
 	// items are not counted.
-	long := strings.Replace(doc(4871, 6000), "- あ", "- [2026-11-15] あ", 1)
-	n := utf8.RuneCountInString(strings.TrimSpace(doc(4871, 6000)))
+	long := strings.Replace(doc(4871, 2000), "- あ", "- [2026-11-15] あ", 1)
+	n := utf8.RuneCountInString(strings.TrimSpace(doc(4871, 2000)))
 	got = k.prompt(k.now(), long, nil, nil, "", false, "")
 	for _, want := range []string{
-		fmt.Sprintf("- いまの「わたしのこと」は、日付を除いて%s字です。目安の12,000字まで、あと%s字です。\n", grouped(n), grouped(12000-n)),
+		fmt.Sprintf("- いまの「わたしのこと」は、日付を除いて%s字です。目安の8,000字まで、あと%s字です。\n", grouped(n), grouped(8000-n)),
 		"- そのうち「わたし自身」の節は、日付を除いて4,873字です。目安の4,000字を873字超えています。\n- 目安を超えている分は、",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the prompt lacks %q", want)
 		}
 	}
-	whole := doc(100, 13000)
-	over := utf8.RuneCountInString(strings.TrimSpace(whole)) - 12000
-	want := fmt.Sprintf("目安の12,000字を%s字超えています。\n", grouped(over))
+	whole := doc(100, 9000)
+	over := utf8.RuneCountInString(strings.TrimSpace(whole)) - 8000
+	want := fmt.Sprintf("目安の8,000字を%s字超えています。\n", grouped(over))
 	if got = k.prompt(k.now(), whole, nil, nil, "", false, ""); !strings.Contains(got, want) || strings.Contains(got, "今夜は、いまある項目をまとめて") {
 		t.Errorf("the prompt lacks %q, or still asks to take it out", want)
 	}
@@ -113,18 +113,26 @@ func TestCheckRefusesOnlyWhatIsOverTheLimits(t *testing.T) {
 	k := keeper(t)
 	fill := func(n int) string { return first + strings.Repeat("あ", n-utf8.RuneCountInString(first)) }
 	// Over the target is kept: only the limit refuses.
-	for _, n := range []int{12001, 15000} {
+	for _, n := range []int{8001, 10000} {
 		if err := k.check("", fill(n), false); err != nil {
 			t.Errorf("%d characters: %v", n, err)
 		}
 	}
-	if err := k.check("", fill(15001), false); err == nil || !strings.Contains(err.Error(), "上限の15,000字を超えています") || !strings.Contains(err.Error(), "まとめて減らしてください") {
-		t.Errorf("15,001 characters: %v", err)
+	if err := k.check("", fill(10001), false); err == nil || !strings.Contains(err.Error(), "上限の10,000字を超えています") || !strings.Contains(err.Error(), "まとめて減らしてください") {
+		t.Errorf("10,001 characters: %v", err)
+	}
+	// A document over the limit, as when the limit was lowered, may come
+	// back as long as it was, but not longer.
+	if err := k.check(fill(12000), fill(11000), false); err != nil {
+		t.Errorf("shorter than before, over the limit: %v", err)
+	}
+	if err := k.check(fill(12000), fill(12001), false); err == nil {
+		t.Error("a document over the limit must not grow")
 	}
 	// The days at the head of the items are not counted.
-	dated := strings.Replace(fill(15000), "- 結論", "- [2026-11-15] 結論", 1)
+	dated := strings.Replace(fill(10000), "- 結論", "- [2026-11-15] 結論", 1)
 	if err := k.check("", dated, false); err != nil {
-		t.Errorf("15,000 characters and a day: %v", err)
+		t.Errorf("10,000 characters and a day: %v", err)
 	}
 	// No limit of lines: many short items are as long as they are.
 	if err := k.check("", first+strings.Repeat("- 短い項目です。\n", 300), false); err != nil {

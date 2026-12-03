@@ -23,7 +23,8 @@ REPO := imos/lacia-system
 # The Go of a release. GOTOOLCHAIN makes the go command fetch it when the Go
 # of this machine is another version.
 TOOLCHAIN := $(shell awk '$$1 == "toolchain" { print $$2 }' go.mod)
-PLATFORMS := darwin/arm64 linux/amd64 linux/arm64
+# The Windows binaries end in .exe, which Windows needs to run them.
+PLATFORMS := darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64 windows/arm64
 
 install:
 	@command -v go >/dev/null 2>&1 || { echo "Goが見つかりません。https://go.dev/dl/ から入れてから、もう1度実行してください。"; exit 1; }
@@ -37,8 +38,9 @@ dist:
 	@set -e; rm -rf dist; mkdir dist; \
 	GOTOOLCHAIN=$(TOOLCHAIN) go run ./tools/releases -version "$(VERSION)" > dist/lacia-releases.json; \
 	for p in $(PLATFORMS); do \
+		ext=; [ "$${p%/*}" = windows ] && ext=.exe; \
 		GOTOOLCHAIN=$(TOOLCHAIN) CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} \
-			go build -trimpath -buildvcs=true -ldflags "-X main.release=$(VERSION)" -o "dist/lacia-$${p%/*}-$${p#*/}" ./cmd/lacia; \
+			go build -trimpath -buildvcs=true -ldflags "-X main.release=$(VERSION)" -o "dist/lacia-$${p%/*}-$${p#*/}$$ext" ./cmd/lacia; \
 	done; \
 	cd dist; if command -v sha256sum >/dev/null; then sha256sum lacia-*; else shasum -a 256 lacia-*; fi > SHA256SUMS; cat SHA256SUMS
 

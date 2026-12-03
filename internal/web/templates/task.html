@@ -53,7 +53,7 @@
     <textarea name="text" rows="2" placeholder="このタスクについて、レイシアに頼みたいことを書いてください" required></textarea>
     <div><button class="primary" data-send-shortcut="meta" aria-keyshortcuts="Meta+Enter">依頼する</button></div>
   </form>
-  {{range .Requests}}<div class="exchange"><p class="meta"><span class="status req-{{.Status}}">{{.Label}}</span> {{clock .Created}}{{if .Sender}} レイシアの別の会話（{{.Sender}}）から{{end}}</p><p class="asked">{{.Text}}</p>{{if .Reply}}<div class="reply">{{if .ReplyLabel}}<p class="meta">{{.ReplyLabel}}</p>{{end}}{{markdown .Reply}}</div>{{end}}{{with .Result}}<div class="reply"><p class="meta">結果の返事</p>{{markdown .Reply}}{{if .DeliveryLabel}}<p class="hint">{{.DeliveryLabel}}</p>{{end}}</div>{{end}}{{if .DeliveryLabel}}<p class="hint">{{.DeliveryLabel}}</p>{{end}}{{if .Error}}<p class="notice">{{.Error}}</p>{{end}}</div>{{end}}
+  {{range .Requests}}<div class="exchange"><p class="meta"><span class="status req-{{.Status}}">{{.Label}}</span> {{clock .Created}}{{if .Sender}} レイシアの別の会話（{{.Sender}}）から{{end}}</p><p class="asked">{{.Text}}</p>{{if .Opening}}<div class="reply"><p class="meta">取りかかること</p>{{markdown .Opening}}</div>{{end}}{{if .Reply}}<div class="reply">{{if .ReplyLabel}}<p class="meta">{{.ReplyLabel}}</p>{{end}}{{markdown .Reply}}</div>{{end}}{{with .Result}}<div class="reply"><p class="meta">結果の返事</p>{{markdown .Reply}}{{if .DeliveryLabel}}<p class="hint">{{.DeliveryLabel}}</p>{{end}}</div>{{end}}{{if .DeliveryLabel}}<p class="hint">{{.DeliveryLabel}}</p>{{end}}{{if .Error}}<p class="notice">{{.Error}}</p>{{end}}</div>{{end}}
 </section>{{end}}
 {{if .CanTellPeer}}<section class="ask">
   <h2>{{peerLabel}}のレイシアへ伝える</h2>

@@ -675,6 +675,15 @@ func (s *Store) HandoverCheckpoint(ref, sender string) (int, error) {
 // the claim. The task keeps the handover ID alongside its owner so the same
 // conversation can repair a receipt after an interruption between writes.
 func (s *Store) ClaimHandover(ref string, owner Owner, from, actor, id string, checkpoint *int) (Task, bool, error) {
+	return s.claimHandover(ref, owner, from, actor, id, checkpoint, "")
+}
+
+// ResumeHandover replaces only the owner assigned by the ended delivery.
+func (s *Store) ResumeHandover(ref string, owner Owner, from, actor, id, previous string) (Task, bool, error) {
+	return s.claimHandover(ref, owner, from, actor, id, nil, previous)
+}
+
+func (s *Store) claimHandover(ref string, owner Owner, from, actor, id string, checkpoint *int, previous string) (Task, bool, error) {
 	if owner.Label == "" || owner.Session == "" {
 		return Task{}, false, errors.New("受け取る会話が分かりません")
 	}
@@ -710,7 +719,11 @@ func (s *Store) ClaimHandover(ref string, owner Owner, from, actor, id string, c
 		if keeper := doc.Get("keeper_session"); keeper != "" && keeper != owner.Session && keeper != from {
 			return Event{}, ErrTaken
 		}
-		if status == Doing && doc.Get("owner_session") != "" {
+		if previous != "" {
+			if status != Doing || doc.Get("owner_session") != from || doc.Get(ownerHandoverField) != previous || owner.Session == from {
+				return Event{}, ErrHandoverChanged
+			}
+		} else if status == Doing && doc.Get("owner_session") != "" {
 			return Event{}, ErrHandoverBusy
 		}
 		event := claim(doc, owner, actor, "申し送り "+id+" を受け取りました。")

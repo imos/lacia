@@ -45,7 +45,7 @@ make -C ~/.lacia/src install
 | `.github/workflows/release.yml`、`Makefile`の`dist` | バージョンのタグごとに、検査を通してから実行ファイル、リリースの一覧、チェックサムの一覧を作り、成果物の証明を付けてリリースにします |
 | [`docs/releases/`](releases/README.md)、`tools/releases/` | リリースごとの説明と、それをリリースの一覧（`lacia-releases.json`）にまとめるコマンドです。タグを付ける前に、そのバージョンの説明を書きます。セキュリティ上大きな変化の印も、ここで決めます |
 | `internal/update/` | 新しいリリースがあるかの確認と、オーナーさんへ伝えることの組み立て（[更新のお知らせ](design/install.md#更新のお知らせ)） |
-| `install.sh`、`Makefile`の`install` | 導入に使います。スクリプトは最新のリリースを取得し、`make install`は手元でビルドして、どちらも`lacia setup`を呼びます |
+| `install.sh`、`install.ps1`、`Makefile`の`install` | 導入に使います。スクリプト（Mac、Linuxは`install.sh`、Windowsは`install.ps1`）は最新のリリースを取得し、`make install`は手元でビルドして、どれも`lacia setup`を呼びます。`install-windows.ps1`は、Windowsでソースから入れるためのものです |
 | `docs/install-guide.md`、`docs/images/` | 導入の案内と、その画像です。画像は、合わせて1 MiBまでにします |
 
 ## 試し方
@@ -58,7 +58,7 @@ go run golang.org/x/tools/cmd/deadcode@v0.53.0 -test ./...
 go run ./tools/metrics -base origin/main
 ```
 
-GitHub ActionsのCIも、プッシュとプルリクエストのたびに、同じ検査を動かします。`deadcode`は、本体からもテストからも呼ばれない関数を挙げます。何か挙がると、CIは失敗します。最後のコマンドは、`main`からの行数の増減と、100行以上の関数、1,000行以上のファイルを出します。サーバーの起動は、`lacia setup`が書く形の設定と記録の初期の中身と、複数のプロファイルを1つのファイルに書く設定の2通りで、テストが確かめます（`cmd/lacia/serve_start_test.go`）。導入のスクリプトは、テストの中に立てた偽のリリースを相手に動かして確かめます（`install_test.go`）。最初の3つのコマンドは、`make test`でまとめて動かせます。
+GitHub ActionsのCIも、プッシュとプルリクエストのたびに、同じ検査を動かします。`deadcode`は、本体からもテストからも呼ばれない関数を挙げます。何か挙がると、CIは失敗します。最後のコマンドは、`main`からの行数の増減と、100行以上の関数、1,000行以上のファイルを出します。サーバーの起動は、`lacia setup`が書く形の設定と記録の初期の中身と、複数のプロファイルを1つのファイルに書く設定の2通りで、テストが確かめます（`cmd/lacia/serve_start_test.go`）。導入のスクリプトは、テストの中に立てた偽のリリースを相手に動かして確かめます（`install_test.go`）。`LACIA_INSTALL_TEST=1`を付けると、このソースからビルドした`lacia`を手元のリリースとして配り、試験用のホームへ1行の導入と`lacia update`を通す試験（`TestInstallFromRelease`）も動きます。CIは、Linux、macOS、Windowsでこれを動かします。最初の3つのコマンドは、`make test`でまとめて動かせます。
 
 `deadcode`の結果は、どのOS向けのファイルを読むかで変わります。CIはLinuxで動くので、macOSで動かすと、Linuxでだけ使われる関数が挙がることがあります。2026-11-28には、`-test`を付けるとmacOSとLinuxの結果は同じでした。`-test`を付けずに測ったときは、`internal/caller`の`parseStat`がmacOSでだけ挙がりました。CIと同じLinuxの結果は、`deadcode`を手元のOS向けに入れてから、`GOOS=linux`を付けて動かすと見られます。`go run`に`GOOS=linux`を付けると、`deadcode`そのものがLinux向けに作られて動かないためです。
 

@@ -193,7 +193,11 @@ func runAgent(args []string) error {
 	watcher.Host, _ = os.Hostname()
 	// The logins of this machine (the same list `lacia codex --login`
 	// reads), the default one first. Without any, Codex as it is installed.
-	list, err := login.LoadList(login.ListPath(os.Getenv))
+	listPath := login.ListPath(os.Getenv)
+	if info, err := os.Stat(listPath); err == nil {
+		watcher.LoginRevision = fmt.Sprintf("%d:%d", info.ModTime().UnixNano(), info.Size())
+	}
+	list, err := login.LoadList(listPath)
 	if err != nil {
 		return err
 	}

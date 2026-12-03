@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/imos/lacia-system/internal/agentcli"
 	"github.com/imos/lacia-system/internal/chat"
 	"github.com/imos/lacia-system/internal/discord"
 	"github.com/imos/lacia-system/internal/effect/disk"
@@ -45,32 +46,36 @@ const KeepStatus = "keep"
 
 // Request is one message and, once processed, its reply.
 type Request struct {
-	ID           string    `json:"id"`
-	ResumeOf     string    `json:"resume_of,omitempty"`
-	Kind         string    `json:"kind"`
-	Source       string    `json:"source"` // where it came from: Web, ローカル環境, 予約, ...
-	TaskID       string    `json:"task_id,omitempty"`
-	From         string    `json:"from,omitempty"`          // who is asking; the user when empty
-	Author       string    `json:"author,omitempty"`        // stable key of the sender, e.g. "discord:<id>"; empty for the user's own screens
-	WebOwner     bool      `json:"web_owner,omitempty"`     // verified at the browser entry point
-	Sender       string    `json:"sender,omitempty"`        // the conversation that sent it with the lacia command, e.g. "local-codex 2"; not the user
-	Note         string    `json:"note,omitempty"`          // what the server knows about the sender, shown under the first line
-	Merged       []string  `json:"merged,omitempty"`        // IDs of later messages that were folded into this one while it waited
-	ReplyTo      string    `json:"reply_to,omitempty"`      // where the reply goes: Chat, or a place it is posted, e.g. "discord:<channel>"
-	ParentID     string    `json:"parent_id,omitempty"`     // original request for a child notice
-	Delivery     string    `json:"delivery,omitempty"`      // outcome of text delivery
-	Agent        string    `json:"agent,omitempty"`         // conversation kind selected by the server
-	Side         bool      `json:"side,omitempty"`          // handled by the side conversation, in parallel with the main one
-	StatusPolicy string    `json:"status_policy,omitempty"` // keep for record-only requests; empty starts work
-	Was          string    `json:"was,omitempty"`           // the task's status before this request moved it to doing
-	Text         string    `json:"text"`
-	Status       string    `json:"status"`
-	Reply        string    `json:"reply,omitempty"`
-	Error        string    `json:"error,omitempty"`
-	TurnID       string    `json:"turn_id,omitempty"`
-	Created      time.Time `json:"created"`
-	Started      time.Time `json:"started,omitzero"`
-	Finished     time.Time `json:"finished,omitzero"`
+	ID           string   `json:"id"`
+	ResumeOf     string   `json:"resume_of,omitempty"`
+	Kind         string   `json:"kind"`
+	Source       string   `json:"source"` // where it came from: Web, ローカル環境, 予約, ...
+	TaskID       string   `json:"task_id,omitempty"`
+	From         string   `json:"from,omitempty"`          // who is asking; the user when empty
+	Author       string   `json:"author,omitempty"`        // stable key of the sender, e.g. "discord:<id>"; empty for the user's own screens
+	WebOwner     bool     `json:"web_owner,omitempty"`     // verified at the browser entry point
+	Sender       string   `json:"sender,omitempty"`        // the conversation that sent it with the lacia command, e.g. "local-codex 2"; not the user
+	Note         string   `json:"note,omitempty"`          // what the server knows about the sender, shown under the first line
+	Merged       []string `json:"merged,omitempty"`        // IDs of later messages that were folded into this one while it waited
+	ReplyTo      string   `json:"reply_to,omitempty"`      // where the reply goes: Chat, or a place it is posted, e.g. "discord:<channel>"
+	ParentID     string   `json:"parent_id,omitempty"`     // original request for a child notice
+	Delivery     string   `json:"delivery,omitempty"`      // outcome of text delivery
+	Agent        string   `json:"agent,omitempty"`         // conversation kind selected by the server
+	Side         bool     `json:"side,omitempty"`          // handled by the side conversation, in parallel with the main one
+	StatusPolicy string   `json:"status_policy,omitempty"` // keep for record-only requests; empty starts work
+	Was          string   `json:"was,omitempty"`           // the task's status before this request moved it to doing
+	Text         string   `json:"text"`
+	Status       string   `json:"status"`
+	Reply        string   `json:"reply,omitempty"`
+	// Opening is the first thing the conversation said before using a
+	// tool, shown in the chat while the request is still running.
+	Opening   string    `json:"opening,omitempty"`
+	OpeningAt time.Time `json:"opening_at,omitzero"`
+	Error     string    `json:"error,omitempty"`
+	TurnID    string    `json:"turn_id,omitempty"`
+	Created   time.Time `json:"created"`
+	Started   time.Time `json:"started,omitzero"`
+	Finished  time.Time `json:"finished,omitzero"`
 
 	ReplyStage              ReplyStage `json:"reply_stage,omitempty"`
 	DeliveryBefore          time.Time  `json:"delivery_before,omitzero"` // a time-sensitive reply also cannot be replayed after restart
@@ -483,6 +488,22 @@ func (q *Queue) SetDelivery(id, delivery string) {
 	}
 }
 
+// SetOpening keeps what the conversation said first about a running request
+// from a person in the chat. Only the first is kept.
+func (q *Queue) SetOpening(id, text string) {
+	text = strings.TrimSpace(text)
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	r := q.items[id]
+	if r == nil || text == "" || r.Opening != "" || r.Status != Running || r.Kind != User || r.ReplyTo != Chat || r.Source == Scheduled {
+		return
+	}
+	r.Opening, r.OpeningAt = text, q.now()
+	if err := q.save(r); err != nil {
+		slog.Error("save request", "id", id, "error", err)
+	}
+}
+
 // NewToken returns a short random string for an ID made by a sender.
 func NewToken() string {
 	buf := make([]byte, 8)
@@ -729,7 +750,9 @@ func (q *Queue) Work(ctx context.Context, side bool, run Runner, draining func()
 				prompt += "\n前の依頼の状態: " + previous.StatusLabel() + "\n前の返事:\n" + previous.Reply + "\n前のエラー:\n" + previous.Error + "\n"
 			}
 		}
-		reply, turnID, err := run(context.WithValue(ctx, currentKey{}, *r), prompt)
+		id := r.ID
+		runCtx := agentcli.WithInterim(context.WithValue(ctx, currentKey{}, *r), func(text string) { q.SetOpening(id, text) })
+		reply, turnID, err := run(runCtx, prompt)
 		if err == nil && r.acceptedDiscordReview(reply) {
 			q.startReviewedDiscordRequest(ctx, r)
 			continue

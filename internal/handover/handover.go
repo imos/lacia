@@ -3,6 +3,7 @@ package handover
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -58,39 +59,64 @@ func (t Try) Text() string {
 	return t.Label + "（3分以内に受け取りがありませんでした）"
 }
 
+// Resumption ties a new delivery to an ended one and to the owner it may replace.
+type Resumption struct {
+	Previous string `json:"previous"`
+	Original string `json:"original"`
+	Claim    string `json:"claim"`
+	Host     string `json:"host"`
+	Profile  string `json:"profile"`
+	Home     string `json:"home"`
+}
+
+// HomeFingerprint compares settings directories without copying their paths.
+func HomeFingerprint(home string) string {
+	if home != "" {
+		home = filepath.Clean(home)
+	}
+	sum := sha256.Sum256([]byte(home))
+	return hex.EncodeToString(sum[:])
+}
+
 type Handover struct {
-	Version           int       `json:"schema_version"`
-	ID                string    `json:"id"`
-	TaskID            string    `json:"task_id"`
-	WaitID            string    `json:"wait_id,omitempty"`
-	Next              string    `json:"next"`
-	Kind              string    `json:"kind,omitempty"`
-	Conversation      string    `json:"conversation,omitempty"`
-	ConversationLabel string    `json:"conversation_label,omitempty"`
-	Then              string    `json:"then"`
-	OwnerAction       string    `json:"owner_action,omitempty"`
-	From              string    `json:"from"`
-	FromKey           string    `json:"from_key,omitempty"`
-	OwnerChanges      *int      `json:"owner_changes,omitempty"`
-	Via               string    `json:"via,omitempty"`
-	State             string    `json:"state"`
-	Created           time.Time `json:"created"`
-	Started           time.Time `json:"started,omitzero"`
-	Runner            string    `json:"runner,omitempty"`
-	Attempt           string    `json:"attempt,omitempty"`
-	Attempts          int       `json:"attempts,omitempty"`
-	DeliveredAt       time.Time `json:"delivered_at,omitzero"`
-	Acked             time.Time `json:"acked,omitzero"`
-	AckedBy           string    `json:"acked_by,omitempty"`
-	ClaimPending      bool      `json:"claim_pending,omitempty"`
-	AckedLabel        string    `json:"acked_label,omitempty"`
-	AckedKey          string    `json:"acked_key,omitempty"`
-	Ended             time.Time `json:"ended,omitzero"`
-	TargetEnded       time.Time `json:"target_ended,omitzero"`
-	ExitCode          int       `json:"exit_code,omitempty"`
-	Told              time.Time `json:"told,omitzero"`
-	Skipped           string    `json:"skipped,omitempty"`
-	FailureHandled    bool      `json:"failure_handled,omitempty"`
+	Version           int         `json:"schema_version"`
+	ID                string      `json:"id"`
+	TaskID            string      `json:"task_id"`
+	WaitID            string      `json:"wait_id,omitempty"`
+	Next              string      `json:"next"`
+	Kind              string      `json:"kind,omitempty"`
+	Conversation      string      `json:"conversation,omitempty"`
+	ConversationLabel string      `json:"conversation_label,omitempty"`
+	Then              string      `json:"then"`
+	OwnerAction       string      `json:"owner_action,omitempty"`
+	From              string      `json:"from"`
+	FromKey           string      `json:"from_key,omitempty"`
+	OwnerChanges      *int        `json:"owner_changes,omitempty"`
+	Via               string      `json:"via,omitempty"`
+	State             string      `json:"state"`
+	Created           time.Time   `json:"created"`
+	Started           time.Time   `json:"started,omitzero"`
+	Runner            string      `json:"runner,omitempty"`
+	Attempt           string      `json:"attempt,omitempty"`
+	Attempts          int         `json:"attempts,omitempty"`
+	DeliveredAt       time.Time   `json:"delivered_at,omitzero"`
+	Acked             time.Time   `json:"acked,omitzero"`
+	AckedBy           string      `json:"acked_by,omitempty"`
+	ClaimPending      bool        `json:"claim_pending,omitempty"`
+	AckedLabel        string      `json:"acked_label,omitempty"`
+	AckedKey          string      `json:"acked_key,omitempty"`
+	Resume            *Resumption `json:"resume,omitempty"`
+	LaunchProfile     string      `json:"launch_profile,omitempty"`
+	AckedLaunch       bool        `json:"acked_launch,omitempty"`
+	AckedHome         string      `json:"acked_home,omitempty"`
+	LaunchHome        string      `json:"launch_home,omitempty"`
+	Ended             time.Time   `json:"ended,omitzero"`
+	TargetEnded       time.Time   `json:"target_ended,omitzero"`
+	ExitUnobserved    bool        `json:"exit_unobserved,omitempty"`
+	ExitCode          int         `json:"exit_code,omitempty"`
+	Told              time.Time   `json:"told,omitzero"`
+	Skipped           string      `json:"skipped,omitempty"`
+	FailureHandled    bool        `json:"failure_handled,omitempty"`
 	// FailureFor identifies a notice about an earlier delivery, sent only to its sender.
 	FailureFor string `json:"failure_for,omitempty"`
 	// Tried lists the conversations the message went to before
@@ -280,7 +306,7 @@ func Open(dir *disk.Dir) (*Store, error) {
 			slog.Warn("unreadable handover file", "path", path)
 			continue
 		}
-		if w.Version == 1 {
+		if w.Version == 1 || w.Version == 2 && w.Resume != nil {
 			s.items[w.ID] = &w
 		}
 	}
@@ -321,6 +347,11 @@ func (s *Store) Add(w Handover) (Handover, bool, error) {
 		w.ID = "H" + hex.EncodeToString(buf)
 	}
 	w.Version, w.State = 1, Queued
+	if w.Resume != nil {
+		// A server rolled back to the old protocol must not start this
+		// reservation without checking the launch environment.
+		w.Version = 2
+	}
 	if w.Created.IsZero() {
 		w.Created = now
 	}
@@ -371,7 +402,7 @@ func (s *Store) ConditionsByTask() map[string][]Handover {
 	items := s.List(nil)
 	for i := len(items) - 1; i >= 0; i-- {
 		h := items[i]
-		if h.IsNotice() {
+		if h.IsNotice() || h.Resume != nil {
 			continue
 		}
 		key := destination{h.TaskID, h.Next, h.WaitID, h.Conversation}

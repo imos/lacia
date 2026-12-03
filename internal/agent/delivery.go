@@ -22,6 +22,11 @@ type deliveryAttempt struct {
 	Via              string `json:"via,omitempty"`
 	End              *int   `json:"end,omitempty"`
 	Tail             string `json:"tail,omitempty"`
+	LaunchProfile    string `json:"launch_profile,omitempty"`
+	LaunchHome       string `json:"launch_home,omitempty"`
+	ExitUnobserved   bool   `json:"exit_unobserved,omitempty"`
+	Resume           bool   `json:"resume,omitempty"`
+	PID              int    `json:"pid,omitempty"`
 	RejectedSubagent bool   `json:"rejected_subagent,omitempty"`
 }
 
@@ -120,7 +125,9 @@ func (w *Watcher) retryDeliveryReports(ctx context.Context, items []handover.Han
 	for id, a := range pending {
 		if a.Via != "" || a.End != nil {
 			w.reportDelivery(ctx, id, a)
-		} else if !open[id] {
+		} else if a.PID > 0 {
+			w.checkEndedDelivery(ctx, id, a)
+		} else if !open[id] && !a.Resume {
 			w.rememberDelivery(id, deliveryAttempt{})
 		}
 	}
@@ -132,6 +139,10 @@ func (w *Watcher) reportDelivery(ctx context.Context, id string, a deliveryAttem
 		code, err := w.call(ctx, http.MethodPatch, path, map[string]string{"attempt": a.Token, "via": a.Via}, nil)
 		if err != nil {
 			slog.Warn("wait: via", "id", id, "error", err)
+			if code == http.StatusNotFound && a.Resume {
+				// An older server skips the newer reservation format.
+				return
+			}
 			if code == http.StatusNotFound || code == http.StatusConflict {
 				w.rememberDelivery(id, deliveryAttempt{})
 				return
@@ -142,11 +153,14 @@ func (w *Watcher) reportDelivery(ctx context.Context, id string, a deliveryAttem
 		}
 	}
 	if a.End != nil {
-		body := map[string]any{"attempt": a.Token, "end": *a.End, "tail": a.Tail}
+		body := map[string]any{"attempt": a.Token, "end": *a.End, "tail": a.Tail, "launch_profile": a.LaunchProfile, "launch_home": a.LaunchHome, "exit_unobserved": a.ExitUnobserved}
 		if a.RejectedSubagent {
 			body["rejected_subagent"] = true
 		}
 		code, err := w.call(ctx, http.MethodPatch, path, body, nil)
+		if code == http.StatusNotFound && a.Resume {
+			return
+		}
 		if err == nil || code == http.StatusNotFound || code == http.StatusConflict {
 			w.rememberDelivery(id, deliveryAttempt{})
 		} else {
@@ -162,14 +176,11 @@ func (w *Watcher) start(ctx context.Context, item handover.Handover) {
 		return
 	}
 	a, ok := w.currentDelivery(item)
-	if !ok || !item.Runnable() && item.Conversation == "" && (a.Token == "" || a.Token != item.Attempt || a.Dispatching) {
+	if !ok || !item.Runnable() && item.Conversation == "" && (a.Token == "" || item.Attempt != "" && a.Token != item.Attempt || a.Dispatching) {
 		return
 	}
 	cli := kind.CLI()
-	pick := cli.Locate(device, agentcli.Offer{
-		Conversation: item.Conversation, Sender: item.FromKey, Tried: len(item.Tried) > 0,
-		Reuse: item.IsNotice() || item.Next == string(kind) && item.WaitID != "",
-	}, func() []agentcli.Session { return w.sessions(ctx, string(kind)) })
+	pick := w.selectDelivery(ctx, item, kind, device)
 	if pick.Unavailable {
 		if pick.Ended {
 			w.targetEnded(ctx, item)
@@ -183,7 +194,7 @@ func (w *Watcher) start(ctx context.Context, item handover.Handover) {
 	if !held {
 		return
 	}
-	a, reserved := w.reserveDelivery(ctx, item.ID, a)
+	a, reserved := w.reserveDelivery(ctx, item, a)
 	if !reserved {
 		release()
 		return
@@ -223,10 +234,20 @@ func (w *Watcher) start(ctx context.Context, item handover.Handover) {
 			return
 		}
 	}
-	command, label := cli.Continue(pick.Login), cli.ContinuationTitle(pick.Login)
+	login, profile, home := w.launchProfile(kind, pick.Login)
+	if item.Resume != nil && (profile != item.Resume.Profile || home != item.Resume.Home) {
+		a.LaunchProfile, a.LaunchHome = item.Resume.Profile, item.Resume.Home
+		finish(1, "登録済みの起動環境が変わりました。")
+		release()
+		return
+	}
+	command, label := cli.Continue(login), cli.ContinuationTitle(login)
+	item.Attempt = a.Token
+	a.LaunchProfile, a.LaunchHome = profile, home
 	go func() {
 		defer release()
-		code, tail := w.runContinuation(ctx, item, string(kind), command, func() {
+		code, tail := w.runContinuation(ctx, item, string(kind), command, func(pid int) {
+			a.PID = pid
 			note(fmt.Sprintf("%sで%sの新しい会話を起動しました", w.Host, label))
 		})
 		finish(code, tail)
@@ -254,27 +275,32 @@ func (w *Watcher) hold(id string) (func(), bool) {
 // forgotten. It is false when the journal could not be saved.
 func (w *Watcher) currentDelivery(item handover.Handover) (deliveryAttempt, bool) {
 	a := w.delivery(item.ID)
-	if a.Dispatching && item.Runnable() && a.Token != item.Attempt {
+	if a.Dispatching && item.Resume == nil && item.Runnable() && a.Token != item.Attempt {
 		a = deliveryAttempt{}
 		return a, w.rememberDelivery(item.ID, a)
 	}
 	return a, true
 }
 
-func (w *Watcher) reserveDelivery(ctx context.Context, id string, a deliveryAttempt) (deliveryAttempt, bool) {
+func (w *Watcher) reserveDelivery(ctx context.Context, item handover.Handover, a deliveryAttempt) (deliveryAttempt, bool) {
+	id := item.ID
 	if a.Token == "" {
 		a.Token = rand.Text()
 		if !w.rememberDelivery(id, a) {
 			return a, false
 		}
 	}
-	if code, err := w.call(ctx, http.MethodPatch, "/api/handovers/"+id, map[string]string{"start": w.Host, "place": w.place(), "attempt": a.Token}, nil); err != nil {
+	body := map[string]string{"start": w.Host, "place": w.place(), "attempt": a.Token}
+	if item.Resume != nil {
+		body["launch_profile"] = item.Resume.Profile
+	}
+	if code, err := w.call(ctx, http.MethodPatch, "/api/handovers/"+id, body, nil); err != nil {
 		if code != http.StatusConflict {
 			slog.Warn("wait: start", "id", id, "error", err)
 		}
 		return a, false
 	}
-	a.Dispatching = true
+	a.Dispatching, a.Resume = true, item.Resume != nil
 	return a, w.rememberDelivery(id, a)
 }
 

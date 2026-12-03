@@ -64,9 +64,9 @@ func YoloArgs(cli CLI, rest []string) ([]string, bool) {
 }
 
 type Login struct {
-	Name, Label, Home string
-	Command           []string
-	Unattended        bool
+	Name, Label, Home, Profile string
+	Command                    []string
+	Unattended                 bool
 	// Metered is paid for by use. A new conversation does not choose it
 	// for having been used last, nor as the default when another is flat.
 	Metered bool

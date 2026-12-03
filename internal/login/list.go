@@ -276,13 +276,13 @@ func (l *List) DeviceLogins() map[agentcli.Kind][]agentcli.Login {
 		if env := p.Env(os.Getenv); env != nil {
 			command = slices.Concat([]string{"/usr/bin/env"}, env, p.Command)
 		}
-		logins[agentcli.Codex] = append(logins[agentcli.Codex], agentcli.Login{Name: p.LoginName(), Label: p.Label, Command: command, Home: p.ConfigDir, Unattended: p.Unattended, Metered: p.Metered()})
+		logins[agentcli.Codex] = append(logins[agentcli.Codex], agentcli.Login{Name: p.LoginName(), Profile: p.Name, Label: p.Label, Command: command, Home: p.ConfigDir, Unattended: p.Unattended, Metered: p.Metered()})
 	}
 	if len(logins[agentcli.Codex]) == 0 {
 		logins[agentcli.Codex] = []agentcli.Login{{Command: []string{agentcli.Codex}}}
 	}
-	if _, command, err := l.DefaultCommand(agentcli.Claude); err == nil {
-		logins[agentcli.Claude] = []agentcli.Login{{Command: command}}
+	if name, command, err := l.DefaultCommand(agentcli.Claude); err == nil {
+		logins[agentcli.Claude] = []agentcli.Login{{Name: name, Command: command}}
 	}
 	return logins
 }

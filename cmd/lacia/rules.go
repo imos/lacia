@@ -20,8 +20,9 @@ func rulesFor() (root, owner string) {
 	return root, cfg.OwnerName()
 }
 
-// runRules prints the rules a conversation follows. They travel inside the
-// binary; the repository may replace or extend them under rules/.
+// runRules prints the rules a conversation follows: without a name, all
+// that the window conversation reads. They travel inside the binary; the
+// repository may replace or extend them under rules/.
 func runRules(args []string) error {
 	root, owner := rulesFor()
 	if len(args) > 1 {
@@ -34,15 +35,19 @@ func runRules(args []string) error {
 		}
 		return json.NewEncoder(os.Stdout).Encode(current)
 	}
-	name := rules.Core
-	if len(args) == 1 {
-		name = args[0]
+	if len(args) == 0 {
+		text, err := rules.All(root, owner)
+		if err != nil {
+			return err
+		}
+		fmt.Print(text)
+		return nil
 	}
-	if name == "list" {
+	if args[0] == "list" {
 		printRulesList(root, owner)
 		return nil
 	}
-	text, err := rules.Load(root, name, owner)
+	text, err := rules.Load(root, args[0], owner)
 	if err != nil {
 		return err
 	}
@@ -61,5 +66,6 @@ func printRulesList(root, owner string) {
 			fmt.Println("             " + doc.When)
 		}
 	}
-	fmt.Println("\nlacia rules <名前> で読めます。名前を省くとcoreが出ます。")
+	fmt.Println("\nlacia rules <名前> で読めます。lacia rules core は、coreに続けてwritingを出します。サブエージェントはこれを読みます。")
+	fmt.Println("名前を省くと、窓口の会話が読む、core、writing、window、voiceを続けて出します。")
 }

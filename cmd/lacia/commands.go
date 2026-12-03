@@ -120,7 +120,7 @@ func commandTable() []command {
 		{name: "init", group: groupStart, run: runInit, uses: []use{{"[--user 名前] [--calendar メール]", "記録に、呼び名と、予定を読むアカウントを設定します。"}}},
 		{name: "config", group: groupStart, run: runConfig, uses: []use{{"[serve の引数]", "lacia serveの設定ごとに、いまの値と、その値を決めた場所を表示します。夜の処理が動くかも分かります。読むだけです。"}}},
 		{name: "version", group: groupStart, run: runVersion, uses: []use{{"", "バージョンと、もとになったコミットを表示します。"}}},
-		{name: "rules", group: groupStart, run: runRules, uses: []use{{"[名前 | list]", "会話が従う決まりを表示します。名前を省くと、いつも守る決まり（core）を表示します。\n記録にrules/<名前>.mdがあれば、その文書を使います。"}}},
+		{name: "rules", group: groupStart, run: runRules, uses: []use{{"[名前 | list]", "会話が従う決まりを表示します。名前を省くと、窓口の会話が読む決まり（core、writing、window、voice）を続けて表示します。coreは、サブエージェントも読む決まり（coreとwriting）を表示します。\n記録にrules/<名前>.mdがあれば、その文書を使います。"}}},
 		{name: "words", group: groupStart, run: runWords, uses: []use{{"check <ファイル>...", "聞きなじみのない言葉とたとえの言葉がある箇所を、言い換えの候補と一緒に表示します。言葉の一覧はlacia rules wordsで読めます。"}}},
 		{name: "docs", group: groupStart, run: runDesignDocs, uses: []use{{"[名前]", "実行ファイルに入っている設計文書を読みます。名前を省くと一覧を出します。"}}},
 		{name: "codex", group: groupStart, run: func(args []string) error { return runLaunch("codex", "", args) }, uses: []use{

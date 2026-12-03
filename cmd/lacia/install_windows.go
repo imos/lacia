@@ -15,12 +15,14 @@ import (
 	"github.com/imos/lacia-system/internal/effect/program"
 )
 
-// The trial on Windows is built from a clone of the source and updated
-// from it (docs/windows-trial.md). These are its steps of lacia setup,
-// lacia update and lacia uninstall; install_other.go holds what macOS and
-// Linux do in their place.
+// Windows takes lacia from a release with install.ps1, as macOS and Linux
+// do with install.sh. A machine set up from a clone of the source with
+// install-windows.ps1 is built from that source again (docs/windows-trial.md).
+// These are the steps of lacia setup, lacia update and lacia uninstall on
+// Windows; install_other.go holds what macOS and Linux do in their place.
 
 const (
+	installScript   = "https://raw.githubusercontent.com/imos/lacia-system/main/install.ps1"
 	installedBinary = windowsBinary
 	previousBinary  = windowsPrevious
 	windowsBinary   = "bin/lacia.exe"
@@ -28,9 +30,9 @@ const (
 	windowsPrevious = "bin/lacia.previous.exe"
 	// unreleasedBuild is what lacia update --check says of a binary that is
 	// not a release.
-	unreleasedBuild = "この実行ファイルは、ソースから作ったWindowsの試験版です。更新したいコミットをソースで取り出してから、lacia updateを実行してください。"
-	// commandLink is the link to lacia that lacia uninstall takes away. The
-	// trial puts the tools directory in PATH instead.
+	unreleasedBuild = "この実行ファイルは、リリースではないビルドです。新しいリリースとは比べられません。ソースから入れた端末では、更新したいコミットをソースで取り出してから、lacia updateを実行してください。"
+	// commandLink is the link to lacia that lacia uninstall takes away.
+	// Windows puts the tools directory in PATH instead.
 	commandLink = ""
 )
 
@@ -65,10 +67,29 @@ func putOnPath(bin string) (func(), error) {
 	return func() { os.Setenv("PATH", oldPath) }, nil
 }
 
-// updateTrial is lacia update of the trial: it builds the commit taken out
-// in the source. It always handles the update.
+// updateTrial is lacia update of a machine set up from the source with
+// install-windows.ps1: it builds the commit taken out in the source. A
+// machine set up from a release is left to the install script.
 func updateTrial(ctx context.Context, tools *disk.Dir) (bool, error) {
+	if !fileExists(filepath.Join(tools.Path(), "windows-source")) {
+		return false, nil
+	}
 	return true, updateWindowsTrial(ctx, tools)
+}
+
+// runInstallScript runs install.ps1 in Windows PowerShell, as the line of
+// the install guide does. lacia setup of the new binary finds the settings
+// of this machine and asks nothing.
+func runInstallScript(ctx context.Context, _ *disk.Dir, script string) error {
+	if strings.ContainsAny(script, "'\"`") {
+		return fmt.Errorf("導入のスクリプトのURL（%s）に、使えない文字があります", script)
+	}
+	powershell, err := program.PowerShell()
+	if err != nil {
+		return err
+	}
+	return attached(powershell.Command(ctx, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+		"& ([scriptblock]::Create((Invoke-RestMethod -UseBasicParsing -Uri '"+script+"')))"), "")
 }
 
 func updateWindowsTrial(ctx context.Context, tools *disk.Dir) error {

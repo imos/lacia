@@ -6,9 +6,15 @@
 // them in rules/<name>.local.md, and adds what holds for its owner alone in
 // rules/local.md. Parts that hold only where tasks are kept, or only where
 // none are, are marked (Fit) and chosen by the repository's settings.
+//
+// The rules come in two layers. Core, followed by Writing, is what every
+// conversation reads, a subagent included. Window and Voice are added for
+// the conversation that talks with people and hands work to subagents; All
+// gives the four in one text.
 package rules
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -27,6 +33,15 @@ const (
 	Core = "core"
 	// Local is the owner's own additions, appended to Core.
 	Local = "local"
+	// Writing follows Core wherever Core is read.
+	Writing = "writing"
+	// Window and Voice are read by the window conversation alone, after
+	// Core.
+	Window = "window"
+	Voice  = "voice"
+	// SceneMark stands for the table of the documents to read by scene,
+	// made from the line below each title (List).
+	SceneMark = "{{場面の案内}}"
 	// Dir is where a task repository keeps its own versions.
 	Dir = docs.Dir
 	// OwnerMark stands for the name Lacia calls her owner by.
@@ -49,7 +64,7 @@ const (
 
 // TaskDocs are the documents about tasks alone. A repository that keeps no
 // tasks does not list them, unless it has its own.
-var TaskDocs = []string{"tasks", "body", "projects", "waits"}
+var TaskDocs = []string{"tasks", "body", "projects", "waits", "sessions"}
 
 // Fit keeps the lines meant for a repository that keeps tasks or for one
 // that keeps none, and drops the marks. Where a dropped block leaves two
@@ -132,22 +147,73 @@ func FillPeer(text, label string) string {
 }
 
 // root may be empty when there is no repository. The repository's
-// rules/<name>.local.md follows the document, and Core comes with the
-// repository's rules/local.md after that.
+// rules/<name>.local.md follows the document. Core comes with the
+// repository's rules/local.md after that, and Writing after both.
 func Load(root, name, owner string) (string, error) {
+	text, err := load(root, name, owner)
+	if err != nil || name != Core {
+		return text, err
+	}
+	writing, err := load(root, Writing, owner)
+	if err != nil {
+		return "", err
+	}
+	return join(text, writing), nil
+}
+
+// All is what the window conversation reads: Core with Writing, then Window
+// and Voice.
+func All(root, owner string) (string, error) {
+	text := ""
+	for _, name := range []string{Core, Window, Voice} {
+		part, err := Load(root, name, owner)
+		if err != nil {
+			return "", err
+		}
+		text = join(text, part)
+	}
+	return text, nil
+}
+
+func join(a, b string) string {
+	if a == "" {
+		return b
+	}
+	return strings.TrimRight(a, "\n") + "\n\n" + strings.TrimSpace(b) + "\n"
+}
+
+func load(root, name, owner string) (string, error) {
 	text, err := docs.ReadAll(root, name)
 	if err != nil {
 		return "", err
 	}
 	if name == Core {
 		if local, own, err := docs.Read(root, Local); err == nil && own {
-			text = strings.TrimRight(text, "\n") + "\n\n" + strings.TrimSpace(local) + "\n"
+			text = join(text, local)
 		}
 	}
 	if text, err = words.Fill(root, text); err != nil {
 		return "", err
 	}
+	if strings.Contains(text, SceneMark) {
+		text = strings.ReplaceAll(text, SceneMark, sceneTable(root, owner))
+	}
 	return fill(Fit(text, KeepsTasks(root)), owner), nil
+}
+
+// sceneTable lists the documents a conversation opens when the scene comes,
+// each with the line that says when. Core and Writing are left out: they
+// are the text the table stands in.
+func sceneTable(root, owner string) string {
+	var b strings.Builder
+	b.WriteString("| 名前 | 開くとき |\n| --- | --- |\n")
+	for _, doc := range List(root, owner) {
+		if doc.Name == Core || doc.Name == Writing {
+			continue
+		}
+		fmt.Fprintf(&b, "| `%s` | %s |\n", doc.Name, strings.ReplaceAll(doc.When, "|", "\\|"))
+	}
+	return strings.TrimRight(b.String(), "\n")
 }
 
 // List returns every document, the embedded ones and the repository's own,

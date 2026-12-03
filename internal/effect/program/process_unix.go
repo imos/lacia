@@ -7,6 +7,7 @@ import (
 	"os"
 	"sync"
 	"syscall"
+	"time"
 )
 
 func replace(p Program, path string, args, env []string) error {
@@ -34,4 +35,32 @@ func StartManaged(cmd *Cmd) (func() error, error) {
 		return nil, err
 	}
 	return stop, nil
+}
+
+// StartDetached starts a child in a session of its own, so that it outlives
+// this process and StopGroup can end it with everything it started.
+func StartDetached(cmd *Cmd) error {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	return cmd.Start()
+}
+
+// StopGroup asks the process group that pid leads to end, and kills the
+// group if its leader is still there after grace. A group that has already
+// ended is not an error.
+func StopGroup(pid int, grace time.Duration) error {
+	if err := syscall.Kill(-pid, syscall.SIGTERM); err != nil {
+		if errors.Is(err, syscall.ESRCH) {
+			return nil
+		}
+		return err
+	}
+	for deadline := time.Now().Add(grace); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
+		if syscall.Kill(pid, 0) != nil {
+			return nil
+		}
+	}
+	if err := syscall.Kill(-pid, syscall.SIGKILL); !errors.Is(err, syscall.ESRCH) {
+		return err
+	}
+	return nil
 }

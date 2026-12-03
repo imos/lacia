@@ -9,6 +9,7 @@ import (
 
 	"github.com/imos/lacia-system/internal/routine"
 	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/testrecords"
 	"github.com/imos/lacia-system/internal/web"
 )
 
@@ -23,6 +24,7 @@ func TestTaskMattersClosesReceipts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	routines := routine.NewStore(root)
 	if _, _, err := routines.Accept("S1001", routine.Result{RunID: "first", Summary: "本体の新しいバージョンv0.1.4が出ています。",
 		Matters: []routine.Matter{{Key: "update", Revision: "period:2026-12-15", Summary: "本体の新しいバージョンv0.1.4が出ています。"}}}); err != nil {

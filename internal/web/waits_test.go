@@ -340,3 +340,60 @@ func TestARequestToTheOtherSideIsDeliveredAndTakenOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestProgressNoticesAreRecordedWithoutWakingAnyone(t *testing.T) {
+	store, s, h, _ := setupWaits(t)
+	id := addWait(t, h, macCodex, `,"progress":{"context":"cluster-a","namespace":"ns","name":"deploy/workspace","dir":"/root/run/notices","wake_on":"\"state\":\"stopped\"","last":"000002.json"}`)
+	if log := logOf(t, store, "T1001"); !strings.Contains(log, "途中の知らせはcluster-aのnsにあるdeploy/workspaceの/root/run/noticesから読み") || !strings.Contains(log, "000002.jsonまでは読んだものとします") {
+		t.Fatalf("log = %s", log)
+	}
+	as(t, h, caller.Caller{}, "POST", "/api/waits/"+id, `{"progress":[{"name":"000003.json","line":"{\"state\":\"new_events\"}"},{"name":"000004.json","line":"{\"state\":\"new_events\"}"}]}`)
+	item, _ := s.Waits.Get(id)
+	got, _ := store.Get("T1001")
+	if item.Closed() || item.HandoverID != "" || len(s.Handovers.List(nil)) != 0 || got.Status != task.Waiting {
+		t.Fatalf("a progress notice woke someone: wait %+v, status %s", item, got.Status)
+	}
+	if log := logOf(t, store, "T1001"); !strings.Contains(log, "待ち"+id+"に途中の知らせ000003.jsonが届きました。") || !strings.Contains(log, "000004.json") {
+		t.Fatalf("log = %s", log)
+	}
+	// The notice that matches the condition wakes the continuation.
+	as(t, h, caller.Caller{}, "POST", "/api/waits/"+id, `{"progress":[{"name":"000005.json","line":"{\"state\":\"stopped\"}"}]}`)
+	item, _ = s.Waits.Get(id)
+	message, err := s.Handovers.Get(item.HandoverID)
+	if err != nil || item.State != wait.Noticed || !strings.Contains(message.Then, "途中の知らせが、登録したときの条件に当たりました。\n途中の知らせ000005.json") {
+		t.Fatalf("wait = %+v, handover = %+v, error = %v", item, message, err)
+	}
+}
+
+func TestTooManyContinuationsInAnHourPutTheTaskToReview(t *testing.T) {
+	store, s, h, now := setupWaits(t)
+	for i := 0; i < wait.WakeLimit; i++ {
+		id := addWait(t, h, macCodex, "")
+		as(t, h, caller.Caller{}, "POST", "/api/waits/"+id, `{"seen":"succeeded"}`)
+		if item, _ := s.Waits.Get(id); item.HandoverID == "" {
+			t.Fatalf("continuation %d was held back", i+1)
+		}
+		*now = now.Add(5 * time.Minute)
+	}
+	id := addWait(t, h, macCodex, "")
+	as(t, h, caller.Caller{}, "POST", "/api/waits/"+id, `{"seen":"succeeded"}`)
+	item, _ := s.Waits.Get(id)
+	got, _ := store.Get("T1001")
+	if item.HandoverID != "" || item.Limited.IsZero() || got.Status != task.Review {
+		t.Fatalf("wait = %+v, status = %s", item, got.Status)
+	}
+	if log := logOf(t, store, "T1001"); !strings.Contains(log, "この60分のあいだに6回、会話を起こしました") {
+		t.Fatalf("log = %s", log)
+	}
+	// Ticks do not undo it, and an hour later continuations start again.
+	s.TickWaits()
+	if item, _ = s.Waits.Get(id); item.HandoverID != "" {
+		t.Fatal("a tick started the held-back continuation")
+	}
+	*now = now.Add(time.Hour)
+	id = addWait(t, h, macCodex, "")
+	as(t, h, caller.Caller{}, "POST", "/api/waits/"+id, `{"seen":"succeeded"}`)
+	if item, _ = s.Waits.Get(id); item.HandoverID == "" {
+		t.Fatal("continuations stayed held back after the hour")
+	}
+}

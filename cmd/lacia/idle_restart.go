@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -27,13 +26,38 @@ func runIdleRestart(args []string) error {
 	if !*whenIdle || fs.NArg() != 0 {
 		return errors.New("lacia restart --when-idleの形で指定してください")
 	}
-	if runtime.GOOS == "windows" {
-		return errors.New("Windowsの試験版では、このコマンドで再起動できません。自動起動を登録している場合は、Windowsにサインインし直してください")
+	ctx := context.Background()
+	if err := osPlatform.Service.RestartAfterExit(ctx, serveLabel()); err != nil {
+		return restartByHand(ctx, err)
 	}
 	if err := askIdleRestart(); err != nil {
 		return err
 	}
 	fmt.Println("サーバーの再起動を予約しました。処理が終わると、監督プロセスが起動し直します。")
+	return nil
+}
+
+// restartByHand restarts the server this machine registered, where
+// nothing would start it again once it ends: it asks the server to end once
+// its work is done, waits, and starts it again, as an update does. Without
+// a running registered server, the reason is returned as it is.
+func restartByHand(ctx context.Context, reason error) error {
+	st, err := osPlatform.Service.Status(ctx, serveLabel())
+	if err != nil || !st.Running {
+		return reason
+	}
+	c, err := loadServeConfig(nil)
+	if err != nil {
+		return err
+	}
+	fmt.Println("処理が終わるのを待ってから、サーバーを起動し直します。2分まで待ちます。")
+	if _, err := stopForUpdate(ctx, c); err != nil {
+		return err
+	}
+	if err := startServing(ctx, c); err != nil {
+		return err
+	}
+	fmt.Println("サーバーを起動し直しました。")
 	return nil
 }
 

@@ -27,6 +27,7 @@ func setupRoutine(t *testing.T) (*Server, http.Handler) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	dir := filepath.Join(root, "areas/work/routines/S1001")
 	if err = os.MkdirAll(dir, 0755); err != nil {
 		t.Fatal(err)
@@ -170,6 +171,7 @@ func TestRoutineDefinitionLinkUsesRecordedPath(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			testrecords.CloseLater(t, store)
 			s := &Server{Store: store, Routines: routine.NewStore(root)}
 			h, err := s.Handler()
 			if err != nil {
@@ -305,6 +307,7 @@ func TestRoutineReceiptPageAndIndividualCompletion(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			testrecords.CloseLater(t, store)
 			routines := routine.NewStore(root)
 			routines.Now = func() time.Time { return time.Date(2026, 11, 1, 9, 0, 0, 0, task.JST) }
 			s := &Server{Store: store, Routines: routines}

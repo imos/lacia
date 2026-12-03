@@ -30,7 +30,7 @@
 | --- | --- |
 | `~/.lacia/bin/` | 実行ファイル（`lacia`）と、1つ前のもの（`lacia.previous`）です。`lacia setup`が置き、`~/.local/bin/lacia`からリンクで呼べるようにします（[導入と更新](install.md)） |
 | `~/.lacia/config/lacia.conf` | 端末の設定です |
-| `~/.lacia/config/logins.json` | このマシンのログインの一覧です（[ログインの違うCodexを呼び分ける](logins.md#このマシンのログインの一覧)） |
+| `~/.lacia/config/logins.json` | このマシンのログインの一覧です（[ログインの違うCodexとClaudeを呼び分ける](logins.md#このマシンのログインの一覧)） |
 | `~/.lacia/state/` | サーバーの状態です。`state`を省くと、ここに置きます |
 | `~/.lacia/logs/` | ログインのときに起動したサーバーのログ（`serve.log`）です。起動のときに10 MiBを超えていたら、`serve.log.1`へ移します |
 | `~/.lacia/config/google-client.json` | `lacia setup`に渡した、予定の連携に使うOAuthクライアントです |
@@ -220,7 +220,7 @@ inbox = true
 | `LACIA_LOGIN` | コマンド | 会話を起動したログインの名前。`lacia`が、起動のときに渡す |
 | `LACIA_ACTOR` | コマンド | 履歴に書く、書き込んだ人の名前 |
 | `LACIA_PROFILE` | コマンド | 会話が動いている場所の名前です。サーバーのプロファイル名か、登録した端末の場所を使います。なければ`local`です。[会話の名前と担当](waits.md#会話の名前と担当) |
-| `LACIA_LOGINS` | `lacia codex-login` | ログインの設定のファイルの場所（[ログインの違うCodexを呼び分ける](logins.md)） |
+| `LACIA_LOGINS` | `lacia codex-login` | ログインの設定のファイルの場所（[ログインの違うCodexとClaudeを呼び分ける](logins.md)） |
 | `LACIA_HANDOFF_API` | `lacia handoff` | 引き継ぎを送るサーバーのアドレス。なければ、設定の`peer`の相手へ送る |
 | `DISCORD_BOT_TOKEN`、`DISCORD_BOT_TOKEN_FILE`、`DISCORD_GUILD_ID`、`DISCORD_CHANNEL_IDS` | サーバー | DiscordのBotの認証、接続先のサーバー、受付チャンネル |
 | `DISCORD_MENTION_ALL_CHANNELS`、`DISCORD_MONITOR_ALL_CHANNELS` | サーバー | 受付チャンネル以外で、直接呼びかけられたときだけ応じるか、ほかの投稿も読んで返事の要否を判断するかを選べます。[Discordの設定](discord.md#ほかのチャンネルで呼びかける) |

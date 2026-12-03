@@ -17,6 +17,7 @@ import (
 	"github.com/imos/lacia-system/internal/routine"
 	"github.com/imos/lacia-system/internal/schedule"
 	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/testrecords"
 	"github.com/imos/lacia-system/internal/update"
 )
 
@@ -56,6 +57,7 @@ func newUpdateServer(t *testing.T, current string) *updateServer {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	state := testDir(t, t.TempDir())
 	queue, err := request.Open(testDir(t, filepath.Join(t.TempDir(), "requests")))
 	if err != nil {

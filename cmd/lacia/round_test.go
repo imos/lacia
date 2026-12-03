@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/testrecords"
 )
 
 func TestTaskCommandsFollowARound(t *testing.T) {
@@ -53,6 +54,7 @@ func TestTaskCommandsFollowARound(t *testing.T) {
 		t.Error("a round that has not ended was shown")
 	}
 	store, _ := task.Open(root)
+	testrecords.CloseLater(t, store)
 	if got, _ := store.Get("T1001"); got.Status != task.Review {
 		t.Errorf("status = %s", got.Status)
 	}

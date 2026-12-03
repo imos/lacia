@@ -49,6 +49,7 @@ func TestDiscordRequestCanReturnTextAndPDFWithoutMention(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			testrecords.CloseLater(t, store)
 			if err := os.MkdirAll(filepath.Join(root, "local"), 0700); err != nil {
 				t.Fatal(err)
 			}

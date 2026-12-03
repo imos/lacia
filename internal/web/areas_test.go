@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/testrecords"
 )
 
 // orderHeadingForTest is the section of project.md that orders the tasks.
@@ -23,6 +24,7 @@ func TestAreaPages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	var ids []string
 	for _, title := range []string{"定義を決める", "データを作る"} {
 		created, err := store.Create(task.NewTask{Area: "work", Title: title, Actor: "Web"})
@@ -91,6 +93,7 @@ func TestProjectNote(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	for _, area := range []string{"work", "personal"} {
 		dir := filepath.Join(root, task.AreaDir(area), "projects", "alpha")
 		os.MkdirAll(dir, 0o755)

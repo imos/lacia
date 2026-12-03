@@ -2,13 +2,14 @@ package web
 
 import (
 	"fmt"
-	"github.com/imos/lacia-system/internal/testrecords"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/imos/lacia-system/internal/testrecords"
 
 	"github.com/imos/lacia-system/internal/caller"
 	"github.com/imos/lacia-system/internal/task"
@@ -32,6 +33,7 @@ func TestALoopOfTheSameWritesIsStopped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	doing, _ := store.Create(task.NewTask{Area: "work", Title: "回収するタスク", Status: task.Doing})
 	other, _ := store.Create(task.NewTask{Area: "work", Title: "別のタスク", Status: task.Doing})
 	now := time.Date(2026, 11, 19, 0, 9, 0, 0, task.JST)

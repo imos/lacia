@@ -36,6 +36,7 @@ func newDeviceFixture(t *testing.T) *deviceFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	f := &deviceFixture{secret: filepath.Join(t.TempDir(), "secret")}
 	if err := os.WriteFile(f.secret, []byte(strings.Repeat("s", 40)), 0o600); err != nil {
 		t.Fatal(err)
@@ -225,9 +226,7 @@ read -r turn
 printf '%s\n' '{"method":"item/completed","params":{"threadId":"fixture-thread","item":{"type":"agentMessage","text":"` + deviceReply + `"}}}'
 printf '%s\n' '{"method":"turn/completed","params":{"threadId":"fixture-thread","turn":{"status":"completed"}}}'
 `
-	if err := os.WriteFile(script, []byte(fixture), 0700); err != nil {
-		t.Fatal(err)
-	}
+	script = fakeScript(t, script, fixture)
 	interactive := codex.Interactive{
 		Command: []string{script}, Dir: dir, Startup: 3 * time.Second, Idle: 3 * time.Second, Total: 6 * time.Second,
 	}

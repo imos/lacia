@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia-system/internal/claudecode"
+	"github.com/imos/lacia-system/internal/agentcli"
 	"github.com/imos/lacia-system/internal/effect/disk"
 	"github.com/imos/lacia-system/internal/effect/program"
 )
@@ -113,7 +113,7 @@ func startClaudeStream(ctx context.Context, executable string, flags []string, r
 	cmd.Dir = root
 	const disableGit = "CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS="
 	env := slices.DeleteFunc(os.Environ(), func(e string) bool { return strings.HasPrefix(e, disableGit) })
-	cmd.Env = append(claudecode.WithMemory(env, false), disableGit+"1")
+	cmd.Env = append(agentcli.ClaudeWithMemory(env, false), disableGit+"1")
 	input, err := cmd.StdinPipe()
 	if err != nil {
 		cancel()

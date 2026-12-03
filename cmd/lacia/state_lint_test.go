@@ -16,6 +16,7 @@ import (
 	"github.com/imos/lacia-system/internal/doctor"
 	"github.com/imos/lacia-system/internal/handover"
 	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/testrecords"
 	"github.com/imos/lacia-system/internal/web"
 )
 
@@ -84,6 +85,7 @@ func TestWaitingGuidanceInStandaloneAndConnectedCLI(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			testrecords.CloseLater(t, store)
 			handler, err := (&web.Server{Store: store, Handovers: handovers}).Handler()
 			if err != nil {
 				t.Fatal(err)

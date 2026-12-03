@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -8,9 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/imos/lacia-system/internal/caller"
+	"github.com/imos/lacia-system/internal/effect/program"
 )
 
 // fakeKubectl writes a script that prints the given output.
@@ -22,10 +25,7 @@ func fakeKubectl(t *testing.T, output string, code int) string {
 		t.Fatal(err)
 	}
 	script := "#!/bin/sh\ncat '" + out + "'\necho 'error: boom' >&2\nexit " + string(rune('0'+code)) + "\n"
-	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	return path
+	return fakeScript(t, path, script)
 }
 
 func TestKubectlJobsFindsTheJobsInWhatWasApplied(t *testing.T) {
@@ -142,5 +142,53 @@ func TestWaitAckRetriesWhenResponseIsLost(t *testing.T) {
 	}
 	if calls != 2 {
 		t.Fatalf("got %d ack requests, want 2", calls)
+	}
+}
+
+func TestWaitAddRefusesWhatHasEndedAndReadsWhereProgressStands(t *testing.T) {
+	var bodies []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in map[string]any
+		json.NewDecoder(r.Body).Decode(&in)
+		bodies = append(bodies, in)
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"added":true,"wait":{"id":"W1","task_id":"T1","kind":"file","next":"none","progress":{"context":"c","namespace":"ns","name":"pod","dir":"/n","last":"000002.json"}}}`)
+	}))
+	defer srv.Close()
+	t.Setenv("LACIA_API", srv.URL)
+	var marker string
+	old := waitKubectl
+	defer func() { waitKubectl = old }()
+	waitKubectl = func(_ context.Context, _ program.Program, args ...string) (string, string, int, error) {
+		if strings.Contains(strings.Join(args, " "), "for f in *") {
+			return "000002.json\n000001.json\n.000003.json\n", "", 0, nil
+		}
+		if marker == "" {
+			return "", "", 7, nil
+		}
+		return marker, "", 0, nil
+	}
+	add := []string{"add", "--task", "T1", "--file", "c/ns/pod:/n/000009.json", "--by", "6h", "--next", "none"}
+
+	marker = `{"state":"new_events"}`
+	if err := runWait(add); err == nil || !strings.Contains(err.Error(), "終了の印のファイルが、もうあります") || len(bodies) != 0 {
+		t.Fatalf("an ended target was registered: %v, %v", err, bodies)
+	}
+	marker = ""
+	if err := runWait(append(add, "--wake-on", "x")); err == nil {
+		t.Fatal("--wake-on without --progress was accepted")
+	}
+	if err := runWait(append(add, "--progress", "c/ns/pod:/n", "--wake-on", "stopped")); err != nil {
+		t.Fatal(err)
+	}
+	progress, _ := bodies[0]["progress"].(map[string]any)
+	if progress["last"] != "000002.json" || progress["dir"] != "/n" || progress["wake_on"] != "stopped" {
+		t.Fatalf("progress = %v", bodies[0])
+	}
+	if err := runWait(append(add, "--progress", "c/ns/pod:/n", "--progress-after", "000001.json")); err != nil {
+		t.Fatal(err)
+	}
+	if progress, _ := bodies[1]["progress"].(map[string]any); progress["last"] != "000001.json" {
+		t.Fatalf("progress = %v", bodies[1])
 	}
 }

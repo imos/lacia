@@ -74,9 +74,7 @@ case "$input" in
   *) exit 1;;
 esac
 `
-			if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
-				t.Fatal(err)
-			}
+			path = fakeScript(t, path, script)
 			binding := routineCommand{Path: path, Reply: "discord:123", DeliveryReceipts: true, Calendar: &gcal.RoutineCalendar{Account: "reader@example.invalid", ID: "fixture@group.calendar.google.com"}}
 			commands := routineCommands{"S1003": binding}
 			job := schedule.Job{ID: "S1003", Command: true, Slot: time.Now(), Every: 10 * time.Minute, ReplyTo: binding.Reply}

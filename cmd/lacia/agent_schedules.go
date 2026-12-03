@@ -11,14 +11,15 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/imos/lacia-system/internal/agentcli"
 	"github.com/imos/lacia-system/internal/caller"
 	"github.com/imos/lacia-system/internal/claudecode"
 	"github.com/imos/lacia-system/internal/codex"
 	"github.com/imos/lacia-system/internal/effect/disk"
-	"github.com/imos/lacia-system/internal/effect/program"
 	"github.com/imos/lacia-system/internal/login"
 	"github.com/imos/lacia-system/internal/schedule"
 	"github.com/imos/lacia-system/internal/task"
@@ -115,13 +116,15 @@ func (r scheduleConversations) run(ctx context.Context, execution schedule.Execu
 		reply, _, err := claudecode.New(config).Run(ctx, prompt)
 		return reply[:min(len(reply), scheduleReplyLimit)], err
 	}
-	codexHome := codex.Home(r.logins.Logins[name].CodexHome, os.Getenv)
+	cli := agentcli.Kind(kind).CLI()
+	args, env := cli.Launch(agentcli.LaunchSpec{
+		Prefix: slices.Clone(command[1:]), Env: env, Prompt: instructions,
+		Home: r.logins.Logins[name].CodexHome,
+	})
+	command = append([]string{command[0]}, args...)
 	if verifiedWeb {
-		args := append([]string{}, command[1:]...)
-		args = append(args, codex.NetworkArgs(codexHome, args)...)
-		args = launchArgs(caller.Codex, instructions, r.root, r.root, args, false, "")
 		interactive := codex.Interactive{
-			Command: append([]string{command[0]}, args...),
+			Command: command,
 			Dir:     r.root, Env: env,
 			Startup: 90 * time.Second, Idle: 5 * time.Minute, Total: 30 * time.Minute,
 			ApprovalUI: r.approvalUI, RequestID: execution.Request,
@@ -129,14 +132,14 @@ func (r scheduleConversations) run(ctx context.Context, execution schedule.Execu
 		reply, err := interactive.Run(ctx, prompt)
 		return reply[:min(len(reply), scheduleReplyLimit)], err
 	}
-	return r.codex(ctx, dir, command, env, instructions, prompt, execution.Job.Side, codexHome)
+	return r.codex(ctx, dir, command, env, prompt, execution.Job.Side)
 }
 
 const scheduleReplyLimit = 1 << 20
 
 var scheduleThreadID = regexp.MustCompile(`^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$`)
 
-func (r scheduleConversations) codex(ctx context.Context, dir *disk.Dir, command, env []string, instructions, prompt string, side bool, codexHome string) (string, error) {
+func (r scheduleConversations) codex(ctx context.Context, dir *disk.Dir, command, env []string, prompt string, side bool) (string, error) {
 	var threadID string
 	if !side {
 		data, err := dir.ReadFile("thread")
@@ -167,10 +170,7 @@ func (r scheduleConversations) codex(ctx context.Context, dir *disk.Dir, command
 		args = append(args, threadID)
 	}
 	args = append(args, "-")
-	argv := append([]string{}, command[1:]...)
-	argv = append(argv, codex.NetworkArgs(codexHome, argv)...)
-	argv = append(argv, launchArgs(caller.Codex, instructions, r.root, r.root, args, false, "")...)
-	cmd := program.Codex(command[0]).Command(ctx, argv...)
+	cmd := agentcli.Kind(agentcli.Codex).Info().Program(command[0]).Command(ctx, append(command[1:], args...)...)
 	cmd.Dir = r.root
 	cmd.Env = append(os.Environ(), env...)
 	cmd.Stdin = strings.NewReader(prompt)

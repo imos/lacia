@@ -36,6 +36,7 @@ func runTask(args []string) error {
 	if err := c.open(); err != nil {
 		return err
 	}
+	defer c.store.Close()
 	switch c.name {
 	case "list":
 		return outputTaskList(c.store.List(), *c.status, *c.area, *c.all, *c.asJSON)

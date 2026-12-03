@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -29,6 +28,9 @@ import (
 const serveChild = "LACIA_TEST_SERVE_CHILD"
 
 func TestMain(m *testing.M) {
+	if code, ok := runScriptBeside(); ok {
+		os.Exit(code)
+	}
 	if encoded := os.Getenv(serveChild); encoded != "" {
 		var args []string
 		if err := json.Unmarshal([]byte(encoded), &args); err != nil {
@@ -54,6 +56,7 @@ func TestMain(m *testing.M) {
 		os.Exit(2)
 	}
 	os.Setenv("HOME", dir)
+	os.Setenv("USERPROFILE", dir)
 	os.Setenv(testHome, dir)
 	for _, name := range []string{"LACIA_HOME", "LACIA_CONFIG_DIR", "XDG_CONFIG_HOME", "LACIA_TASKS", "LACIA_API"} {
 		os.Unsetenv(name)
@@ -83,7 +86,7 @@ func TestServeStartsWithTemplateSettings(t *testing.T) {
 			server := startServe(t, env, "serve", "--config", config, "--addr", addr)
 			server.waitHealthy(t, addr)
 			server.expectPage(t, addr, "/")
-			server.stop(t)
+			server.stop(t, state)
 			// The night runs by default; with Claude Code for the
 			// conversations, on the same one. Whether a machine with
 			// Codex alone has Claude Code depends on the machine.
@@ -99,18 +102,18 @@ func TestServeStartsWithTemplateSettings(t *testing.T) {
 // on PATH, with neither written in the settings.
 func TestServeStartsWithRecommendedAgents(t *testing.T) {
 	bin := t.TempDir()
-	for _, kind := range []string{"codex", "claude"} {
-		os.Chmod(writeFile(t, filepath.Join(bin, kind), "#!/bin/sh\nexit 1\n"), 0o755)
-	}
+	fakeScript(t, filepath.Join(bin, "codex"), "#!/bin/sh\nexit 1\n")
+	claude := fakeScript(t, filepath.Join(bin, "claude"), "#!/bin/sh\nexit 1\n")
 	env := append(serveEnv(t), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	root := templateRecords(t, env)
+	state := filepath.Join(t.TempDir(), "state")
 	config := writeFile(t, filepath.Join(t.TempDir(), "serve.conf"), fmt.Sprintf(
-		"root = %s\nstate = %s\nagents = recommended\ngit-sync = true\n", root, filepath.Join(t.TempDir(), "state")))
+		"root = %s\nstate = %s\nagents = recommended\ngit-sync = true\n", root, state))
 	addr := freeAddr(t)
 	server := startServe(t, env, "serve", "--config", config, "--addr", addr)
 	server.waitHealthy(t, addr)
-	server.stop(t)
-	server.expectNight(t, "Claude Code（"+filepath.Join(bin, "claude")+"）を通してAnthropic")
+	server.stop(t, state)
+	server.expectNight(t, "Claude Code（"+claude+"）を通してAnthropic")
 }
 
 // The settings of a shared deployment: one file holds every profile, and
@@ -196,8 +199,8 @@ func TestServeStartsWithSharedProfiles(t *testing.T) {
 	workServer.waitHealthy(t, workAddr)
 	homeServer.waitHealthy(t, homeAddr)
 	workServer.expectPage(t, workAddr, "/")
-	homeServer.stop(t)
-	workServer.stop(t)
+	homeServer.stop(t, filepath.Join(dir, "home-state"))
+	workServer.stop(t, filepath.Join(dir, "work-state"))
 	// The deployment names the times and the command of the night, so a
 	// change of the defaults leaves them as they were.
 	workServer.expectNight(t, "毎日04:00に、")
@@ -207,9 +210,10 @@ func TestServeStartsWithSharedProfiles(t *testing.T) {
 }
 
 // expectNight finds what the server said at start about the nightly rewrite.
+// The log quotes the text, and with it the backslashes of a Windows path.
 func (p *serveProcess) expectNight(t *testing.T, want string) {
 	t.Helper()
-	if !strings.Contains(p.output(), want) {
+	if !strings.Contains(p.output(), strings.ReplaceAll(want, `\`, `\\`)) {
 		t.Fatalf("the server did not say %q\n%s", want, p.output())
 	}
 }
@@ -287,10 +291,11 @@ func (p *serveProcess) expectPage(t *testing.T, addr, path string) {
 	}
 }
 
-// stop sends what a Pod or launchd sends, and expects a clean exit.
-func (p *serveProcess) stop(t *testing.T) {
+// stop asks the server with the state directory state to end, as the OS
+// does (endServer), and expects a clean exit.
+func (p *serveProcess) stop(t *testing.T, state string) {
 	t.Helper()
-	if err := p.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+	if err := endServer(p.cmd.Process, state); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -333,12 +338,12 @@ func serveEnv(t *testing.T) []string {
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
 		if strings.HasPrefix(name, "LACIA_") || strings.HasPrefix(name, "DISCORD_") || strings.HasPrefix(name, "GIT_") ||
-			name == "HOME" || name == "XDG_CONFIG_HOME" || name == "CLAUDE_CONFIG_DIR" || name == "CODEX_HOME" {
+			name == "HOME" || name == "USERPROFILE" || name == "XDG_CONFIG_HOME" || name == "CLAUDE_CONFIG_DIR" || name == "CODEX_HOME" {
 			continue
 		}
 		env = append(env, kv)
 	}
-	return append(env, "HOME="+t.TempDir(), "GIT_CONFIG_NOSYSTEM=1",
+	return append(append(env, childHome(t.TempDir())...), "GIT_CONFIG_NOSYSTEM=1",
 		"GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=test@example.com", "GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=test@example.com")
 }
 
@@ -380,11 +385,7 @@ func templateRecords(t *testing.T, env []string) string {
 // during the test; a server that tries to connect sees it fail at once.
 func fakeAgent(t *testing.T) string {
 	t.Helper()
-	path := writeFile(t, filepath.Join(t.TempDir(), "agent"), "#!/bin/sh\nexit 1\n")
-	if err := os.Chmod(path, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return path
+	return fakeScript(t, filepath.Join(t.TempDir(), "agent"), "#!/bin/sh\nexit 1\n")
 }
 
 func writeFile(t *testing.T, path, content string) string {

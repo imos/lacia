@@ -7,12 +7,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/imos/lacia-system/internal/agentcli"
 	"github.com/imos/lacia-system/internal/effect/program"
 	"github.com/imos/lacia-system/internal/handover"
 )
@@ -69,8 +71,8 @@ func TestDedicatedHandoverRecoversItsReservationAfterRestart(t *testing.T) {
 	}))
 	defer srv.Close()
 	watcher := func() *Watcher {
-		return &Watcher{Base: func() string { return srv.URL }, Client: srv.Client(), Host: "mac", Dir: dir, Logs: logs, LogDir: "waits", Logins: []Login{{Command: []string{"sh", "-c",
-			`printf '%s:%s\n' "${CODEX_THREAD_ID:-}" "${CLAUDE_CODE_SESSION_ID:-}" >> started; cat > prompt`}}}}
+		return &Watcher{Base: func() string { return srv.URL }, Client: srv.Client(), Host: "mac", Dir: dir, Logs: logs, LogDir: "waits", Logins: codexLogins(agentcli.Login{Command: []string{"sh", "-c",
+			`printf '%s:%s\n' "${CODEX_THREAD_ID:-}" "${CLAUDE_CODE_SESSION_ID:-}" >> started; cat > prompt`}})}
 	}
 	w := watcher()
 	w.Tick(ctx) // the server received the reservation but the response was lost
@@ -143,7 +145,7 @@ func TestNamedNoticeQueuesForItsThreadOnlyAndFlagsItsExit(t *testing.T) {
 			if queued.Load() {
 				state = handover.Delivered
 			}
-			json.NewEncoder(out).Encode([]handover.Handover{{ID: "H123", TaskID: "T1", Next: "local-codex", State: state, Conversation: "named", Kind: handover.KindNotice}})
+			json.NewEncoder(out).Encode([]handover.Handover{{ID: "H123", TaskID: "T1", From: "local-codex", Next: "local-codex", State: state, Conversation: "named", Kind: handover.KindNotice}})
 		case "PATCH /api/handovers/H123":
 			var in map[string]any
 			json.NewDecoder(r.Body).Decode(&in)
@@ -160,29 +162,51 @@ func TestNamedNoticeQueuesForItsThreadOnlyAndFlagsItsExit(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	codex := &codexes{threads: map[string][]string{"codex-work": {"named"}}}
+	var calls [][]string
 	namedAlive := true
+	t.Setenv("LACIA_USER", "持ち主さん")
 	w := &Watcher{Base: func() string { return srv.URL }, Client: srv.Client(), Host: "mac", Dir: "/tasks",
-		Logins: []Login{{Home: "/work", Command: []string{"sh", "-c", "exit 1", "codex-work"}}}, Alive: func(pid int) bool { return pid == 22 || namedAlive }, Exec: codex.exec}
+		Logins: codexLogins(agentcli.Login{Home: "/work", Command: []string{"codex-work", "--flag", "value"}}),
+		Alive:  func(pid int) bool { return pid == 22 || namedAlive },
+		Exec: func(_ context.Context, p program.Program, args ...string) (string, string, int, error) {
+			calls = append(calls, append([]string{p.Name()}, args...))
+			return "queued", "", 0, nil
+		}}
 	defer w.Stop()
 	w.Tick(ctx)
 	w.Tick(ctx)
-	if len(codex.calls) != 1 || !strings.Contains(codex.calls[0], "--thread named") || !strings.Contains(codex.messages[0], "担当と状態はそのまま") {
-		t.Fatalf("calls=%v messages=%v", codex.calls, codex.messages)
+	message := strings.ReplaceAll(queuedNoticeText, "H1", "H123")
+	want := []string{"codex-work", "--flag", "value", "queue", "--thread", "named", "--message", message}
+	if len(calls) != 1 || !slices.Equal(calls[0], want) {
+		t.Fatalf("calls = %q; want %q", calls, want)
 	}
 	namedAlive = false
 	w.Tick(ctx)
-	if ended.Load() != 1 || len(codex.calls) != 1 {
-		t.Fatalf("target exit reports=%d calls=%v", ended.Load(), codex.calls)
+	if ended.Load() != 1 || len(calls) != 1 {
+		t.Fatalf("target exit reports=%d calls=%v", ended.Load(), calls)
 	}
 }
 
 func TestANoticeGoesIntoTheRunningClaudeConversation(t *testing.T) {
+	t.Run("legacy default directory", func(t *testing.T) { testClaudeNotice(t, false) })
+	t.Run("custom destination and default sender", func(t *testing.T) { testClaudeNotice(t, true) })
+}
+
+func testClaudeNotice(t *testing.T, custom bool) {
 	ctx := context.Background()
 	var via atomic.Value
 	var ended atomic.Int32
+	fallback := t.TempDir()
+	agent := map[string]any{"kind": "claude", "pid": 70, "session": "s-7"}
+	dir := fallback
+	if custom {
+		dir = filepath.Join(t.TempDir(), "settings with an arbitrary name")
+		agent["codex_home"], agent["login"] = dir, "claude-another-login"
+		writeClaudeDeliverySession(t, fallback, "s-7", "/tmp/wrong.sock")
+	}
+	writeClaudeDeliverySession(t, dir, "s-7", "/tmp/cc-socks/70.sock")
 	rows := []map[string]any{
-		{"key": "main", "label": "local-claude 7", "active": true, "caller": map[string]any{"place": "local", "host": "mac", "dir": "/tasks", "agents": []map[string]any{{"kind": "claude", "pid": 70, "session": "s-7"}}}},
+		{"key": "main", "label": "local-claude 7", "active": true, "caller": map[string]any{"place": "local", "host": "mac", "dir": "/tasks", "agents": []map[string]any{agent}}},
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.Path {
@@ -195,7 +219,7 @@ func TestANoticeGoesIntoTheRunningClaudeConversation(t *testing.T) {
 			if via.Load() != nil {
 				state = handover.Delivered
 			}
-			json.NewEncoder(out).Encode([]handover.Handover{{ID: "H123456789012345678901234", TaskID: "T1", Next: "local-claude", State: state, Conversation: "main", Kind: handover.KindNotice}})
+			json.NewEncoder(out).Encode([]handover.Handover{{ID: "H123456789012345678901234", TaskID: "T1", From: "local-codex", Next: "local-claude", State: state, Conversation: "main", Kind: handover.KindNotice}})
 		case "PATCH /api/handovers/H123456789012345678901234":
 			var in map[string]any
 			json.NewDecoder(r.Body).Decode(&in)
@@ -212,33 +236,53 @@ func TestANoticeGoesIntoTheRunningClaudeConversation(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	dir := t.TempDir()
-	os.MkdirAll(filepath.Join(dir, "sessions"), 0o755)
-	os.WriteFile(filepath.Join(dir, "sessions", "70.json"), []byte(`{"pid":70,"sessionId":"s-7","messagingSocketPath":"/tmp/cc-socks/70.sock"}`), 0o600)
 	var mu sync.Mutex
-	var calls []string
+	var calls [][]string
+	t.Setenv("LACIA_USER", "持ち主さん")
 	alive := true
-	w := &Watcher{Base: func() string { return srv.URL }, Client: srv.Client(), Host: "mac", Dir: "/tasks", ClaudeDir: dir,
-		Runners: map[string][]string{"claude": {"claude", "-p"}}, Alive: func(pid int) bool { return pid == 70 && alive },
-		Exec: func(_ context.Context, _ program.Program, args ...string) (string, string, int, error) {
+	w := &Watcher{Base: func() string { return srv.URL }, Client: srv.Client(), Host: "mac", Dir: "/tasks", ClaudeDir: fallback,
+		Logins: claudeLogins("claude", "--settings", "sender-settings"), Alive: func(pid int) bool { return pid == 70 && alive },
+		Exec: func(_ context.Context, p program.Program, args ...string) (string, string, int, error) {
 			mu.Lock()
 			defer mu.Unlock()
-			calls = append(calls, strings.Join(args, " "))
+			calls = append(calls, append([]string{p.Name()}, args...))
 			return `{"success":true,"message":"in that session's inbox"}`, "", 0, nil
 		}}
 	defer w.Stop()
 	w.Tick(ctx)
 	w.Tick(ctx)
-	if len(calls) != 1 || !strings.Contains(calls[0], `"uds:/tmp/cc-socks/70.sock"`) || !strings.Contains(calls[0], "lacia wait ack H123456789012345678901234") ||
-		!strings.HasPrefix(calls[0], "-p --model haiku --permission-mode auto ") {
-		t.Fatalf("calls = %q", calls)
+	message := strings.ReplaceAll(queuedNoticeText, "H1", "H123456789012345678901234")
+	prompt := `Call the SendMessage tool exactly once, with to set to the exact string "uds:/tmp/cc-socks/70.sock" and message set to the text between the lines below. Do not call ListAgents. Report the SendMessage result verbatim.` + "\n---\n" + message + "\n---"
+	want := []string{"claude", "--settings", "sender-settings", "-p", "--model", "haiku", "--permission-mode", "auto", prompt}
+	if len(calls) != 1 || !slices.Equal(calls[0], want) {
+		t.Fatalf("calls = %q; want %q", calls, want)
 	}
 	if v, _ := via.Load().(string); !strings.Contains(v, "local-claude 7") {
 		t.Fatalf("via = %q", v)
 	}
-	alive = false
+	if custom {
+		// A PID reused by another Claude must not receive the old notice.
+		writeClaudeDeliverySession(t, dir, "other-session", "/tmp/reused.sock")
+	} else {
+		alive = false
+	}
 	w.Tick(ctx)
 	if ended.Load() != 1 || len(calls) != 1 {
 		t.Fatalf("ended = %d, calls = %q", ended.Load(), calls)
+	}
+}
+
+func writeClaudeDeliverySession(t *testing.T, dir, session, socket string) {
+	t.Helper()
+	dir = filepath.Join(dir, "sessions")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(map[string]any{"pid": 70, "sessionId": session, "messagingSocketPath": socket})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "70.json"), data, 0o600); err != nil {
+		t.Fatal(err)
 	}
 }

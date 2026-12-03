@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/testrecords"
 )
 
 func TestNoListWithoutTasks(t *testing.T) {
@@ -18,6 +19,7 @@ func TestNoListWithoutTasks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	if err := Write(store, time.Now()); err != nil {
 		t.Fatal(err)
 	}

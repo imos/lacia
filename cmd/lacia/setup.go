@@ -9,13 +9,13 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"strings"
 
-	"github.com/imos/lacia-system/internal/caller"
+	"github.com/imos/lacia-system/internal/agentcli"
 	"github.com/imos/lacia-system/internal/effect/disk"
 	"github.com/imos/lacia-system/internal/effect/program"
 	"github.com/imos/lacia-system/internal/home"
+	"github.com/imos/lacia-system/internal/platform"
 	"github.com/imos/lacia-system/internal/schedule"
 )
 
@@ -56,13 +56,11 @@ func runSetup(args []string) (result error) {
 	}
 	defer tools.Close()
 	var replaced bool
-	if runtime.GOOS == "windows" {
-		lock, err := acquireWindowsInstallLock(tools)
-		if err != nil {
-			return err
-		}
-		defer lock.Close()
+	unlock, err := acquireInstallLock(tools)
+	if err != nil {
+		return err
 	}
+	defer unlock()
 	root, err := machineRoot()
 	if err != nil {
 		return err
@@ -70,14 +68,14 @@ func runSetup(args []string) (result error) {
 	if root != "" && (o.repo != "" || o.dir != "") {
 		return fmt.Errorf("この端末は、すでに%sの記録を使っています。別の記録に切り替えるときは、端末の設定（%s）のrootを直してください", root, home.Settings(os.Getenv).Path())
 	}
-	if runtime.GOOS == "windows" && root != "" {
-		update, err := prepareWindowsBinaryUpdate(ctx, tools, root)
+	if root != "" {
+		recover, err := prepareBinaryUpdate(ctx, tools, root)
 		if err != nil {
 			return err
 		}
 		defer func() {
 			if result != nil {
-				result = errors.Join(result, update.recover(ctx, tools, replaced))
+				result = errors.Join(result, recover(replaced))
 			}
 		}()
 	}
@@ -85,15 +83,11 @@ func runSetup(args []string) (result error) {
 	if err != nil {
 		return err
 	}
-	if runtime.GOOS == "windows" {
-		oldPath := os.Getenv("PATH")
-		os.Setenv("PATH", filepath.Dir(bin)+string(os.PathListSeparator)+oldPath)
-		defer os.Setenv("PATH", oldPath)
-	} else {
-		if err := disk.LinkCommand(bin); err != nil {
-			return err
-		}
+	restorePath, err := putOnPath(bin)
+	if err != nil {
+		return err
 	}
+	defer restorePath()
 	fresh := root == ""
 	if fresh {
 		fmt.Println("はじめまして、レイシアです。これから、わたしがこのパソコンで秘書として動けるように準備します。途中で、いくつかうかがいます。")
@@ -151,14 +145,23 @@ func runSetup(args []string) (result error) {
 		talkWelcome(ctx, bin, root, talk, tty)
 	}
 	if fresh && o.open {
-		openHome(ctx, os.Stdout, addr, tty != nil && o.autostart)
+		// Where the OS has no registration to start the server, the page
+		// would not load.
+		openHome(ctx, os.Stdout, addr, tty != nil && o.autostart && serving(c))
 	}
 	return nil
 }
 
-// openBrowser opens the page in the browser. Tests put a fake in its place.
-var openBrowser = func(ctx context.Context, page string) {
-	if err := program.Browser(ctx, page); err != nil {
+// osPlatform is what this OS offers. Tests put fakes in its place.
+var osPlatform = platform.Current()
+
+// openBrowser opens the page in the browser, or tells how to open it.
+func openBrowser(ctx context.Context, page string) {
+	err := osPlatform.Opener.Open(ctx, page)
+	switch {
+	case errors.Is(err, errors.ErrUnsupported):
+		fmt.Fprintln(os.Stderr, err)
+	case err != nil:
 		fmt.Fprintf(os.Stderr, "ブラウザーを開けませんでした。%sを手で開いてください: %v\n", page, err)
 	}
 }
@@ -169,9 +172,6 @@ var openBrowser = func(ctx context.Context, page string) {
 // screen, and without the server the page does not answer; then it only
 // tells how to open the page later.
 func openHome(ctx context.Context, out io.Writer, addr string, owner bool) {
-	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
-		return
-	}
 	page := "http://" + addr + "/"
 	if !owner {
 		fmt.Fprintf(out, "ホームの画面（%s）は、サーバーが動いているときにlacia openを実行すると、ブラウザーで開けます。\n", page)
@@ -194,19 +194,13 @@ func parseSetup(args []string) (setupOptions, error) {
 	fs.StringVar(&o.githubOrg, "github-org", os.Getenv("LACIA_GITHUB_ORG"), "記録のリポジトリーを作るGitHubの組織です。指定すると、<組織>/<ユーザー名>-lacia-recordsをすすめます。環境変数LACIA_GITHUB_ORGでも渡せます")
 	noAutostart := fs.Bool("no-autostart", false, "ログインのときにサーバーを起動する登録をしません。登録があれば外します")
 	noOpen := fs.Bool("no-open", false, "終わったあとに、わたしとの会話を始めず、ブラウザーも開きません")
-	fs.BoolVar(&o.notifier, "notifier", false, "Macの通知アプリも入れます")
-	if runtime.GOOS == "windows" {
-		fs.StringVar(&o.windowsSource, "windows-source", "", "Windowsの試験版をビルドしたソースの絶対パスです")
-		fs.BoolVar(&o.windowsUpdate, "windows-update", false, "Windowsの試験版を更新します。自動起動の登録を引き継ぎます")
-	}
+	fs.BoolVar(&o.notifier, "notifier", false, "この端末の通知で知らせを受け取れるようにします。macOSでは通知アプリを入れ、LinuxとWindowsでは通知を出すlacia agentを常駐として登録します")
+	trialFlags(fs, &o)
 	if err := fs.Parse(args); err != nil {
 		return o, err
 	}
 	if fs.NArg() > 0 {
 		return o, usageError("setup")
-	}
-	if runtime.GOOS == "windows" && o.notifier {
-		return o, errors.New("Windowsの試験版では --notifier を指定せずに導入してください")
 	}
 	if err := checkAgents(o.agents); err != nil {
 		return o, err
@@ -225,15 +219,10 @@ func parseSetup(args []string) (setupOptions, error) {
 	return o, nil
 }
 
-// installBinary puts the running binary at ~/.lacia/bin/lacia, keeping the
-// one it replaces as lacia.previous. The new file is moved into place by a
-// rename, so a server that starts at that moment finds one or the other
-// whole, and a signed file is never changed where it lies.
+// installBinary puts the running binary at ~/.lacia/bin/lacia, or
+// lacia.exe on Windows, keeping the one it replaces.
 func installBinary(tools *disk.Dir) (string, bool, error) {
-	target := filepath.Join(tools.Path(), "bin", "lacia")
-	if runtime.GOOS == "windows" {
-		target = filepath.Join(tools.Path(), windowsBinary)
-	}
+	target := filepath.Join(tools.Path(), installedBinary)
 	self, err := os.Executable()
 	if err != nil {
 		return "", false, err
@@ -245,21 +234,16 @@ func installBinary(tools *disk.Dir) (string, bool, error) {
 	if sameBinary(target, self) {
 		return target, false, nil
 	}
-	if runtime.GOOS == "windows" {
-		if err := installWindowsBinary(tools, self); err != nil {
-			return "", false, err
-		}
-		return target, true, nil
+	return target, true, replaceBinary(tools, self)
+}
+
+func sameBinary(target, self string) bool {
+	installed, err := os.Stat(target)
+	if err != nil {
+		return false
 	}
-	if err := copyInto(tools, self, "bin/lacia.next"); err != nil {
-		return "", false, err
-	}
-	if fileExists(target) {
-		if err := copyInto(tools, target, "bin/lacia.previous"); err != nil {
-			return "", false, err
-		}
-	}
-	return target, true, tools.Rename("bin/lacia.next", "bin/lacia")
+	running, err := os.Stat(self)
+	return err == nil && os.SameFile(installed, running)
 }
 
 func copyInto(tools *disk.Dir, from, name string) error {
@@ -321,7 +305,7 @@ type asker struct {
 func newAsker() *asker {
 	in := io.Reader(os.Stdin)
 	if !isTerminal(os.Stdin) {
-		if tty, err := os.Open("/dev/tty"); err == nil {
+		if tty, err := platform.Terminal(); err == nil {
 			in = tty
 		}
 	}
@@ -367,8 +351,8 @@ func setupSummary(out io.Writer, c *serveConfig, notifier, welcome bool, talk, n
 		fmt.Fprintf(out, "  あとでわたしと話すときは、ターミナルでlacia %sを実行してください。\n", kind)
 	}
 	fmt.Fprintln(out, "  うまく動かないときは、lacia doctorを実行してください。このパソコンで直すことと、直し方を表示します。")
-	if !notifier && runtime.GOOS == "darwin" {
-		fmt.Fprintln(out, "  Macの通知で知らせを受け取りたいときは、lacia setup --notifierを実行してください。")
+	if !notifier {
+		fmt.Fprintln(out, "  この端末の通知で知らせを受け取りたいときは、lacia setup --notifierを実行してください。")
 	}
 	fmt.Fprintf(out, "  設定のファイルは%sに、サーバーの動きの記録（ログ）は%sにあります。\n", *c.str("config"), serveLog())
 	if c.stale {
@@ -376,7 +360,7 @@ func setupSummary(out io.Writer, c *serveConfig, notifier, welcome bool, talk, n
 	}
 	switch {
 	case talk != "":
-		fmt.Fprintf(out, "\nこのあと、このターミナルで%[1]sを起動して、わたしから%[2]sのことを少しうかがいます。わたしの最初の仕事として、そのためのタスク（T1000）を置きました。会話の最初の1行（「%[3]s」）は、%[2]sの発言として、わたしが代わりに入れておきます。\n%[4]s\n\n", agentTitle[talk], name, welcomeMessage, trustAdvice[talk])
+		fmt.Fprintf(out, "\nこのあと、このターミナルで%[1]sを起動して、わたしから%[2]sのことを少しうかがいます。わたしの最初の仕事として、そのためのタスク（T1000）を置きました。会話の最初の1行（「%[3]s」）は、%[2]sの発言として、わたしが代わりに入れておきます。\n%[4]s\n\n", agentcli.Kind(talk).Info().Title, name, welcomeMessage, agentcli.Kind(talk).Info().TrustAdvice)
 	case welcome:
 		talkCommand := "lacia " + kind + "を"
 		if kind == "" {
@@ -386,20 +370,14 @@ func setupSummary(out io.Writer, c *serveConfig, notifier, welcome bool, talk, n
 	}
 }
 
-// trustAdvice names the choice each agent offers, in its own English, when
-// it first opens a folder. The records are the owner's own.
-var trustAdvice = map[string]string{
-	caller.Claude: "はじめにClaude Codeが、このフォルダーを信頼するかを英語で尋ねます。記録のフォルダーはご自分のものなので、下向きの矢印キー（↓）で「Yes, I trust this folder」に合わせてから、Enterを押してください。はじめは「No, exit」が選ばれていて、そのままEnterを押すと、会話が始まらずに終わります。",
-	caller.Codex:  "はじめにCodexが、このフォルダーを信頼するか（Trust this folder?）を英語で尋ねます。記録のフォルダーはご自分のものなので、「Trust and continue」を選んでEnterを押してください。",
-}
-
 // welcomeMessage is the first message of the conversation lacia setup
 // starts. The owner sees it as their own; how to ask is in the notes of
 // T1000.
 const welcomeMessage = "lacia setupが終わりました。最初のタスクT1000を、この会話で進めてください。"
 
 // ownerTerminal is where the owner answers on the terminal that ran lacia
-// setup: the standard input, or /dev/tty when that is the script, as when
+// setup: the standard input, or the terminal (/dev/tty) when that is the
+// script, as when
 // run as curl ... | sh. It is nil when no one is at a terminal, as when the
 // output is kept in a file or another program runs lacia setup.
 func ownerTerminal(stdin, stdout *os.File) *os.File {
@@ -409,7 +387,7 @@ func ownerTerminal(stdin, stdout *os.File) *os.File {
 	if isTerminal(stdin) {
 		return stdin
 	}
-	tty, err := os.Open("/dev/tty")
+	tty, err := platform.Terminal()
 	if err != nil {
 		return nil
 	}
@@ -434,22 +412,33 @@ func talkWelcome(ctx context.Context, bin, root, kind string, in *os.File) {
 	}
 }
 
-// pathLine is the line that puts ~/.local/bin, where lacia setup links the
-// lacia command, on the PATH of the shell.
-const pathLine = `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc`
+// shellPATH is the PATH of the shell that ran lacia. lacia setup on
+// Windows puts the installed binary in front of its own PATH, for the
+// programs it starts.
+var shellPATH = os.Getenv("PATH")
+
+// commandDir is where the owner's shell finds lacia: the link lacia setup
+// makes in ~/.local/bin, or the installed binary where it makes none.
+func commandDir() string {
+	link := filepath.Join(home.User(os.Getenv), ".local", "bin")
+	if _, err := os.Lstat(filepath.Join(link, "lacia")); err == nil {
+		return link
+	}
+	return filepath.Join(home.Dir(os.Getenv), "bin")
+}
 
 // pathAdvice tells how to call lacia by its name, when the shell that ran
 // lacia setup cannot find it. The end of lacia setup names commands such
 // as lacia codex and lacia doctor, and the PATH of a Mac on which nothing
 // has added ~/.local/bin does not have it. It is "" when lacia is found.
 func pathAdvice() string {
-	if runtime.GOOS == "windows" {
-		return fmt.Sprintf("Windowsのターミナルでは、%sを実行してレイシアのコマンドを使えます。", filepath.Join(home.Dir(os.Getenv), windowsBinary))
+	for _, dir := range filepath.SplitList(shellPATH) {
+		if dir != "" && (fileExists(filepath.Join(dir, "lacia")) || fileExists(filepath.Join(dir, "lacia.exe"))) {
+			return ""
+		}
 	}
-	if _, err := program.Lacia("lacia").Find(); err == nil {
-		return ""
-	}
-	return "このターミナルでは、まだlaciaのコマンドを名前で呼べません。laciaを置いた ~/.local/binが、シェルのPATHに入っていないためです。次の1行を実行して、ターミナルを開き直すと、使えるようになります。\n    " + pathLine
+	dir := commandDir()
+	return fmt.Sprintf("このターミナルでは、まだlaciaのコマンドを名前で呼べません。laciaを置いた%sが、シェルのPATHに入っていないためです。次の1行を実行して、ターミナルを開き直すと、使えるようになります。\n    %s", dir, platform.CommandAdvice(dir))
 }
 
 // serveLog is where the server started at login writes.

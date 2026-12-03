@@ -1,12 +1,13 @@
 package web
 
 import (
-	"github.com/imos/lacia-system/internal/testrecords"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/imos/lacia-system/internal/testrecords"
 
 	"github.com/imos/lacia-system/internal/schedule"
 	"github.com/imos/lacia-system/internal/task"
@@ -20,6 +21,7 @@ func TestSchedulePage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	os.MkdirAll(filepath.Join(root, "schedules"), 0o755)
 	os.WriteFile(filepath.Join(root, "schedules/github.md"), []byte("---\ntitle: GitHubの確認\ndaily: \"09:00\"\n---\n\n確認してください。\n"), 0o644)
 	h, err := (&Server{Store: store, Version: "test", Schedules: func() ([]schedule.Job, map[string]string) {

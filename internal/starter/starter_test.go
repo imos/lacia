@@ -14,6 +14,7 @@ import (
 	"github.com/imos/lacia-system/internal/effect/disk"
 	"github.com/imos/lacia-system/internal/schedule"
 	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/testrecords"
 )
 
 func TestWrite(t *testing.T) {
@@ -74,6 +75,7 @@ func TestWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	welcome, err := store.Get("T1000")
 	if err != nil || welcome.Status != task.Review || welcome.Created != "2026-12-01" || welcome.Dir != "areas/personal/tasks/2026-12/T1000-welcome" || !strings.Contains(welcome.Title, `田中"さん`) {
 		t.Errorf("T1000 = %+v, %v", welcome, err)

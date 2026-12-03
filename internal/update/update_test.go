@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -166,10 +165,11 @@ func TestBaseTakesOnlyHTTPSOrThisMachine(t *testing.T) {
 }
 
 func TestFetchReadsTheListOfTheLatestRelease(t *testing.T) {
-	if _, err := os.Stat("/usr/bin/curl"); err != nil {
-		t.Skip("no /usr/bin/curl")
-	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/large/"+Asset {
+			w.Write(make([]byte, 1<<20+1))
+			return
+		}
 		if r.URL.Path != "/latest/"+Asset {
 			http.NotFound(w, r)
 			return
@@ -183,6 +183,9 @@ func TestFetchReadsTheListOfTheLatestRelease(t *testing.T) {
 	}
 	if _, err := Fetch(context.Background(), server.URL+"/missing"); err == nil || !strings.Contains(err.Error(), "リリースの一覧を取得できませんでした") {
 		t.Errorf("a release without the list: %v", err)
+	}
+	if _, err := Fetch(context.Background(), server.URL+"/large"); err == nil || !strings.Contains(err.Error(), "1 MiB") {
+		t.Errorf("a list over 1 MiB: %v", err)
 	}
 }
 

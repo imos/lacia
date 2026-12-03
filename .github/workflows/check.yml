@@ -34,18 +34,44 @@ jobs:
           fi
       - name: go vet
         run: go vet ./...
+      - name: go vet for macOS and Windows
+        # The files for each OS are checked here, on Linux, without the
+        # cost of the other runners.
+        run: |
+          for os in darwin windows; do
+            echo "GOOS=$os"
+            GOOS=$os go vet ./...
+          done
       - name: deadcode
         # -test counts what the tests reach as used, so helpers kept for tests
-        # pass. The result depends on GOOS; this check is the Linux one.
+        # pass. The result depends on GOOS, so each OS is checked. deadcode is
+        # installed for Linux first: go run with GOOS set would build it for
+        # the other OS.
         run: |
-          unused=$(go run golang.org/x/tools/cmd/deadcode@v0.53.0 -test ./...)
-          if [ -n "$unused" ]; then
-            echo "どこからも呼ばれない関数があります。消すか、使うようにしてください。"
-            echo "$unused"
-            exit 1
-          fi
+          go install golang.org/x/tools/cmd/deadcode@v0.53.0
+          failed=0
+          for os in linux darwin windows; do
+            unused=$(GOOS=$os "$(go env GOPATH)/bin/deadcode" -test ./...)
+            if [ -n "$unused" ]; then
+              echo "GOOS=$os で、どこからも呼ばれない関数があります。消すか、使うようにしてください。"
+              echo "$unused"
+              failed=1
+            fi
+          done
+          exit $failed
       - name: go test
         run: go test ./...
+      - name: Register and remove a systemd unit of the user
+        # The user of the runner has no systemd of its own until lingering is
+        # enabled for it.
+        run: |
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          for i in $(seq 1 20); do
+            systemctl --user show-environment >/dev/null 2>&1 && break
+            sleep 0.5
+          done
+          LACIA_SYSTEMD_TEST=1 go test -count=1 ./internal/platform -run '^TestSystemdRegistration$' -v
       - name: metrics
         if: ${{ !cancelled() }}
         env:
@@ -69,14 +95,21 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+      - name: go test
+        shell: bash
+        run: go test ./...
       - name: Test Codex over stdio on Windows
         run: go test -count=1 ./internal/codex -run '^TestWindowsBridgeStdioAndStop$'
       - name: Test exclusive file locking on Windows
         run: go test -count=1 ./internal/effect/disk -run '^TestWindowsLockFile$'
+      - name: Test the owner of new files in PowerShell
+        # PowerShell runs as an administrator here, so new files belong to
+        # the Administrators group, the default owner of its token.
+        run: go test -count=1 ./internal/effect/disk -run '^TestWindowsPrivate$'
       - name: Register and remove an isolated Windows logon task
         env:
           LACIA_WINDOWS_TASK_TEST: '1'
-        run: go test -count=1 ./cmd/lacia -run '^TestWindowsTaskSchedulerRegistration$'
+        run: go test -count=1 ./internal/platform -run '^TestTaskSchedulerRegistration$'
       - name: Install, update, serve and uninstall on Windows
         shell: powershell
         run: |
@@ -176,3 +209,22 @@ jobs:
           GOARCH: arm64
           CGO_ENABLED: 0
         run: go build ./...
+
+  macos:
+    # macOS minutes cost about ten times Linux ones in a private repository,
+    # so only the packages whose code differs by OS are tested here. The
+    # list is found from the code, so a new package with OS-specific files
+    # is included without editing this file.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: go test for the packages that differ by OS
+        run: |
+          packages=$( { grep -rlE --include='*.go' 'runtime\.GOOS|^//go:build' . ;
+            find . -name '*.go' | grep -E '_(darwin|linux|windows|unix|other)(_test)?\.go$'; } |
+            xargs -n1 dirname | sort -u)
+          echo "$packages"
+          go test $packages

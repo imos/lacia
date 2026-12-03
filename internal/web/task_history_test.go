@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/testrecords"
 )
 
 func TestTaskHistoryViews(t *testing.T) {
@@ -18,6 +19,7 @@ func TestTaskHistoryViews(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	item, err := store.Create(task.NewTask{Area: "work", Title: "履歴の表示", Status: task.Review})
 	if err != nil {
 		t.Fatal(err)

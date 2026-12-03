@@ -29,6 +29,7 @@
 | [依頼の受付](requests.md) | 順番待ち、窓口の会話とサブエージェント、CodexとClaude Codeの違い、状態を変えない依頼 |
 | [導入と更新](install.md) | `lacia setup`、`lacia update`、`lacia uninstall`、記録の初期の中身、常駐、`lacia doctor`の端末の点検 |
 | [設定の一覧](settings.md) | `lacia serve`の設定、記録の設定、環境変数 |
+| [OSごとの違い](platforms.md) | `internal/platform`の型と関数、macOS、Linux、Windowsの実装の表、未対応の機能の扱い、macOSだけに残したもの、`runtime.GOOS`を禁じるテスト、CIで確かめていること |
 | [言葉の使い分け](terms.md) | プロファイル、相手、ログイン、場所、呼び名の意味 |
 
 ### 機能
@@ -39,7 +40,7 @@
 | [旧予約からの移行記録](routine-migration.md) | 旧予約名を固定IDへ移したときの手順 |
 | [わたしのこと](self.md) | 書き留め、夜の書き直しと点検、採用しなかった案、わたし自身の共有、夜の整理 |
 | [予定の連携](calendar.md) | Google Calendarの連携、読むカレンダー、祝日、表示の上書き |
-| [Macの通知](notifications.md) | 通知アプリと`lacia agent`、インストール、対象と除外、記録のコピーの更新 |
+| [通知](notifications.md) | macOSの通知アプリと`lacia agent`、LinuxとWindowsの通知、インストール、対象と除外、記録のコピーの更新 |
 | [安全のための仕組み](safety.md) | 繰り返しの書き込みを止める仕組み、秘密の扱い、外へ作用する処理を集める場所と境界のテスト、プッシュを止めるフック、ブラウザーの使い方の境界 |
 
 ### 使う環境が限られるもの
@@ -49,7 +50,7 @@
 | [複数のプロファイル](profiles.md) | 伝言（`lacia peer tell`）、引き継ぎ（`lacia handoff`）、外から受け付けるAPI | 2つのサーバーを組にするとき |
 | [Discordからの受付](discord.md) | 対応表、発言が続いたときの受け付け方、返事の届け方、やり取りのログ | Discordで依頼を受けるとき |
 | [待ちと申し送り](waits.md) | `lacia wait`、`lacia job run`、`lacia tell`、会話の名前と担当 | 別の会話へ仕事を渡すときや、クラスタの処理を待つとき |
-| [ログインの違うCodexを呼び分ける](logins.md) | `lacia codex-login`と、ログインの設定のファイル | 1つの環境にCodexのログインをいくつか持つとき |
+| [ログインの違うCodexとClaudeを呼び分ける](logins.md) | ログインのプロファイル（`lacia claude-enterprise`、`login`による準備、モデルとエフォートの決め方）、`lacia codex-login`と、ログインの設定のファイル | 1つの環境にCodexやClaudeのログインをいくつか持つとき |
 
 ### 書き方
 

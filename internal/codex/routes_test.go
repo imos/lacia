@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/permtest"
 )
 
 func TestChildRoutesRaceInterruptionRestartAndReuse(t *testing.T) {
@@ -33,9 +34,8 @@ func TestChildRoutesRaceInterruptionRestartAndReuse(t *testing.T) {
 		t.Fatalf("intervening request changed origin: %+v", got[2])
 	}
 	// The routes are private durable metadata, not conversation bodies.
-	st, err := os.Stat(filepath.Join(dir, "child-routes.json"))
-	if err != nil || st.Mode().Perm() != 0600 {
-		t.Fatalf("state permissions: %v %v", st, err)
+	if err := permtest.Check(filepath.Join(dir, "child-routes.json"), 0o600); err != nil {
+		t.Fatalf("state permissions: %v", err)
 	}
 	restarted := New(Config{State: testState(t, dir)})
 	restarted.OnChild = b.OnChild

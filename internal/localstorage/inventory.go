@@ -1,5 +1,3 @@
-//go:build unix
-
 // Package localstorage inventories the working files under a record repository.
 package localstorage
 
@@ -12,15 +10,29 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"time"
-
-	"golang.org/x/sys/unix"
 )
 
 const gib = 1 << 30
 
 type inode struct{ device, number uint64 }
+
+type kind int
+
+const (
+	other kind = iota
+	directory
+	link
+)
+
+// node is what the walk needs to know of a name: statAt and statOf, in the
+// file of each OS, find it without following a link.
+type node struct {
+	id      inode
+	kind    kind
+	bytes   int64 // allocated on disk
+	updated time.Time
+}
 
 type inventory struct {
 	root   string
@@ -56,12 +68,12 @@ func Scan(path string, now time.Time) (Report, error) {
 	}
 	defer local.Close()
 
-	var stat unix.Stat_t
-	if err := unix.Fstat(int(local.Fd()), &stat); err != nil {
+	stat, err := statOf(local)
+	if err != nil {
 		return Report{}, err
 	}
 	walk := inventory{root: filepath.Join(path, "local"), now: now, seen: map[inode]bool{}, errors: []string{}}
-	report.Bytes = walk.bytes(&stat)
+	report.Bytes = walk.bytes(stat)
 	children, err := list(local)
 	if err != nil {
 		return Report{}, err
@@ -90,39 +102,6 @@ func Scan(path string, now time.Time) (Report, error) {
 	return report, nil
 }
 
-// Open each component from its parent so symbolic links are never traversed.
-func openRoot(path string) (*os.File, error) {
-	dir, err := os.Open(string(filepath.Separator))
-	if err != nil {
-		return nil, err
-	}
-	for name := range strings.SplitSeq(strings.TrimPrefix(path, string(filepath.Separator)), string(filepath.Separator)) {
-		if name == "" {
-			continue
-		}
-		next, err := openDir(dir, name)
-		dir.Close()
-		if err != nil {
-			return nil, err
-		}
-		dir = next
-	}
-	return dir, nil
-}
-
-func openDir(parent *os.File, name string) (*os.File, error) {
-	return openAt(parent, name, unix.O_DIRECTORY)
-}
-
-func openAt(parent *os.File, name string, flags int) (*os.File, error) {
-	path := filepath.Join(parent.Name(), name)
-	fd, err := unix.Openat(int(parent.Fd()), name, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|flags, 0)
-	if err != nil {
-		return nil, &os.PathError{Op: "open", Path: path, Err: err}
-	}
-	return os.NewFile(uintptr(fd), path), nil
-}
-
 func readLimit(root *os.File) (float64, error) {
 	const defaultLimit = 10
 	dir, err := openDir(root, ".lacia")
@@ -133,7 +112,7 @@ func readLimit(root *os.File) (float64, error) {
 		return 0, err
 	}
 	defer dir.Close()
-	file, err := openAt(dir, "local-storage.json", unix.O_NONBLOCK)
+	file, err := openFile(dir, "local-storage.json")
 	if errors.Is(err, os.ErrNotExist) {
 		return defaultLimit, nil
 	}
@@ -177,13 +156,12 @@ func list(dir *os.File) ([]os.DirEntry, error) {
 	return entries, err
 }
 
-func (w *inventory) bytes(stat *unix.Stat_t) int64 {
-	key := inode{device: uint64(stat.Dev), number: uint64(stat.Ino)}
-	if w.seen[key] {
+func (w *inventory) bytes(stat node) int64 {
+	if w.seen[stat.id] {
 		return 0
 	}
-	w.seen[key] = true
-	return stat.Blocks * 512
+	w.seen[stat.id] = true
+	return stat.bytes
 }
 
 func (w *inventory) measure(parent *os.File, name, relative string, links *[]string) (int64, time.Time) {
@@ -191,33 +169,33 @@ func (w *inventory) measure(parent *os.File, name, relative string, links *[]str
 		w.errors = append(w.errors, fmt.Sprintf("%s: %v", filepath.Join(w.root, relative), err))
 		return 0, w.now
 	}
-	var stat unix.Stat_t
-	if err := unix.Fstatat(int(parent.Fd()), name, &stat, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+	stat, err := statAt(parent, name)
+	if err != nil {
 		return fail(err)
 	}
-	updated := time.Unix(stat.Mtim.Unix())
-	switch stat.Mode & unix.S_IFMT {
-	case unix.S_IFLNK:
+	updated := stat.updated
+	switch stat.kind {
+	case link:
 		*links = append(*links, relative)
 		return 0, updated
-	case unix.S_IFDIR:
+	case directory:
 		dir, err := openDir(parent, name)
 		if err != nil {
 			return fail(err)
 		}
 		defer dir.Close()
-		var opened unix.Stat_t
-		if err := unix.Fstat(int(dir.Fd()), &opened); err != nil {
+		opened, err := statOf(dir)
+		if err != nil {
 			return fail(err)
 		}
-		if opened.Dev != stat.Dev || opened.Ino != stat.Ino {
+		if opened.id != stat.id {
 			return fail(errors.New("点検中にディレクトリーが入れ替わりました"))
 		}
 		children, err := list(dir)
 		if err != nil {
 			return fail(err)
 		}
-		size := w.bytes(&stat)
+		size := w.bytes(stat)
 		for _, child := range children {
 			amount, changed := w.measure(dir, child.Name(), filepath.Join(relative, child.Name()), links)
 			size += amount
@@ -227,6 +205,6 @@ func (w *inventory) measure(parent *os.File, name, relative string, links *[]str
 		}
 		return size, updated
 	default:
-		return w.bytes(&stat), updated
+		return w.bytes(stat), updated
 	}
 }

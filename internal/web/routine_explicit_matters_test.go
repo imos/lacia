@@ -54,6 +54,7 @@ func TestExplicitRoutineMatters(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			testrecords.CloseLater(t, store)
 			dir := filepath.Join(root, routines, tc.id)
 			if err := os.MkdirAll(dir, 0755); err != nil {
 				t.Fatal(err)

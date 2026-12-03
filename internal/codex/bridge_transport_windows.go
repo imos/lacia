@@ -8,11 +8,18 @@ import (
 	"io"
 	"os"
 	"sync"
+	"time"
 
 	"github.com/imos/lacia-system/internal/effect/program"
 )
 
 type bridgeTransport struct{}
+
+// connectDeadline bounds connecting and the first calls: the stdio
+// transport has no socket connection deadline.
+func connectDeadline(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, 30*time.Second)
+}
 
 func (b *Bridge) connectTransport(_ context.Context) (*client, error) {
 	args := append(b.launchArgs(), "--listen", "stdio://")

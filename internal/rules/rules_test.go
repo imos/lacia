@@ -35,7 +35,7 @@ func TestEmbeddedRulesAreForAnyOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(voice, "この記録の持ち主に呼びかけるときは「田中さん」を使います") {
+	if !strings.Contains(voice, "この記録の持ち主に呼びかけるときは「田中さん」とお呼びします") {
 		t.Error("voice must use the configured name for the record owner")
 	}
 }
@@ -173,8 +173,8 @@ func TestCoreIncludesTheSharedChatBehavior(t *testing.T) {
 // and examples should then match what the binary prints for the default owner.
 func TestDesignGuidesMatchEmbeddedRules(t *testing.T) {
 	for _, guide := range []struct{ name, heading string }{
-		{"voice", "## 人柄"},
-		{"writing", "## いちばん大事なこと"},
+		{"voice", "## わたしについて"},
+		{"writing", "## いちばん大切にしていること"},
 	} {
 		t.Run(guide.name, func(t *testing.T) {
 			path := filepath.Join("..", "..", "docs", "design", guide.name+".md")
@@ -268,16 +268,16 @@ func TestRepositoryWithoutTasks(t *testing.T) {
 		}
 	}
 	core, _ := Load(root, Core, "")
-	for _, gone := range []string{"\n## タスク\n", "\n## プロジェクト\n", "lacia task new --area", "| `tasks` |", "`task.md`、`notes.md`、履歴"} {
+	for _, gone := range []string{"\n## タスクの扱い方\n", "\n## プロジェクト\n", "lacia task new --area", "| `tasks` |", "`task.md`、`notes.md`、履歴"} {
 		if strings.Contains(core, gone) {
 			t.Errorf("core without tasks still has %q", gone)
 		}
 	}
-	if !strings.Contains(core, "\n## タスクを持たない記録\n") || strings.Contains(core, "\n\n\n") {
+	if !strings.Contains(core, "\n## タスクを作らない記録の扱い\n") || strings.Contains(core, "\n\n\n") {
 		t.Errorf("core without tasks is not in shape")
 	}
 	withTasks, _ := Load("", Core, "")
-	if strings.Contains(withTasks, "タスクを持たない記録") || strings.Contains(withTasks, "<!--") || strings.Contains(withTasks, "\n\n\n") {
+	if !strings.Contains(withTasks, "\n## タスクの扱い方\n") || strings.Contains(withTasks, "\n## タスクを作らない記録の扱い\n") || strings.Contains(withTasks, "<!--") {
 		t.Error("the default core must be the one for tasks")
 	}
 	// The repository's own document stays on the list.

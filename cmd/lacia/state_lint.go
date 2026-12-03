@@ -74,18 +74,26 @@ func localWaitConditions(state string, withRequests bool) (map[string]bool, erro
 	if state == "" {
 		return nil, nil
 	}
-	requests, err := openExistingState(state, "requests", request.OpenRecords)
+	// The stores read what they need here; their directories are closed
+	// before the answer is used, so that none stays open in the command.
+	var opened []*disk.Dir
+	defer func() {
+		for _, dir := range opened {
+			dir.Close()
+		}
+	}()
+	requests, err := openExistingState(state, "requests", request.OpenRecords, &opened)
 	if err != nil {
 		return nil, err
 	}
 	if !withRequests {
 		requests = nil
 	}
-	watches, err := openExistingState(state, "waits", wait.Open)
+	watches, err := openExistingState(state, "waits", wait.Open, &opened)
 	if err != nil {
 		return nil, err
 	}
-	handovers, err := openExistingState(state, "handovers", handover.Open)
+	handovers, err := openExistingState(state, "handovers", handover.Open, &opened)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +112,7 @@ func localWaitConditions(state string, withRequests bool) (map[string]bool, erro
 	return live, nil
 }
 
-func openExistingState[T any](state, name string, open func(*disk.Dir) (*T, error)) (*T, error) {
+func openExistingState[T any](state, name string, open func(*disk.Dir) (*T, error), opened *[]*disk.Dir) (*T, error) {
 	path := filepath.Join(state, name)
 	if _, err := os.Stat(path); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -116,5 +124,6 @@ func openExistingState[T any](state, name string, open func(*disk.Dir) (*T, erro
 	if err != nil {
 		return nil, err
 	}
+	*opened = append(*opened, dir)
 	return open(dir)
 }

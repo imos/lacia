@@ -172,7 +172,7 @@ func TestSituation(t *testing.T) {
 		t.Fatal(err)
 	}
 	got = Situation(root, "memory/now.md", now)
-	if !strings.Contains(got, line) || strings.Contains(got, "ここに添えられる記録はありません") || !strings.Contains(got, "目的に合わせる") {
+	if !strings.Contains(got, line) || strings.Contains(got, "ここに添えられる記録はありません") || !strings.Contains(got, "目の前の状況に合わせる") {
 		t.Fatalf("with file: %q", got)
 	}
 	long := strings.Repeat("あ", situationLimit+10)

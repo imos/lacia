@@ -6,13 +6,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"time"
 
 	"github.com/imos/lacia-system/internal/effect/disk"
 	"github.com/imos/lacia-system/internal/effect/program"
 	"github.com/imos/lacia-system/internal/home"
+	"github.com/imos/lacia-system/internal/platform"
 	"github.com/imos/lacia-system/internal/starter"
 	"github.com/imos/lacia-system/internal/task"
 )
@@ -97,7 +97,7 @@ func public(ctx context.Context, repo string) bool {
 		return false
 	}
 	cmd := program.Git().Command(ctx, "-c", "credential.helper=", "ls-remote", "--", url, "HEAD")
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_ASKPASS=/usr/bin/false", "SSH_ASKPASS=/usr/bin/false")
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_ASKPASS=/usr/bin/false", "SSH_ASKPASS=/usr/bin/false")
 	return cmd.Run() == nil
 }
 
@@ -107,15 +107,12 @@ func public(ctx context.Context, repo string) bool {
 // both write is known to break.
 func allowedPlace(dir string) error {
 	h := home.User(os.Getenv)
-	if dir == h || within(home.Dir(os.Getenv), dir) {
+	if dir == h || disk.Within(home.Dir(os.Getenv), dir) {
 		return fmt.Errorf("%sには、記録を置けません。ホームの下に、記録のためのフォルダーを指定してください", dir)
 	}
-	if runtime.GOOS == "windows" {
-		return nil
-	}
-	for _, guarded := range []string{"Documents", "Desktop", "Downloads", "Library/Mobile Documents"} {
-		if within(filepath.Join(h, guarded), dir) {
-			return fmt.Errorf("%sの下には、記録を置けません。macOSが許可を求め直す場所か、iCloudが同期する場所だからです。ホームの直下などを指定してください", filepath.Join(h, guarded))
+	for _, guarded := range platform.GuardedFolders(h) {
+		if disk.Within(guarded.Dir, dir) {
+			return fmt.Errorf("%sの下には、記録を置けません。%sだからです。ホームの直下などを指定してください", guarded.Dir, guarded.Why)
 		}
 	}
 	return nil
@@ -177,7 +174,7 @@ func firstRecords(ctx context.Context, dir string, o *setupOptions, a *asker) er
 		return err
 	}
 	defer records.Close()
-	if err := starter.Write(records, o.name, usage, conversationAgent(o.agents), time.Now().In(localZone(os.Getenv("TZ"), "/etc/localtime"))); err != nil {
+	if err := starter.Write(records, o.name, usage, conversationAgent(o.agents), time.Now().In(localZone(platform.TimeZone()))); err != nil {
 		return err
 	}
 	git := func(args ...string) error {
@@ -208,16 +205,11 @@ func firstRecords(ctx context.Context, dir string, o *setupOptions, a *asker) er
 	return nil
 }
 
-// localZone is the time zone of this machine, by the name the records
-// keep: TZ, or where the link at localtime points under zoneinfo, as on
-// macOS and most Linux. With neither, it is the default of the records.
-func localZone(tz, localtime string) *time.Location {
-	link, _ := os.Readlink(localtime)
-	_, linked, _ := strings.Cut(link, "zoneinfo/")
-	for _, name := range []string{tz, linked} {
-		if loc, err := time.LoadLocation(name); err == nil && name != "" && name != "Local" {
-			return loc
-		}
+// localZone is the time zone of this machine by the name the records keep,
+// or the default of the records when the machine names none.
+func localZone(name string) *time.Location {
+	if loc, err := time.LoadLocation(name); err == nil && name != "" && name != "Local" {
+		return loc
 	}
 	return task.JST
 }

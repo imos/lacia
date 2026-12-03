@@ -11,13 +11,13 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/imos/lacia-system/internal/agent"
+	"github.com/imos/lacia-system/internal/agentcli"
 	"github.com/imos/lacia-system/internal/effect/disk"
 	"github.com/imos/lacia-system/internal/effect/network"
 	"github.com/imos/lacia-system/internal/login"
@@ -61,6 +61,11 @@ func runAgent(args []string) error {
 	stateDir := fs.String("state", "", "端末の状態を記録するディレクトリー")
 	parentPID := fs.Int("parent-pid", 0, "この番号のプロセスが親でなくなったら、lacia agentを終了します")
 	approvalUI := fs.String("approval-ui", "", "通知アプリの端末確認画面を開く実行ファイルです")
+	show := fs.Bool("notify", false, "時刻が来た通知を、この端末の通知で出します（LinuxとWindows）。macOSでは、通知アプリが出します")
+	args, err := prepareAgent(args)
+	if err != nil {
+		return err
+	}
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -78,6 +83,10 @@ func runAgent(args []string) error {
 	}
 	defer logFile.Close()
 	slog.SetDefault(slog.New(slog.NewTextHandler(logFile, nil)))
+	// A request left by a lacia setup that did not finish is stale.
+	if err := files.RemoveFile(agentStopName); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 
 	raw, err := os.ReadFile(*configPath)
 	if err != nil {
@@ -105,6 +114,10 @@ func runAgent(args []string) error {
 	if cfg.Place == "" {
 		cfg.Place = "local"
 	}
+	delivery, err := newNoticeDelivery(files, *show, cfg.Site)
+	if err != nil {
+		return err
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -116,18 +129,9 @@ func runAgent(args []string) error {
 		return err
 	}
 	mirror := mirrorPoll{dir: cfg.TasksRepo, site: cfg.Site, files: files, stateName: stateName, state: state}
-	var recovery *workAuthRecovery
 	var transportFailure agent.ConnectionFailure
-	if runtime.GOOS == "darwin" && direct == "" && t.Context != "" && t.Namespace != "" && cfg.WorkAuth != nil {
-		recovery = &workAuthRecovery{files: files}
-		helper := notifierApprovalPath(*approvalUI, *parentPID)
-		if helper != "" {
-			recoverWorkKubeLock()
-		}
-		recovery.attempt = func(ctx context.Context) workAuthPhase {
-			return runWorkAuth(ctx, *cfg.WorkAuth, helper, t.Kubectl, t.Context, t.Namespace)
-		}
-		recovery.load()
+	recovery := startWorkAuthRecovery(files, cfg, direct, *approvalUI, *parentPID)
+	if recovery != nil {
 		defer func() {
 			stop()
 			if recovery.done != nil {
@@ -149,6 +153,7 @@ func runAgent(args []string) error {
 		if err := notify.WriteManifest(files, manifestName, manifest); err != nil {
 			slog.Error("write manifest", "detail", "通知アプリに渡す通知の一覧を保存できませんでした。", "error", err)
 		}
+		delivery.deliver(ctx, manifest, config, now)
 	}
 	var forwardReady atomic.Bool
 	base := forward.URL
@@ -184,7 +189,7 @@ func runAgent(args []string) error {
 
 	// Waits: look at the cluster jobs conversations registered, and start
 	// the conversation that continues when one ends.
-	watcher := &agent.Watcher{Kubectl: t.Kubectl, Base: base, Client: client, Dir: cfg.TasksRepo, Logs: files, LogDir: "waits", Runners: map[string][]string{}, Place: cfg.Place}
+	watcher := &agent.Watcher{Kubectl: t.Kubectl, Base: base, Client: client, Dir: cfg.TasksRepo, Logs: files, LogDir: "waits", Place: cfg.Place, Awake: osPlatform.Awake}
 	watcher.Host, _ = os.Hostname()
 	// The logins of this machine (the same list `lacia codex --login`
 	// reads), the default one first. Without any, Codex as it is installed.
@@ -192,17 +197,8 @@ func runAgent(args []string) error {
 	if err != nil {
 		return err
 	}
-	for _, name := range list.Names() {
-		if entry := list.Logins[name]; len(entry.Codex) > 0 {
-			watcher.Logins = append(watcher.Logins, agent.Login{Name: name, Label: entry.Label, Command: entry.Codex, Home: entry.CodexHome, Unattended: entry.Unattended})
-		}
-	}
-	if len(watcher.Logins) == 0 {
-		watcher.Logins = agent.DefaultLogins()
-	}
-	if _, command, err := list.DefaultCommand("claude"); err == nil {
-		watcher.Runners["claude"] = append(append([]string{}, command...), "-p")
-	}
+	watcher.Logins = list.DeviceLogins()
+	withModels(list, watcher.Logins[agentcli.Codex])
 	if self, err := os.Executable(); err == nil {
 		watcher.Path = append(watcher.Path, filepath.Dir(self))
 	}
@@ -226,22 +222,11 @@ func runAgent(args []string) error {
 				SecretFile: resolvePath(filepath.Dir(*configPath), cfg.Schedule.SecretFile), AuthCheck: cfg.Schedule.AuthCheck},
 			State: schedule.StateFile{Dir: files, Name: "schedule-worker.json"}, Client: client, Available: alive, RunConversation: conversations.run, SelectProfile: conversations.selection,
 		}
-		if check := cfg.Schedule.ClusterCheck; check != nil && runtime.GOOS == "darwin" && direct == "" && t.Context != "" {
-			checks, checkErr := files.MakeSub("local-cluster-checks", 0o700)
-			if checkErr != nil {
-				return fmt.Errorf("Macの朝の認証確認の保存先を開けませんでした: %w", checkErr)
-			}
-			defer checks.Close()
-			local := clusterCheck{
-				files: checks, now: time.Now, config: *check,
-				jobs: func() []schedule.Job { return schedule.Load(cfg.TasksRepo) },
-				probe: func(ctx context.Context, name, ns string) agent.ConnectionFailure {
-					return checkKubernetes(ctx, t.Kubectl, name, ns)
-				},
-				recorded: func(job schedule.Job, at time.Time) bool { return recordedClusterCheck(cfg.TasksRepo, job.ID, at) },
-			}
-			worker.PrepareLocal, worker.LocalResult = local.prepare, local.load
+		closeChecks, err := addClusterCheck(worker, files, cfg, direct)
+		if err != nil {
+			return err
 		}
+		defer closeChecks()
 		if err := worker.Validate(); err != nil {
 			slog.Error("scheduled work misconfigured", "detail", "この端末で予約を実行できません。通知アプリの予約の設定を確かめてください。", "error", err)
 		} else {
@@ -263,6 +248,10 @@ func runAgent(args []string) error {
 	for {
 		if *parentPID > 1 && os.Getppid() != *parentPID {
 			slog.Info("parent is gone; stopping", "detail", "起動元のアプリが終了したため、通知を用意する処理を止めます。")
+			return nil
+		}
+		if agentStopRequested(files) {
+			slog.Info("asked to stop", "detail", "lacia setupかlacia uninstallに頼まれたので、通知を用意する処理を止めます。")
 			return nil
 		}
 		if direct == "" && !alive() {
@@ -392,6 +381,7 @@ func runAgent(args []string) error {
 		if stateErr == nil && manifestErr == nil {
 			ackRoutineNotices(ctx, client, base(), in.RoutineNotices, manifest)
 		}
+		delivery.deliver(ctx, manifest, config, in.Now)
 		// Log what changed, so that a missing notification can be traced.
 		h := manifest.Health
 		if h.Tasks != lastHealth.Tasks || h.Calendar != lastHealth.Calendar || h.Transport != lastHealth.Transport || h.Sync != lastHealth.Sync {
@@ -420,7 +410,7 @@ func runAgent(args []string) error {
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-time.After(notify.NextMeetingCheck(state, time.Now())):
+		case <-time.After(delivery.wait(manifest, config, time.Now(), notify.NextMeetingCheck(state, time.Now()))):
 		}
 	}
 }
@@ -438,25 +428,4 @@ func openLog(dir *disk.Dir, name string) (*os.File, error) {
 		dir.Rename(name, name+".old")
 	}
 	return dir.OpenAppend(name, 0o600)
-}
-
-// This path is a property of the installed Mac helper and is independent of
-// the record, the request, the selected login and the agent's PATH.
-func notifierApprovalPath(path string, parentPID int) string {
-	if runtime.GOOS != "darwin" || path == "" || parentPID <= 1 || os.Getppid() != parentPID {
-		return ""
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
-	expected := filepath.Join(home, "Applications", "Lacia Notifications.app", "Contents", "MacOS", "LaciaNotifier")
-	if path != expected {
-		return ""
-	}
-	info, err := os.Lstat(expected)
-	if err != nil || !info.Mode().IsRegular() {
-		return ""
-	}
-	return expected
 }

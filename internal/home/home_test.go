@@ -33,7 +33,7 @@ func TestPlaces(t *testing.T) {
 		t.Fatalf("old files: %+v", Settings(getenv))
 	}
 	moves := strings.Join(Moves(getenv), "\n")
-	for _, want := range []string{"mv " + filepath.Join(dir, ".config", "lacia") + " " + filepath.Join(dir, ".lacia", "config"), "ln -s " + filepath.Join(dir, ".lacia", "config") + " " + filepath.Join(dir, ".config", "lacia"), "lacia.conf"} {
+	for _, want := range []string{"mv " + quote(filepath.Join(dir, ".config", "lacia")) + " " + quote(filepath.Join(dir, ".lacia", "config")), "ln -s " + quote(filepath.Join(dir, ".lacia", "config")) + " " + quote(filepath.Join(dir, ".config", "lacia")), "lacia.conf"} {
 		if !strings.Contains(moves, want) {
 			t.Errorf("moves lack %q:\n%s", want, moves)
 		}
@@ -48,7 +48,7 @@ func TestPlaces(t *testing.T) {
 
 	// LACIA_CONFIG_DIR and LACIA_HOME name the places themselves.
 	env["LACIA_CONFIG_DIR"], env["LACIA_HOME"] = "/etc/lacia", "/opt/lacia"
-	if Logins(getenv).Path() != "/etc/lacia/logins.json" || State(getenv) != "/opt/lacia/state" {
+	if Logins(getenv).Path() != filepath.Join("/etc/lacia", "logins.json") || State(getenv) != filepath.Join("/opt/lacia", "state") {
 		t.Errorf("named: %s %s", Logins(getenv).Path(), State(getenv))
 	}
 	if quote("/a b/it's") != `'/a b/it'\''s'` || quote("/plain/path") != "/plain/path" {

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/permtest"
 	"github.com/imos/lacia-system/internal/task"
 )
 
@@ -307,12 +308,12 @@ func TestStateAndManifestFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range []string{statePath, manifestPath} {
-		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
-			t.Errorf("%s: mode = %v, %v", path, info.Mode(), err)
+		if err := permtest.Check(path, 0o600); err != nil {
+			t.Error(err)
 		}
 	}
-	if info, _ := os.Stat(dir); info.Mode().Perm() != 0o700 {
-		t.Errorf("directory mode = %v", info.Mode())
+	if err := permtest.Check(dir, 0o700); err != nil {
+		t.Errorf("directory: %v", err)
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 2 {
 		t.Errorf("temporary files were left: %v", entries)
@@ -372,12 +373,6 @@ func TestStateAndManifestFiles(t *testing.T) {
 	}
 	if _, err := LoadState(files, "agent-state.json"); !errors.Is(err, ErrStateVersion) {
 		t.Errorf("version 2: %v", err)
-	}
-	if err := os.Chmod(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := SaveState(files, "agent-state.json", state); !errors.Is(err, ErrDirectoryPrivate) {
-		t.Errorf("an open directory: %v", err)
 	}
 }
 

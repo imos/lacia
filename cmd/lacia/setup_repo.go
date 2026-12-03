@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"time"
 
@@ -106,7 +105,7 @@ func offerRepo(ctx context.Context, o *setupOptions, a *asker) (string, error) {
 	fmt.Fprintf(a.out, "GitHubで、記録を保存する非公開（Private）のリポジトリーを作ってください。次の画面で、名前と非公開は入れてあります。\n  %s\n", page)
 	// As with the home page at the end, the browser opens only for an
 	// owner at the terminal, not on a screen a script happens to reach.
-	if runtime.GOOS == "darwin" && o.open && ownerTerminal(os.Stdin, os.Stdout) != nil {
+	if o.open && ownerTerminal(os.Stdin, os.Stdout) != nil {
 		openBrowser(ctx, page)
 	}
 	def := ""

@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/imos/lacia-system/internal/testrecords"
 )
 
 func TestAreaLabelsAndHandoffArea(t *testing.T) {
@@ -20,6 +22,7 @@ func TestAreaLabelsAndHandoffArea(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		testrecords.CloseLater(t, s)
 		return s
 	}
 	// The list of names alone is read as before; an area without a label

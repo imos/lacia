@@ -29,9 +29,34 @@ const (
 	ToldDelivered = "told_delivered"
 	Skipped       = "skipped"
 	Cancelled     = "cancelled"
+	Failed        = "failed"
+	Notified      = "notified"
 	Grace         = 20 * time.Minute
 	StartWithin   = 24 * time.Hour
+	// AckWithin is how long a running conversation has to acknowledge a
+	// message put into it before it goes to the next one.
+	AckWithin = 3 * time.Minute
 )
+
+// Try is a conversation a message was taken to and did not reach.
+type Try struct {
+	Key    string    `json:"key"`
+	Label  string    `json:"label"`
+	At     time.Time `json:"at"`
+	Result string    `json:"result"` // TryTimeout or TryEnded
+}
+
+const (
+	TryTimeout = "timeout"
+	TryEnded   = "ended"
+)
+
+func (t Try) Text() string {
+	if t.Result == TryEnded {
+		return t.Label + "（受け取る前に終わっていました）"
+	}
+	return t.Label + "（3分以内に受け取りがありませんでした）"
+}
 
 type Handover struct {
 	Version           int       `json:"schema_version"`
@@ -65,6 +90,30 @@ type Handover struct {
 	ExitCode          int       `json:"exit_code,omitempty"`
 	Told              time.Time `json:"told,omitzero"`
 	Skipped           string    `json:"skipped,omitempty"`
+	FailureHandled    bool      `json:"failure_handled,omitempty"`
+	// FailureFor identifies a notice about an earlier delivery, sent only to its sender.
+	FailureFor string `json:"failure_for,omitempty"`
+	// Tried lists the conversations the message went to before
+	// Conversation. Any of them may still acknowledge it; the first one
+	// to do so is the one that acts on it.
+	Tried []Try `json:"tried,omitempty"`
+}
+
+// TriedBy reports whether the message went to the conversation before.
+func (h Handover) TriedBy(key string) bool {
+	for _, t := range h.Tried {
+		if t.Key == key {
+			return true
+		}
+	}
+	return false
+}
+
+// Unanswered reports a message put into a running conversation that has not
+// acknowledged it in time.
+func (h Handover) Unanswered(now time.Time) bool {
+	return h.Conversation != "" && (h.State == Delivered || h.State == ToldDelivered) &&
+		h.Ended.IsZero() && !h.DeliveredAt.IsZero() && now.Sub(h.DeliveredAt) >= AckWithin
 }
 
 func (h Handover) Validate() error {
@@ -96,7 +145,7 @@ func (h Handover) DestinationLabel() string {
 	return h.Next
 }
 func (h Handover) Closed() bool {
-	return h.State == Acked || h.State == Skipped || h.State == Cancelled
+	return h.State == Acked || h.State == Skipped || h.State == Cancelled || h.State == Failed || h.State == Notified
 }
 func (h Handover) Runnable() bool { return h.State == Queued || h.State == Told }
 func (h Handover) Late(now time.Time) bool {
@@ -104,6 +153,9 @@ func (h Handover) Late(now time.Time) bool {
 }
 func (h Handover) Stale(now time.Time) bool { return h.Runnable() && now.Sub(h.Created) >= StartWithin }
 func (h Handover) Target() string {
+	if h.FailureFor != "" {
+		return "配達失敗のお知らせ"
+	}
 	if h.IsNotice() {
 		return h.From + "からの連絡"
 	}
@@ -123,13 +175,13 @@ func (h Handover) StatusText() string {
 		case !h.Ended.IsZero():
 			return "会話が受け取る前に終了しました。"
 		case h.State == ToldDelivered && (!h.DeliveredAt.IsZero() || h.Via != ""):
-			return "MacのCodexが受け付けました。会話からの受け取りの知らせが遅れています。"
+			return "手元の端末のCodexが受け付けました。会話からの受け取りの知らせが遅れています。"
 		case !h.DeliveredAt.IsZero() || h.Via != "":
-			return "MacのCodexが受け付けました。会話の受け取りを待っています。"
+			return "手元の端末のCodexが受け付けました。会話の受け取りを待っています。"
 		case h.State == Told || h.State == ToldDelivered:
-			return "Macへの到着をまだ確認できていません。受け取りの知らせが遅れています。"
+			return "手元の端末への到着をまだ確認できていません。受け取りの知らせが遅れています。"
 		default:
-			return "Macへの到着をまだ確認できていません。"
+			return "手元の端末への到着をまだ確認できていません。"
 		}
 	}
 	switch h.State {
@@ -145,6 +197,10 @@ func (h Handover) StatusText() string {
 		return "続きの開始を見送りました。" + h.Skipped
 	case Cancelled:
 		return "取り消しました。"
+	case Failed:
+		return "配達できませんでした。宛先はCodexのサブエージェントです。lacia whoで別の宛先を選んでください。"
+	case Notified:
+		return "送り手の会話へ配達しました。"
 	default:
 		return "宛先の会話に届くのを待っています。"
 	}

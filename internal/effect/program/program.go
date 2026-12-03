@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
@@ -45,6 +46,24 @@ func (p Program) Output(ctx context.Context, dir string, args ...string) ([]byte
 }
 
 func (p Program) Find() (string, error) { return exec.LookPath(p.name) }
+
+// FindIn finds the program as Find does, but in the directories of path
+// instead of this process's PATH: the server may run with another one. On
+// Windows, PATHEXT gives the endings to try, as for Find.
+func (p Program) FindIn(path string) (string, error) {
+	if filepath.Base(p.name) != p.name {
+		return exec.LookPath(p.name)
+	}
+	for _, dir := range filepath.SplitList(path) {
+		if dir == "" {
+			continue
+		}
+		if found, err := exec.LookPath(filepath.Join(dir, p.name)); err == nil {
+			return found, nil
+		}
+	}
+	return "", &exec.Error{Name: p.name, Err: exec.ErrNotFound}
+}
 
 // Replace runs the program in place of this process, as a shell's exec
 // does. It returns only when the program could not be started.

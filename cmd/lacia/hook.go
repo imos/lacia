@@ -7,13 +7,13 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode"
 
+	"github.com/imos/lacia-system/internal/agentcli"
 	"github.com/imos/lacia-system/internal/caller"
-	"github.com/imos/lacia-system/internal/codex"
-	"github.com/imos/lacia-system/internal/effect/program"
+	"github.com/imos/lacia-system/internal/handover"
 	"github.com/imos/lacia-system/internal/login"
 )
 
@@ -25,8 +25,10 @@ type claudeHookInput struct {
 	Source    string `json:"source"`
 	Tool      string `json:"tool_name"`
 	AgentID   string `json:"agent_id"`
+	SessionID string `json:"session_id"`
 	ToolInput struct {
-		Background bool `json:"run_in_background"`
+		Background *bool  `json:"run_in_background"`
+		AgentType  string `json:"subagent_type"`
 	} `json:"tool_input"`
 }
 
@@ -37,7 +39,7 @@ const crossSession = "<cross-session-message"
 var handoverID = regexp.MustCompile(`\bH[0-9a-f]{24}\b`)
 
 // runHook is run by Claude Code for the hooks `lacia claude` sets up
-// (claudeSettings). It never fails the hook: a hook that fails would stop
+// (agentcli.ClaudeSettings). It never fails the hook: a hook that fails would stop
 // the conversation over something lacia only records.
 func runHook(args []string) error {
 	if len(args) != 1 || args[0] != "claude" {
@@ -66,36 +68,63 @@ func claudeHook(in claudeHookInput) map[string]string {
 			apiCall("POST", "/api/sessions/moved", map[string]string{}, nil)
 		}
 	case "PreToolUse":
-		// A main conversation that waits for its subagent takes in no
-		// message until the subagent ends.
-		if in.Tool == "Agent" && in.AgentID == "" && !in.ToolInput.Background {
-			return map[string]string{"hookEventName": "PreToolUse", "permissionDecision": "deny",
-				"permissionDecisionReason": "メインの会話では、サブエージェントを`run_in_background: true`で起動し、終わりを待たずに、これからすることを短く返事してターンを終えます。ターンが続くあいだは、ほかの会話からの連絡がこの会話に入らないためです。"}
-		}
+		return guardClaudeDelegation(in, func() bool {
+			here := me()
+			return here.Known() && here.Agents[0].Kind == agentcli.Claude &&
+				(agentcli.ClaudeCode{}).ImplicitAgentBackground(here.Agents[0].PID, in.SessionID)
+		})
 	}
 	return nil
+}
+
+// A main conversation that waits for its subagent cannot receive handovers.
+func guardClaudeDelegation(in claudeHookInput, implicitBackground func() bool) map[string]string {
+	if in.Tool != "Agent" || in.AgentID != "" {
+		return nil
+	}
+	reason := "メインの会話では、バックグラウンドでサブエージェントを起動します。Agentに指定欄があれば、`run_in_background: true`で呼び出してください。起動したら、これからすることを短く返事してターンを終えます。"
+	switch {
+	case (agentcli.ClaudeCode{}).AgentBackgroundDisabled():
+		reason = "この会話は、Claude Codeのバックグラウンドの作業を無効にしています。サブエージェントの終わりを待つ間は、ほかの会話からの連絡を受け取れません。委任が必要なときは、バックグラウンドで動かせる会話を使います。"
+	case in.ToolInput.Background != nil:
+		if *in.ToolInput.Background {
+			return nil
+		}
+	case !claudeWebFetch(in.ToolInput.AgentType) && implicitBackground():
+		return nil
+	}
+	return map[string]string{"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}
+}
+
+func claudeWebFetch(agentType string) bool {
+	// Claude Code also resolves spelling variants of the built-in agent name.
+	normalized := strings.Map(func(r rune) rune {
+		if r == '_' || unicode.IsSpace(r) || unicode.Is(unicode.Pd, r) {
+			return -1
+		}
+		return unicode.ToLower(r)
+	}, agentType)
+	return normalized == "webfetch"
 }
 
 // receiveMessage records the receipt of a message lacia sent, as soon as it
 // comes in. Only the first conversation to record it may act on it.
 func receiveMessage(prompt string) map[string]string {
-	id := handoverID.FindString(prompt)
-	if !strings.HasPrefix(prompt, crossSession) || id == "" || apiBase() == "" {
+	if !strings.HasPrefix(prompt, crossSession) || apiBase() == "" {
 		return nil
 	}
-	text := fmt.Sprintf("%sの受け取りを記録しました。`lacia wait ack`は済んでいます。`lacia wait show %s`で内容を読んで、続けてください。", id, id)
+	_, message, _ := strings.Cut(prompt, ">")
+	if strings.HasPrefix(strings.TrimSpace(message), handover.FailureNoticeHeading) {
+		return nil
+	}
+	id := handoverID.FindString(prompt)
+	if id == "" {
+		return nil
+	}
 	err := apiCall("PATCH", "/api/handovers/"+id, map[string]bool{"ack": true}, nil)
 	var status *apiStatusError
-	switch {
-	case errors.As(err, &status) && status.code < 500:
-		text = status.message
-		if !strings.Contains(text, "続きを始めないでください") {
-			text += "この会話では、続きを始めないでください。"
-		}
-	case err != nil:
-		text = fmt.Sprintf("%sの受け取りを記録できませんでした（%v）。最初に`lacia wait ack %s`を実行してください。断られたら、続きを始めないでください。", id, err, id)
-	}
-	return map[string]string{"hookEventName": "UserPromptSubmit", "additionalContext": text}
+	refused := errors.As(err, &status) && status.code < 500
+	return map[string]string{"hookEventName": "UserPromptSubmit", "additionalContext": handover.ReceiptMessage(id, err, refused)}
 }
 
 // runNotifyMain is run by a Codex subagent when its work is done. A Codex
@@ -106,8 +135,10 @@ func runNotifyMain(args []string) error {
 	if text == "" {
 		return errors.New("使い方: lacia notify-main \"要点\"（Codexのサブエージェントが、作業を終えたときに実行します）")
 	}
-	main, thread := os.Getenv("CODEX_SESSION_ID"), os.Getenv("CODEX_THREAD_ID")
-	if me := me(); !me.Known() || me.Agents[0].Kind != caller.Codex || main == "" || thread == "" || main == thread {
+	cli := agentcli.Kind(agentcli.Codex).CLI()
+	identity := cli.Identify(os.Getenv)
+	main, thread := identity.Session, identity.Thread
+	if me := me(); !me.Known() || me.Agents[0].Kind != string(cli.Kind()) || cli.Guards().SubagentDone != agentcli.Command || main == "" || thread == "" {
 		fmt.Println("Codexのサブエージェントから実行したときだけ、メインの会話へ知らせます。この会話では、何もしませんでした。")
 		return nil
 	}
@@ -115,31 +146,13 @@ func runNotifyMain(args []string) error {
 	if err != nil {
 		return err
 	}
-	command := codexCommandFor(list, os.Getenv("LACIA_LOGIN"), os.Getenv("CODEX_HOME"))
 	message := fmt.Sprintf("サブエージェント（%s）から: %s", caller.ShortThread(thread), text)
-	cmd := program.Codex(command[0]).Command(context.Background(), append(command[1:], "queue", "--thread", main, "--message", message)...)
+	command := agentcli.CodexQueue(list.CurrentCodex(os.Getenv("LACIA_LOGIN"), identity.Home), main, message)
+	cmd := cli.Kind().Info().Program(command[0]).Command(context.Background(), command[1:]...)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("メインの会話へ知らせられませんでした（%s queue）: %w", command[0], err)
 	}
 	fmt.Println("メインの会話へ知らせました。")
 	return nil
-}
-
-// codexCommandFor finds how the Codex that runs this command was started:
-// the login lacia started it with, the login that keeps its settings in
-// home, the default login, or Codex as installed.
-func codexCommandFor(list *login.List, name, home string) []string {
-	if command, err := list.Command(name, caller.Codex); name != "" && err == nil {
-		return command
-	}
-	for _, entry := range list.Logins {
-		if home != "" && entry.CodexHome != "" && len(entry.Codex) > 0 && filepath.Clean(codex.Home(entry.CodexHome, os.Getenv)) == filepath.Clean(home) {
-			return entry.Codex
-		}
-	}
-	if _, command, err := list.DefaultCommand(caller.Codex); err == nil {
-		return command
-	}
-	return []string{"codex"}
 }

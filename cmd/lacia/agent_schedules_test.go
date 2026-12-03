@@ -24,9 +24,7 @@ func TestAgentUsesTheConfiguredScheduleLoginAndConversation(t *testing.T) {
 	command := func(name, body string) []string {
 		t.Helper()
 		path := filepath.Join(t.TempDir(), name)
-		if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body), 0700); err != nil {
-			t.Fatal(err)
-		}
+		path = fakeScript(t, path, "#!/bin/sh\n"+body)
 		return []string{path}
 	}
 	codexCommand := command("codex", `
@@ -127,9 +125,7 @@ else
 	printf 'reply' >"$out"
 fi
 `
-	if err := os.WriteFile(script, []byte(body), 0700); err != nil {
-		t.Fatal(err)
-	}
+	script = fakeScript(t, script, body)
 	runner := scheduleConversations{root: root, state: testDir(t, t.TempDir()), place: "local", logins: &login.List{
 		Default: "work", Logins: map[string]login.Entry{"work": {Codex: []string{script, "-c", "sandbox_mode=test-config"}}},
 	}}
@@ -240,9 +236,7 @@ done
 printf '%s\n' '{"type":"thread.started","thread_id":"11111111-2222-3333-4444-555555555555"}'
 printf '%s' "$LACIA_EXECUTION_PROFILE" >"$out"
 `
-	if err := os.WriteFile(script, []byte(body), 0700); err != nil {
-		t.Fatal(err)
-	}
+	script = fakeScript(t, script, body)
 	r := scheduleConversations{root: root, state: testDir(t, state), place: "local", logins: &login.List{
 		Default: "work", Logins: map[string]login.Entry{"work": {Codex: []string{script}}},
 		ExecutionProfiles: map[string]login.ExecutionProfile{"restricted": {Login: "work", Kind: "codex"}},

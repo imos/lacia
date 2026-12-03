@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/imos/lacia-system/internal/agentcli"
 	"github.com/imos/lacia-system/internal/effect/disk"
 	"github.com/imos/lacia-system/internal/effect/program"
 	"github.com/imos/lacia-system/internal/rules"
@@ -187,7 +188,7 @@ func (r *Runner) args(session, instructions string) []string {
 func (r *Runner) run(ctx context.Context, text, session, instructions string) (result, error) {
 	cmd := program.ClaudeCode(r.cfg.Command[0]).Command(ctx, r.args(session, instructions)...)
 	cmd.Dir = r.cfg.Workspace
-	cmd.Env = WithMemoryDefault(append(os.Environ(), r.cfg.Env...))
+	cmd.Env = agentcli.ClaudeWithMemoryDefault(append(os.Environ(), r.cfg.Env...))
 	// The message goes in on standard input: it can be long, and arguments
 	// are visible to other processes.
 	cmd.Stdin = strings.NewReader(text)

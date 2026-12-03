@@ -1,7 +1,9 @@
 package caller
 
 import (
+	"encoding/json"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -182,6 +184,7 @@ func TestDetectTellsTheWorkCodexFromThePersonalOne(t *testing.T) {
 	for home, want := range map[string]string{"/Users/u/.codex-work": "/Users/u/.codex-work", "/Users/u/.codex-personal/": "/Users/u/.codex-personal", "": ""} {
 		c := detect(30, lookup, env(map[string]string{"CODEX_HOME": home, "CODEX_THREAD_ID": "t-1"}))
 		// The setting belongs to the Codex, not to the Claude it started.
+		want = filepath.FromSlash(want)
 		if c.Agents[0].Kind != Claude || c.Agents[0].Home != "" || c.Agents[1].Home != want {
 			t.Errorf("CODEX_HOME=%q: %+v", home, c.Agents)
 		}
@@ -193,6 +196,29 @@ func TestDetectTellsTheWorkCodexFromThePersonalOne(t *testing.T) {
 	c := detect(30, lookup, env(map[string]string{"LACIA_LOGIN": "personal", "LACIA_LAUNCH": Codex, "CODEX_THREAD_ID": "t-1"}))
 	if c.Agents[0].Login != "" || c.Agents[1].Login != "personal" || !strings.Contains(c.Describe(), "ログイン personal") {
 		t.Errorf("login: %+v %s", c.Agents, c.Describe())
+	}
+}
+
+func TestDetectRecordsTheClaudeConfigurationDirectory(t *testing.T) {
+	userHome := t.TempDir()
+	custom := filepath.Join(userHome, "another settings directory")
+	lookup := table(process{pid: 40, parent: 1, exe: "/opt/claude"})
+	for _, tc := range []struct{ name, configDir, want string }{
+		{"default", "", filepath.Join(userHome, ".claude")},
+		{"custom", custom, custom},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := detect(40, lookup, env(map[string]string{
+				"HOME": userHome, "CLAUDE_CONFIG_DIR": tc.configDir,
+				"CLAUDE_CODE_SESSION_ID": "claude-destination", "LACIA_LAUNCH": Claude,
+				"LACIA_LOGIN": "claude-arbitrary-name",
+			}))
+			got := Decode(c.Encode())
+			if !got.Known() || got.Agents[0].Home != tc.want ||
+				got.Agents[0].Login != "claude-arbitrary-name" || got.Agents[0].Session != "claude-destination" {
+				t.Fatalf("caller = %+v, want Claude home %q", got, tc.want)
+			}
+		})
 	}
 }
 
@@ -211,5 +237,66 @@ func TestDetectNamesTheMainCodexConversationForASubagent(t *testing.T) {
 	}
 	if main.Agents[0].Thread != "" || !strings.Contains(sub.Describe(), "サブエージェント sub") {
 		t.Fatalf("main = %+v, %s", main.Agents, sub.Describe())
+	}
+}
+
+func TestIdentifyAgentChainContract(t *testing.T) {
+	lookup := table(
+		process{pid: 41, parent: 40, started: 91, exe: "/bin/sh"},
+		process{pid: 40, parent: 30, started: 90, exe: "/opt/claude/versions/2.0"},
+		process{pid: 30, parent: 20, started: 80, exe: "/opt/codex/bin/codex"},
+		process{pid: 20, parent: 10, started: 70, exe: "/bin/node", args: []string{"node", "--no-warnings", "/opt/node/bin/codex.mjs"}},
+		process{pid: 10, parent: 9, started: 60, exe: "/bin/sh"},
+		process{pid: 9, parent: 1, started: 59, exe: "/opt/bin/codex.exe"},
+	)
+	vars := map[string]string{
+		"LACIA_PROFILE":          "fixture",
+		"LACIA_LOGIN":            "work",
+		"LACIA_LAUNCH":           "claude",
+		"CLAUDE_CODE_SESSION_ID": "claude-session",
+		"CODEX_SESSION_ID":       "parent",
+		"CODEX_THREAD_ID":        "subagent",
+		"CODEX_HOME":             "/u/codex/../.codex-work/",
+	}
+	// The home is cleaned as a path of the system, with \ on Windows.
+	home, _ := json.Marshal(filepath.FromSlash("/u/.codex-work"))
+	agents := `[{"kind":"claude","pid":40,"started":90,"session":"claude-session","login":"work"},{"kind":"codex","pid":30,"started":80,"session":"parent","thread":"subagent","codex_home":` + string(home) + `,"above":[{"pid":20,"started":70}]},{"kind":"codex","pid":9,"started":59}]`
+	c := detect(41, lookup, env(vars))
+	out, err := json.Marshal(c.Agents)
+	if err != nil || c.Place != "fixture" || string(out) != agents {
+		t.Fatalf("place = %q, agents = %s, %v; want %s", c.Place, out, err, agents)
+	}
+}
+
+func TestRegistryRecognizesAnOlderSubagentRegistrationByThread(t *testing.T) {
+	dir, err := disk.OpenTools(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	r, err := OpenRegistry(dir, "sessions.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	observe := func(session, child string) Session {
+		s, _ := r.Seen(Caller{Place: "local", Host: "mac", Agents: []Agent{{Kind: Codex, PID: 30, Session: session, Thread: child}}})
+		return s
+	}
+	legacy := observe("child-thread", "")
+	independent := observe("independent-thread", "")
+	if legacy.Subagent || independent.Subagent {
+		t.Fatal("a shared process is not evidence of a parent conversation")
+	}
+	parent := observe("main-thread", "child-thread")
+	observe("main-thread", "")
+	reopened, err := OpenRegistry(dir, "sessions.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []Session{legacy, independent, parent} {
+		stored, ok := reopened.Get(s.Key)
+		if !ok || stored.Subagent != (s.Key == legacy.Key) || stored.Label() != s.Label() {
+			t.Fatalf("registration = %+v, want original label %s", stored, s.Label())
+		}
 	}
 }

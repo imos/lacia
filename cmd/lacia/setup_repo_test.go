@@ -33,8 +33,8 @@ func TestPlanRepo(t *testing.T) {
 func TestOfferRepoWithGh(t *testing.T) {
 	bin := t.TempDir()
 	calls := filepath.Join(t.TempDir(), "calls")
-	script := "#!/bin/sh\necho \"$*\" >> " + calls + "\ncase \"$1 $2\" in\n\"api user\") echo tanaka ;;\n\"repo view\") exit 1 ;;\nesac\n"
-	os.WriteFile(filepath.Join(bin, "gh"), []byte(script), 0o755)
+	script := "#!/bin/sh\necho \"$*\" >> '" + calls + "'\ncase \"$1 $2\" in\n\"api user\") echo tanaka ;;\n\"repo view\") exit 1 ;;\nesac\n"
+	fakeScript(t, filepath.Join(bin, "gh"), script)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	for _, c := range []struct{ org, url, create string }{
 		{"", "https://github.com/tanaka/lacia-records.git", "repo create tanaka/lacia-records --private"},
@@ -56,7 +56,7 @@ func TestOfferRepoWithGh(t *testing.T) {
 // lacia itself or a link that points nowhere.
 func TestDefaultRecordsDir(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	setHome(t, home)
 	repo := "https://github.com/tanaka/lacia-records.git"
 	if dir, note := defaultRecordsDir(context.Background(), repo); dir != filepath.Join(home, "lacia") || note != "" {
 		t.Errorf("with nothing there: %q, %q", dir, note)

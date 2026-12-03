@@ -146,6 +146,7 @@ func runTodo(args []string) error {
 	if err != nil {
 		return err
 	}
+	defer store.Close()
 	return todo.Write(store, time.Now())
 }
 

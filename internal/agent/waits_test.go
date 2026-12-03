@@ -17,6 +17,7 @@ import (
 
 	"github.com/imos/lacia-system/internal/testrecords"
 
+	"github.com/imos/lacia-system/internal/agentcli"
 	"github.com/imos/lacia-system/internal/caller"
 	"github.com/imos/lacia-system/internal/effect/disk"
 	"github.com/imos/lacia-system/internal/effect/program"
@@ -105,6 +106,7 @@ func server(t *testing.T) (*task.Store, *wait.Store, *handover.Store, *httptest.
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	// The tests add the wait straight to its store, so the task is put
 	// aside here the way registering a wait through the API would.
 	item, err := store.Create(task.NewTask{Area: "work", Title: "計算を待つタスク"})
@@ -149,9 +151,11 @@ func TestTheWatcherReportsTheEndAndStartsTheContinuation(t *testing.T) {
 	}
 	defer logs.Close()
 	w := &Watcher{Kubectl: "kubectl", Base: func() string { return srv.URL }, Client: &http.Client{Timeout: 5 * time.Second}, Host: "mac", Dir: dir, Logs: logs, LogDir: "logs",
-		Every: time.Nanosecond, Exec: k.exec,
+		// Each tick looks again. The clock of Windows may not move
+		// between two ticks, so a nanosecond would not be enough.
+		Every: -time.Nanosecond, Exec: k.exec,
 		// The stand-in for a new conversation keeps what it was told.
-		Runners: map[string][]string{wait.NextClaude: {"sh", "-c", `cat > "{dir}/prompt.txt"; echo "$LACIA_WAIT in $PWD"; exit 3`}}}
+		Logins: claudeLogins("sh", "-c", `cat > "{dir}/prompt.txt"; echo "$LACIA_WAIT in $PWD"; exit 3`)}
 	ctx := context.Background()
 
 	w.Tick(ctx)
@@ -186,8 +190,10 @@ func TestTheWatcherReportsTheEndAndStartsTheContinuation(t *testing.T) {
 			t.Errorf("the prompt lacks %q:\n%s", want, prompt)
 		}
 	}
-	real, _ := filepath.EvalSymlinks(dir)
-	if out, _ := os.ReadFile(filepath.Join(dir, "logs", hid+".log")); !strings.Contains(string(out), item.ID+" in "+real) && !strings.Contains(string(out), item.ID+" in "+dir) {
+	// The shell may name the directory its own way: through a link on
+	// macOS, as /tmp/... in Git Bash on Windows. Its last two names stay.
+	where := filepath.Base(filepath.Dir(dir)) + "/" + filepath.Base(dir)
+	if out, _ := os.ReadFile(filepath.Join(dir, "logs", hid+".log")); !strings.HasPrefix(string(out), item.ID+" in ") || !strings.HasSuffix(strings.TrimSpace(string(out)), where) {
 		t.Fatalf("log of the continuation = %q", out)
 	}
 	// The server records the end in the handover before it writes the
@@ -209,7 +215,7 @@ func TestAKindWithoutARunnerIsLeftToTheServer(t *testing.T) {
 	item, _, _ := waits.Add(wait.Wait{TaskID: store.List()[0].ID, Kind: wait.Job, Context: "cluster-a", Namespace: "ns", Name: "score-1", By: time.Now().Add(time.Hour), Next: wait.NextClaude, Then: "続き。", From: "local-codex"})
 	waits.Observe(item.ID, wait.Succeeded, "")
 	handovers.Add(handover.Handover{WaitID: item.ID, TaskID: item.TaskID, Next: item.Next, Then: item.Then, From: item.From, FromKey: item.FromKey})
-	w := &Watcher{Kubectl: "kubectl", Base: func() string { return srv.URL }, Client: &http.Client{Timeout: 5 * time.Second}, Runners: map[string][]string{wait.NextClaude: nil}}
+	w := &Watcher{Kubectl: "kubectl", Base: func() string { return srv.URL }, Client: &http.Client{Timeout: 5 * time.Second}}
 	w.Tick(context.Background())
 	if got, _ := handovers.Get("H" + strings.TrimPrefix(item.ID, "W")); !got.Started.IsZero() {
 		t.Fatalf("started without a runner: %+v", got)
@@ -272,11 +278,11 @@ func TestTheContinuationGoesToTheCodexConversationThatIsRunning(t *testing.T) {
 	t.Setenv("LACIA_USER", "")
 	// Each login starts a script that leaves a file where a new
 	// conversation would start; the arguments Codex would get are ignored.
-	sides := func(dir string) []Login {
-		login := func(name, label, home string) Login {
-			return Login{Name: name, Label: label, Home: home, Command: []string{"sh", "-c", `cat > "` + dir + `/fresh-` + name + `.txt"`, "codex-" + name}}
+	sides := func(dir string) []agentcli.Login {
+		login := func(name, label, home string) agentcli.Login {
+			return agentcli.Login{Name: name, Label: label, Home: home, Command: []string{"sh", "-c", `cat > "` + dir + `/fresh-` + name + `.txt"`, "codex-" + name}}
 		}
-		return []Login{login("work", "仕事用", "/Users/u/.codex-work"), login("personal", "個人用", "/Users/u/.codex")}
+		return []agentcli.Login{login("work", "仕事用", "/Users/u/.codex-work"), login("personal", "個人用", "/Users/u/.codex")}
 	}
 	cases := []struct {
 		name  string
@@ -343,7 +349,7 @@ func TestTheContinuationGoesToTheCodexConversationThatIsRunning(t *testing.T) {
 			handovers.Add(handover.Handover{WaitID: item.ID, TaskID: item.TaskID, Next: item.Next, Then: item.Then, From: item.From, FromKey: item.FromKey})
 			cx := &codexes{threads: c.holds}
 			w := &Watcher{Kubectl: "kubectl", Base: func() string { return srv.URL }, Client: &http.Client{Timeout: 5 * time.Second}, Host: "mac", Dir: dir,
-				Logins: sides(dir), Exec: cx.exec, Alive: func(pid int) bool { return c.alive[pid] }}
+				Logins: codexLogins(sides(dir)...), Exec: cx.exec, Alive: func(pid int) bool { return c.alive[pid] }}
 			w.Tick(context.Background())
 			w.Tick(context.Background()) // never delivered twice
 			if strings.Join(cx.calls, "; ") != strings.Join(c.calls, "; ") {
@@ -413,7 +419,7 @@ func TestTheMessageForARunningConversationIsShort(t *testing.T) {
 		{ID: "H123456789012345678901234", WaitID: "W12345678", TaskID: "T1066", Then: long, From: "local-claude 2"},
 		{ID: "H123456789012345678901234", TaskID: "T1066", Then: long, From: "local-claude 2"},
 	} {
-		message := QueueMessage(item, task.DefaultOwner)
+		message := handover.QueueMessage(item, task.DefaultOwner)
 		// The tool for sending to a thread takes 1,000 bytes at most.
 		if len(message) > 1000 || !strings.Contains(message, "lacia wait show "+item.ID) || !strings.Contains(message, "lacia wait ack "+item.ID) || strings.Contains(message, "長い依頼") {
 			t.Fatalf("%d bytes: %s", len(message), message)
@@ -443,7 +449,7 @@ func TestHandoversAreDeliveredWhenWatchingIsDisabled(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	w := &Watcher{Base: func() string { return srv.URL }, Client: srv.Client(), Host: "mac", Dir: t.TempDir(), Runners: map[string][]string{"claude": {"sh", "-c", "cat >/dev/null"}}}
+	w := &Watcher{Base: func() string { return srv.URL }, Client: srv.Client(), Host: "mac", Dir: t.TempDir(), Logins: claudeLogins("sh", "-c", "cat >/dev/null")}
 	w.Tick(context.Background())
 	if !delivered.Load() {
 		t.Fatal("handover was not started after waits returned 404")
@@ -477,9 +483,11 @@ func TestDormantConversationWithLiveSharedProcessIsNotQueued(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { json.NewEncoder(w).Encode(rows) }))
 			defer srv.Close()
 			cx := &codexes{threads: map[string][]string{"codex-personal": {"thread-old"}}}
-			w := &Watcher{Base: func() string { return srv.URL }, Client: srv.Client(), Host: "mac", Dir: "/tasks", Logins: []Login{{Name: "personal", Home: "/personal", Command: []string{"sh", "-c", "true", "codex-personal"}}}, Alive: func(int) bool { return true }, Exec: cx.exec}
-			_, selected := w.selectCodex(handover.Handover{FromKey: "old"}, w.sessions(context.Background(), wait.NextCodex))
-			if (selected.key != "") != active {
+			w := &Watcher{Base: func() string { return srv.URL }, Client: srv.Client(), Host: "mac", Dir: "/tasks", Logins: codexLogins(agentcli.Login{Name: "personal", Home: "/personal", Command: []string{"sh", "-c", "true", "codex-personal"}}), Alive: func(int) bool { return true }, Exec: cx.exec}
+			kind := agentcli.Kind(agentcli.Codex)
+			selected := kind.CLI().Locate(w.deliveryDevice(kind), agentcli.Offer{Sender: "old", Reuse: true},
+				func() []agentcli.Session { return w.sessions(context.Background(), agentcli.Codex) }).Session
+			if (selected.Key != "") != active {
 				t.Fatalf("active=%v, selected=%+v", active, selected)
 			}
 		})
@@ -500,12 +508,78 @@ func testDir(t *testing.T, dir string) *disk.Dir {
 // A new continuation may reach the server on this machine, unless it runs
 // without a sandbox anyway.
 func TestNewCodexContinuationOpensTheNetwork(t *testing.T) {
-	sandboxed := strings.Join(Login{Command: []string{"codex"}, Home: t.TempDir()}.exec(), " ")
+	sandboxed := strings.Join(agentcli.OpenAICodex{}.Continue(agentcli.Login{Command: []string{"codex"}, Home: t.TempDir()}), " ")
 	if !strings.Contains(sandboxed, "-c sandbox_workspace_write.network_access=true exec") {
 		t.Errorf("sandboxed: %s", sandboxed)
 	}
-	unattended := strings.Join(Login{Command: []string{"codex"}, Home: t.TempDir(), Unattended: true}.exec(), " ")
+	unattended := strings.Join(agentcli.OpenAICodex{}.Continue(agentcli.Login{Command: []string{"codex"}, Home: t.TempDir(), Unattended: true}), " ")
 	if strings.Contains(unattended, "network_access") {
 		t.Errorf("unattended: %s", unattended)
 	}
+}
+
+func claudeLogins(command ...string) map[agentcli.Kind][]agentcli.Login {
+	return map[agentcli.Kind][]agentcli.Login{agentcli.Claude: {{Command: command}}}
+}
+
+func codexLogins(logins ...agentcli.Login) map[agentcli.Kind][]agentcli.Login {
+	return map[agentcli.Kind][]agentcli.Login{agentcli.Codex: logins}
+}
+
+// cluster answers kubectl by the script it is asked to run.
+type cluster struct {
+	list, read, job string
+	calls           [][]string
+}
+
+func (c *cluster) exec(_ context.Context, _ program.Program, args ...string) (string, string, int, error) {
+	c.calls = append(c.calls, args)
+	joined := strings.Join(args, " ")
+	switch {
+	case strings.Contains(joined, "for f in *"):
+		return c.list, "", 0, nil
+	case strings.Contains(joined, `for f in "$@"`):
+		return c.read, "", 0, nil
+	}
+	return c.job, "", 0, nil
+}
+
+func TestTheWatcherRecordsProgressNoticesWithoutWakingAnyone(t *testing.T) {
+	t.Setenv("LACIA_USER", "")
+	store, waits, handovers, srv := server(t)
+	id := store.List()[0].ID
+	item, _, err := waits.Add(wait.Wait{TaskID: id, Kind: wait.Job, Context: "cluster-a", Namespace: "ns", Name: "gen-1", By: time.Now().Add(time.Hour), Next: wait.NextClaude, Then: "生成の結果を確かめます。", From: "local-codex",
+		Progress: &wait.Progress{Context: "cluster-a", Namespace: "ns", Name: "deploy/workspace", Dir: "/root/run notices", WakeOn: `"state":"stopped"`, Last: "000001.json"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &cluster{
+		list: "000001.json\n000002.json\n.000004.json\n000003.json\n",
+		read: "000002.json\t\r{\"state\":\"new_events\"}\r\n000003.json\t{\"state\":\"new_events\",\t\"n\":3}\n",
+		job:  `{"status":{"active":1}}`,
+	}
+	w := &Watcher{Kubectl: "kubectl", Base: func() string { return srv.URL }, Client: &http.Client{Timeout: 5 * time.Second}, Host: "mac", Dir: t.TempDir(), Every: -time.Nanosecond, Exec: c.exec}
+	ctx := context.Background()
+	w.Tick(ctx)
+	got, _ := waits.Get(item.ID)
+	if got.State != wait.Waiting || got.Progress.Last != "000003.json" || got.Progress.Count != 2 || len(handovers.List(nil)) != 0 {
+		t.Fatalf("after the notices: %+v, %+v", got, got.Progress)
+	}
+	// Only the new names are read, and the directory is an argument.
+	read := c.calls[1]
+	if got := strings.Join(read[len(read)-3:], "|"); got != "/root/run notices|000002.json|000003.json" {
+		t.Fatalf("read the notices with %q", read)
+	}
+	data, _ := readTestHistory(t, filepath.Join(store.Root(), store.List()[0].Dir))
+	if !strings.Contains(string(data), `途中の知らせ000002.jsonが届きました。1行目は「{"state":"new_events"}」です。`) {
+		t.Fatalf("history = %s", data)
+	}
+	// A notice that matches the condition ends the wait.
+	c.list += "000004.json\n"
+	c.read = "000004.json\t{\"state\":\"stopped\"}\n"
+	w.Tick(ctx)
+	if got, _ := waits.Get(item.ID); got.State != wait.Noticed || got.HandoverID == "" {
+		t.Fatalf("after the matching notice: %+v", got)
+	}
+	w.Stop()
 }

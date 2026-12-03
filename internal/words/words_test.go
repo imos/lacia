@@ -21,7 +21,7 @@ func TestEmbeddedList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n, m := len(Of(terms, true)), len(Of(terms, false)); n != 8 || m != 42 {
+	if n, m := len(Of(terms, true)), len(Of(terms, false)); n != 11 || m != 47 {
 		t.Fatalf("got %d words to replace and %d to consider", n, m)
 	}
 	for _, term := range terms {
@@ -62,6 +62,16 @@ func TestEmbeddedList(t *testing.T) {
 		"『退避』と https://example.com/配備": "",
 		"> 引用の既定":                      "",
 		"```\n既定\n```\n":               "",
+
+		"品質という観点から考えました。": "「〜という観点から」",
+		"正しいと言えるでしょう。":    "「〜と言えるでしょう」",
+		"正しいと言えます。":       "「〜と言えるでしょう」",
+		"設計が鍵となります。":      "「〜が鍵となり」",
+		"前の議論を踏まえました。":    "〜を踏まえ",
+		"権限の範囲が重要です。":     "重要",
+		"図を適切に調整します。":     "適切に",
+		"効果的な案です。":        "効果的",
+		"もちろん進めます。":       "もちろん",
 
 		"資料を点検しました。":              "点検",
 		"資料を読み、リンク先が開くことを確かめました。": "",

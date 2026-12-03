@@ -26,7 +26,9 @@ func newMirrorFixture(t *testing.T) mirrorFixture {
 	f.put(f.server, "work/T1048/log.md", "base\n")
 	f.put(f.server, "unrelated.txt", "base\n")
 	f.base = f.commit(f.server)
-	f.git(dir, "clone", "--quiet", f.server, f.mac)
+	// The tests compare the copy's bytes with the server's. Git for Windows
+	// turns line ends into CRLF on checkout unless told otherwise.
+	f.git(dir, "clone", "--quiet", "-c", "core.autocrlf=false", f.server, f.mac)
 	f.git(f.mac, "config", "remote.origin.pushurl", "disabled://lacia-local-readonly")
 	return f
 }

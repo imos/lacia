@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/imos/lacia-system/internal/agentcli"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,8 +31,8 @@ type nightAgent struct {
 
 const (
 	nightAuto   = "auto"
-	nightClaude = "claude"
-	nightCodex  = "codex"
+	nightClaude = agentcli.Claude
+	nightCodex  = agentcli.Codex
 )
 
 func nightAgentOf(c *serveConfig) nightAgent {
@@ -111,14 +112,14 @@ func (n nightAgent) find() (string, string, error) {
 	}
 	var titles, tried []string
 	for _, kind := range kinds {
-		names, find := n.claudeCandidates(), program.ClaudeCode
+		names := n.claudeCandidates()
 		if kind == nightCodex {
-			names, find = n.codexCandidates(), program.Codex
+			names = n.codexCandidates()
 		}
-		if path, ok := firstFound(names, find); ok {
+		if path, ok := firstFound(names, agentcli.Kind(kind).Info().Program); ok {
 			return kind, path, nil
 		}
-		titles, tried = append(titles, agentTitle[kind]), append(tried, names...)
+		titles, tried = append(titles, agentcli.Kind(kind).Info().Title), append(tried, names...)
 	}
 	which, install := titles[0]+" が", titles[0]+" "
 	if len(titles) > 1 {

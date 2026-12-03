@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/imos/lacia-system/internal/testrecords"
 )
 
 // newRoutineStore makes a repository of format 2 with the routine S1011 in
@@ -25,6 +27,7 @@ func newRoutineStore(t *testing.T) *Store {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, s)
 	s.now = func() time.Time { return time.Date(2026, 11, 27, 2, 0, 0, 0, time.UTC) } // 11:00 JST
 	return s
 }
@@ -100,6 +103,7 @@ func TestRoutineTaskIsCreatedByTheFirstWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, reopened)
 	if problems := reopened.Problems(); len(problems) > 0 {
 		t.Fatalf("problems = %+v", problems)
 	}

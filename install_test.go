@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -16,6 +17,12 @@ import (
 // install.sh is run against a release served from this machine, with a
 // binary that only writes down how lacia setup was called.
 func TestInstallScript(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// install.sh installs on macOS and Linux. Windows installs the
+		// trial with install-windows.ps1, which the Windows job of the CI
+		// runs in a step of its own.
+		t.Skip("install.sh is for macOS and Linux")
+	}
 	for _, tool := range []string{"sh", "curl", "awk", "mktemp"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skipf("%s is not here: %v", tool, err)
@@ -24,17 +31,22 @@ func TestInstallScript(t *testing.T) {
 	binary := "#!/bin/sh\necho \"$@\" \"id=$LACIA_GOOGLE_CLIENT_ID\" > \"$HOME/called\"\n"
 	sum := fmt.Sprintf("%x", sha256.Sum256([]byte(binary)))
 	for _, c := range []struct {
-		name, platform, sums, fails string
+		name, platform, asset, sums, fails string
 	}{
 		{name: "setup", platform: "Darwin arm64", sums: sum + "  lacia-darwin-arm64\n"},
 		{name: "wrong sum", platform: "Darwin arm64", sums: strings.Repeat("0", 64) + "  lacia-darwin-arm64\n", fails: "チェックサムの一覧と合いません"},
 		{name: "not listed", platform: "Darwin arm64", sums: sum + "  lacia-linux-amd64\n", fails: "チェックサムの一覧と合いません"},
-		{name: "no release", platform: "Linux x86_64", sums: sum + "  lacia-darwin-arm64\n", fails: "make install"},
+		{name: "linux", platform: "Linux x86_64", asset: "lacia-linux-amd64", sums: sum + "  lacia-linux-amd64\n"},
+		{name: "linux arm", platform: "Linux aarch64", asset: "lacia-linux-arm64", sums: sum + "  lacia-linux-arm64\n"},
+		{name: "no release", platform: "FreeBSD amd64", sums: sum + "  lacia-darwin-arm64\n", fails: "make install"},
 	} {
+		if c.asset == "" {
+			c.asset = "lacia-darwin-arm64"
+		}
 		t.Run(c.name, func(t *testing.T) {
 			release := http.NewServeMux()
 			release.HandleFunc("/download/SHA256SUMS", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, c.sums) })
-			release.HandleFunc("/download/lacia-darwin-arm64", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, binary) })
+			release.HandleFunc("/download/"+c.asset, func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, binary) })
 			server := httptest.NewServer(release)
 			defer server.Close()
 

@@ -33,8 +33,8 @@ func privateSecret(path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 {
-		return nil, errors.New("秘密を保存するファイルには、所有者以外に権限を与えていない通常のファイルを指定してください（例：権限0600）")
+	if !st.Mode().IsRegular() || disk.Private(path) != nil {
+		return nil, errors.New("秘密を保存するファイルには、自分が持ち主で、ほかの人に権限を与えていない通常のファイルを指定してください（例：権限0600）")
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {

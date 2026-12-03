@@ -146,6 +146,10 @@ func onServer(url string) bool {
 	if strings.Contains(url, "://") {
 		return !strings.HasPrefix(url, "file://")
 	}
+	// On Windows, as Git reads it, C:\... is a directory, not a host C.
+	if filepath.VolumeName(url) != "" {
+		return false
+	}
 	host, _, scp := strings.Cut(url, ":")
 	return scp && !strings.Contains(host, "/")
 }

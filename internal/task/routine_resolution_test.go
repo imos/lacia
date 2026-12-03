@@ -5,6 +5,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/imos/lacia-system/internal/testrecords"
 )
 
 func TestResolveRoutineMattersKeepsUnrelatedAndSurvivesReaggregation(t *testing.T) {
@@ -36,6 +38,7 @@ func TestResolveRoutineMattersKeepsUnrelatedAndSurvivesReaggregation(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, s)
 	s.now = func() time.Time { return now }
 	if _, changed, err := s.ResolveRoutineMatters(id, []string{token}, "テスト"); err != nil || changed {
 		t.Fatalf("repeat after reopening records: %v, %v", changed, err)

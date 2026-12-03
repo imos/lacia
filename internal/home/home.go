@@ -11,7 +11,6 @@ package home
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 )
 
@@ -21,10 +20,7 @@ func User(getenv func(string) string) string {
 	if dir := getenv("HOME"); dir != "" {
 		return dir
 	}
-	if runtime.GOOS == "windows" {
-		return getenv("USERPROFILE")
-	}
-	return ""
+	return getenv(profileVariable)
 }
 
 // Dir is the directory of the tool: LACIA_HOME, or ~/.lacia.

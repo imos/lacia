@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/imos/lacia-system/internal/agentcli"
 	"github.com/imos/lacia-system/internal/rules"
 )
 
@@ -266,7 +267,7 @@ func TestConversationRefreshesRuleVersionBetweenTurns(t *testing.T) {
 			switch request.Method {
 			case "thread/start", "thread/resume":
 				// The conversation may reach the server on this machine.
-				starts <- request.Params.Instructions + fmt.Sprint(request.Params.Config[NetworkSetting])
+				starts <- request.Params.Instructions + fmt.Sprint(request.Params.Config[agentcli.CodexNetworkSetting])
 				result = map[string]any{"thread": map[string]any{"id": "thread"}}
 			case "turn/start":
 				inputs <- request.Params.Input[0].Text

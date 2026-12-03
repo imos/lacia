@@ -23,7 +23,7 @@ REPO := imos/lacia-system
 # The Go of a release. GOTOOLCHAIN makes the go command fetch it when the Go
 # of this machine is another version.
 TOOLCHAIN := $(shell awk '$$1 == "toolchain" { print $$2 }' go.mod)
-PLATFORMS := darwin/arm64
+PLATFORMS := darwin/arm64 linux/amd64 linux/arm64
 
 install:
 	@command -v go >/dev/null 2>&1 || { echo "Goが見つかりません。https://go.dev/dl/ から入れてから、もう1度実行してください。"; exit 1; }

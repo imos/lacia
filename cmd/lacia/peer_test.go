@@ -26,6 +26,7 @@ func TestPeerCommand(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		testrecords.CloseLater(t, store)
 		queue, err := request.Open(testDir(t, t.TempDir()))
 		if err != nil {
 			t.Fatal(err)
@@ -81,6 +82,7 @@ func TestPeerTellWithAChannelAndAFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	homeQueue, err := request.Open(testDir(t, t.TempDir()))
 	if err != nil {
 		t.Fatal(err)
@@ -101,6 +103,7 @@ func TestPeerTellWithAChannelAndAFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, workStore)
 	sent, err := request.Open(testDir(t, t.TempDir()))
 	if err != nil {
 		t.Fatal(err)
@@ -119,10 +122,13 @@ func TestPeerTellWithAChannelAndAFile(t *testing.T) {
 	os.WriteFile(text, []byte("PDFではありません"), 0o600)
 	os.WriteFile(big, append([]byte("%PDF-"), make([]byte, discord.MaxAttachmentBytes)...), 0o600)
 	os.WriteFile(filepath.Join(dir, "しおり.pdf"), []byte("%PDF-1.7\n"), 0o600)
+	// What the OS says of a missing file, which differs between them.
+	_, missing := os.Stat(filepath.Join(dir, "missing.pdf"))
+	missingFile := errors.Unwrap(missing).Error()
 	for reason, args := range map[string][]string{
 		"--discordと--channelは、どちらか一方だけ":   {"--discord", "--channel", "300", "お送りください。"},
 		"--fileは、--discordか--channelと一緒に": {"--file", pdf, "お送りください。"},
-		"no such file":           {"--channel", "300", "--file", filepath.Join(dir, "missing.pdf"), "お送りください。"},
+		missingFile:              {"--channel", "300", "--file", filepath.Join(dir, "missing.pdf"), "お送りください。"},
 		"8 MiB以下の通常のPDFファイル":     {"--channel", "300", "--file", big, "お送りください。"},
 		"通常のPDFファイルです":           {"--channel", "300", "--file", dir, "お送りください。"},
 		"PDFとして読めませんでした":         {"--channel", "300", "--file", text, "お送りください。"},

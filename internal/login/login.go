@@ -21,7 +21,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/imos/lacia-system/internal/codex"
+	"github.com/imos/lacia-system/internal/agentcli"
 	"github.com/imos/lacia-system/internal/effect/disk"
 	"github.com/imos/lacia-system/internal/effect/program"
 )
@@ -520,7 +520,7 @@ func Invocation(cfg *Config, name string, argv []string, env map[string]string, 
 		return nil, nil, "", err
 	}
 	child["LACIA_GIT_ROOT"] = durableGit
-	command = codex.WithMemoryDefaults([]string{binary})
+	command = agentcli.CodexWithMemoryDefaults([]string{binary})
 	if worker || alternate {
 		// Neither Git and SSH, nor the app settings of the main identity, are inherited.
 		for key := range child {
@@ -554,7 +554,7 @@ func Invocation(cfg *Config, name string, argv []string, env map[string]string, 
 		if info, err := os.Stat(filepath.Join(hooks, "pre-push")); !filepath.IsAbs(hooks) || err != nil || !info.Mode().IsRegular() {
 			return nil, nil, "", errors.New("worker_push_guard_required")
 		}
-		child["GIT_CONFIG_NOSYSTEM"], child["GIT_CONFIG_GLOBAL"], child["GIT_TERMINAL_PROMPT"] = "1", "/dev/null", "0"
+		child["GIT_CONFIG_NOSYSTEM"], child["GIT_CONFIG_GLOBAL"], child["GIT_TERMINAL_PROMPT"] = "1", os.DevNull, "0"
 		child["GIT_CONFIG_COUNT"], child["GIT_CONFIG_KEY_0"], child["GIT_CONFIG_VALUE_0"] = "1", "core.hooksPath", filepath.Clean(hooks)
 		instructions, err := json.Marshal(WorkerInstructions(env["LACIA_DATA_REPOS"], cfg.rules))
 		if err != nil {

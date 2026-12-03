@@ -135,8 +135,8 @@ func (m *mirrorPoll) fail(now time.Time) {
 	if now.Sub(state.FailureSince) >= mirrorAlertAfter && state.Notice == nil {
 		state.Notice = &notify.Notice{
 			ID:   "sync-" + strconv.FormatInt(state.FailureSince.UnixNano(), 10),
-			Kind: "sync", Title: "Macのタスクの同期が止まっています",
-			Body:    "サーバーの更新を15分以上取り込めていません。メニューバーから同期の状態を確かめられます。",
+			Kind: "sync", Title: "この端末のタスクの同期が止まっています",
+			Body:    "サーバーの更新を15分以上取り込めていません。macOSでは、メニューバーから同期の状態を確かめられます。",
 			URL:     strings.TrimRight(m.site, "/") + "/tasks",
 			Fire:    float64(now.Add(2 * time.Second).Unix()),
 			Expires: float64(now.Add(24 * time.Hour).Unix()),

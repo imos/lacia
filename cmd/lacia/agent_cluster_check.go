@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"slices"
 	"strings"
@@ -13,7 +12,6 @@ import (
 
 	"github.com/imos/lacia-system/internal/agent"
 	"github.com/imos/lacia-system/internal/effect/disk"
-	"github.com/imos/lacia-system/internal/effect/program"
 	"github.com/imos/lacia-system/internal/routine"
 	"github.com/imos/lacia-system/internal/schedule"
 )
@@ -129,32 +127,6 @@ func (c clusterCheck) load(e schedule.Execution) (schedule.Result, *routine.Resu
 		return schedule.Result{}, nil, fmt.Errorf("Macで保存した朝の認証確認を読み取れませんでした")
 	}
 	return saved.Result, &saved.Report, nil
-}
-
-func recordedClusterCheck(root, routineID string, at time.Time) bool {
-	// A restored journal must not repeat an occurrence recorded by the former worker.
-	for _, run := range schedule.ReadRuns(root, routineID, at.Format("2006-01")) {
-		if run.At.Equal(at) && !run.Started.IsZero() && run.Outcome != "" {
-			return true
-		}
-	}
-	return false
-}
-
-func checkKubernetes(ctx context.Context, kubectl, kubeContext, namespace string) agent.ConnectionFailure {
-	ctx, cancel := context.WithTimeout(ctx, 18*time.Second)
-	defer cancel()
-	cmd := program.Kubectl(kubectl).Command(ctx, "--context", kubeContext, "-n", namespace,
-		"--request-timeout=12s", "get", "pods", "-o", "name")
-	var output agent.FailureOutput
-	cmd.Stdout, cmd.Stderr = io.Discard, &output
-	if err := cmd.Run(); err == nil {
-		return ""
-	}
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return agent.Network
-	}
-	return output.Code()
 }
 
 func connectionFailureText(reason agent.ConnectionFailure) string {

@@ -11,6 +11,7 @@ import (
 	"github.com/imos/lacia-system/internal/builtin"
 	"github.com/imos/lacia-system/internal/request"
 	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/testrecords"
 	"github.com/imos/lacia-system/internal/web"
 )
 
@@ -26,6 +27,7 @@ func changesServer(t *testing.T, config string) *serveRun {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	queue, err := request.Open(testDir(t, filepath.Join(t.TempDir(), "requests")))
 	if err != nil {
 		t.Fatal(err)

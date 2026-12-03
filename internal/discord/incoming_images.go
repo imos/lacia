@@ -20,6 +20,7 @@ import (
 
 	"crypto/rand"
 
+	"github.com/imos/lacia-system/internal/effect/disk"
 	"github.com/imos/lacia-system/internal/effect/network"
 )
 
@@ -45,8 +46,7 @@ func (b *Bot) PrepareImages(ctx context.Context, refs []ImageRef) (paths []strin
 	if err != nil {
 		return nil, "\n添付画像の保存場所を用意できませんでした。依頼の本文を読んで、作業を続けてください。", cleanup
 	}
-	info, err := b.cfg.State.Lstat(root)
-	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0077 != 0 {
+	if !b.privateImages(root) {
 		images.Close()
 		return nil, "\n添付画像を安全な場所に保存できませんでした。依頼の本文を読んで、作業を続けてください。", cleanup
 	}
@@ -225,6 +225,13 @@ func (b *Bot) fetchImage(ctx context.Context, ref ImageRef) ([]byte, string, err
 
 func (b *Bot) imagesName() string { return b.cfg.StateName + ".incoming-images" }
 
+// privateImages reports whether the images directory is a directory of its
+// own, not a link, that only lacia's user may read.
+func (b *Bot) privateImages(root string) bool {
+	info, err := b.cfg.State.Lstat(root)
+	return err == nil && info.IsDir() && info.Mode()&os.ModeSymlink == 0 && disk.Private(filepath.Join(b.cfg.State.Path(), root)) == nil
+}
+
 // cleanIncomingImages removes only this bot's previous per-turn directories.
 // It runs before the bot starts accepting work after a restart.
 func (b *Bot) cleanIncomingImages() {
@@ -232,8 +239,7 @@ func (b *Bot) cleanIncomingImages() {
 		return
 	}
 	root := b.imagesName()
-	info, err := b.cfg.State.Lstat(root)
-	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0077 != 0 {
+	if !b.privateImages(root) {
 		return
 	}
 	images, err := b.cfg.State.Sub(root)

@@ -33,7 +33,7 @@
 1. その元からそのタスクへの書き込みを、30分のあいだ断ります。断るときは、理由と、いつまで止めるのかを返します。
 2. 履歴に、止めたことと理由を、1行だけ書きます。
 3. タスクが閉じていなければ、確認待ちへ出します。進行中でも出します。繰り返しは自然には止まらないので、オーナーさんに見てもらう必要があるためです。
-4. タスクに`stopped_at`（止めた時刻）を書きます。Macの通知アプリを使っていれば、「繰り返しの書き込みを止めました」と知らせます。
+4. タスクに`stopped_at`（止めた時刻）を書きます。Macの通知アプリか、LinuxとWindowsの`lacia agent --notify`を使っていれば、「繰り返しの書き込みを止めました」と知らせます。
 
 止めるのは、繰り返している元と、そのタスクの組だけです。
 
@@ -83,13 +83,15 @@
 
 | 一覧の分け方 | コマンド |
 | --- | --- |
-| macOSに入っているコマンド。決まったパスで起動するので、`PATH`で差し替えられません | `caffeinate`、`launchctl`、`xcode-select`、`open`、`curl`、`sh`、`make`、`python3` |
-| `PATH`から探すもの | `git`。新しいバージョンを自分で入れている方がいるためです |
+| macOSに入っているコマンド。決まったパスで起動するので、`PATH`で差し替えられません | `caffeinate`、`launchctl`、`xcode-select`、`open`、`curl`、`sh`、`python3` |
+| `PATH`から探すもの | `git`と`go`。新しいバージョンを自分で入れている方がいるためです。`go`は、クローンから入れた端末の更新に使います。Linuxの`xdg-open`、`systemctl`、`systemd-inhibit`。デスクトップの環境やディストリビューションによって、置き場所が違うためです |
 | 入れる場所を、オーナーさんが選ぶもの。場所は、コマンドラインか、記録の外の設定から渡します | `kubectl`、Codex、Claude Code、決まった時刻の仕事の前に認証を確かめる、設定に書いたコマンド |
 | `lacia`自身 | 動いている実行ファイルか、デプロイで置き換えた実行ファイル |
 | 利用者のシェル | 環境変数`SHELL`のシェル。絶対パスでなければ`/bin/sh`です。`lacia shell`が使います |
 
-コマンドを起動したあと、そのコマンドが何をするのかまでは、このパッケージでは決まりません。たとえば、`git`は記録のリポジトリーへ書き込み、CodexとClaude Codeの会話は、自分で判断してファイルを書き、コマンドを実行します。会話を縛る仕組みは、この文書のほかの節と、[ログインの違うCodexを呼び分ける](logins.md)にあります。
+起動したプロセスを止める処理も、このパッケージに置きます。Unix系で、Codexのapp-serverのようにサーバーから切り離して動かすプロセスは、`program.StartDetached`で別のセッションとして起動し、`program.StopGroup`で、そのプロセスが起動したものごと止めます。`lacia doctor`がCodexとClaude Codeを探すときは、`program`の`FindIn`で、常駐の定義の`PATH`から、Goの`exec.LookPath`と同じ探し方で探します。Windowsでは、`PATHEXT`の拡張子（`.exe`など）を補います。
+
+コマンドを起動したあと、そのコマンドが何をするのかまでは、このパッケージでは決まりません。たとえば、`git`は記録のリポジトリーへ書き込み、CodexとClaude Codeの会話は、自分で判断してファイルを書き、コマンドを実行します。会話を縛る仕組みは、この文書のほかの節と、[ログインの違うCodexとClaudeを呼び分ける](logins.md)にあります。
 
 ### ファイルへの書き込み
 
@@ -102,18 +104,20 @@
 
 この2つの外に本体が書く場所は、すべて`internal/effect/disk/outside.go`に集めてあります。次の6つです。
 
-- 常駐の定義の1ファイル（`~/Library/LaunchAgents/<名前>.plist`）。決まったパスに書きます。
+- 常駐の定義の1ファイル（macOSは`~/Library/LaunchAgents/<名前>.plist`、Linuxは`~/.config/systemd/user/<名前>.service`。`XDG_CONFIG_HOME`があれば、その下です）。決まったパスに書きます。
 - `~/.local/bin/lacia`のリンク。決まったパスに書きます。消すときは、リンクのときだけ消します。ほかの方が置いた実行ファイルは消しません。
 - システムの一時ディレクトリーの中の、新しいディレクトリー。`disk.TempDir`は、会話1回のあいだだけ使うディレクトリーを作ります。会話を起動したあとで決まりが変わったことを、その会話に1度だけ知らせるための記録（`cmd/lacia/rules_notice.go`。あとで`disk.OpenTempDir`で開きます）と、記録を読ませない夜の処理でClaude Codeを起動する、空の作業場所（`internal/self/claude.go`）です。後者は、終わったら`disk.RemoveTempDir`で消します。この関数は、一時ディレクトリーの直下のほかは消しません。`disk.SocketDir`は、Codexのapp-serverのソケットを置く`lacia-codex-<状態のディレクトリーから作った名前>/`を作ります。状態のディレクトリーの持ち主がサーバーと違うときに限ります（`internal/codex/bridge.go`）。
-- ログインの違うCodexを呼び分ける仕組み（`internal/login`）が使う、オーナーさんが設定で決めたログインのホーム（`HOME`と`CODEX_HOME`）と作業役のディレクトリー。`disk.MakeLoginDir`で本人だけが入れるディレクトリーを、`disk.WriteLoginConfig`で新しい`config.toml`を、`disk.LinkLoginGit`で`~/git`のリンクを作ります（[ログインの違うCodexを呼び分ける](logins.md)）。
-- 通知アプリが`lacia agent`に`--state`で渡すディレクトリー（ふつうは`~/Library/Application Support/Lacia Notifications`）。`disk.OpenNotifierState`で開き、ログ、通知の状態、通知の一覧、待ちの続きの出力、この端末で受け取った予約の状態（`schedule-worker.json`とそのロック）を書きます。
+- ログインの違うCodexとClaudeを呼び分ける仕組み（`internal/login`）が使う、オーナーさんが設定で決めたログインのホーム（`HOME`と`CODEX_HOME`）と作業役のディレクトリー。`disk.MakeLoginDir`で本人だけが入れるディレクトリー（`lacia <プロファイル名> login`が作る、ログインのプロファイルの`config_dir`も含みます）を、`disk.WriteLoginConfig`で新しい`config.toml`を、`disk.LinkLoginGit`で`~/git`のリンクを作ります（[ログインの違うCodexとClaudeを呼び分ける](logins.md)）。
+- 通知アプリが`lacia agent`に`--state`で渡すディレクトリー（ふつうは`~/Library/Application Support/Lacia Notifications`）。`disk.OpenNotifierState`で開き、ログ、通知の状態、通知の一覧、待ちの続きの出力、この端末で受け取った予約の状態（`schedule-worker.json`とそのロック）を書きます。LinuxとWindowsでは、`lacia setup --notifier`が`~/.lacia/agent/state`を渡すので、`~/.lacia`の中になります。そこには、出した通知の記録（`delivery.json`）も書きます。
 - `lacia shims <DIR>`で、オーナーさんが指定したディレクトリー。`disk.OpenShimsDir`で開き、実行ファイルに入っているコマンドを書きます。
 
 `lacia uninstall`は、`~/.lacia`を丸ごと消します（`disk.RemoveTools`）。名前が`.lacia`か、`LACIA_HOME`で指定した場所でなければ、消しません。
 
-起動したコマンドは、この外にも書きます。`lacia setup`では、`git`が、オーナーさんの選んだ場所へ記録をクローンし、通知アプリの`manage.py`が、アプリと、その常駐の定義と設定を置きます。`lacia update`では、`curl`が導入のスクリプトを`~/.lacia/tmp/`へ取得し、`make`がクローンでビルドします（[導入と更新](install.md)）。毎日の更新の確認と`lacia update --check`では、`curl`がリリースの一覧を取得して標準出力へ返すだけで、ファイルは書きません（[更新のお知らせ](install.md#更新のお知らせ)）。
+起動したコマンドは、この外にも書きます。`lacia setup`では、`git`が、オーナーさんの選んだ場所へ記録をクローンし、通知アプリの`manage.py`が、アプリと、その常駐の定義と設定を置きます。`lacia update`では、`curl`が導入のスクリプトを`~/.lacia/tmp/`へ取得し、`go`がクローンでビルドした実行ファイルを、システムの一時ディレクトリーへ書きます（[導入と更新](install.md)）。LinuxとWindowsで通知を出すときに起動する`notify-send`とWindows PowerShellは、ファイルを書きません。Windowsでは、通知のためのショートカットもレジストリーも書かず、Windows PowerShellのアプリの識別子を借ります（[LinuxとWindowsの通知](notifications.md#osごとの出し方)）。毎日の更新の確認と`lacia update --check`は、リリースの一覧を`internal/effect/network`で読むだけで、ファイルは書きません（[更新のお知らせ](install.md#更新のお知らせ)）。
 
-ファイルの中身を丸ごと置き換えるときは、`WriteFile`を使います。一時ファイルに書いて、ディスクへの書き出しを済ませてから名前を付け替え、ディレクトリーも書き出します。読む側には、古い中身か新しい中身のどちらかが見え、途中まで書いたファイルは見えません。この処理は、このパッケージに1つだけ置きます。頻繁に書き、失っても困らないファイルには、ディスクへの書き出しを待たない`WriteFileNoSync`を使います。こちらは、クラッシュのあとに空のファイルが残ることがあります。ほかに、追記（`Append`、`OpenAppend`。ディスクへの書き出しまで待つときは`AppendSync`）、まだないファイルだけを作る書き込み（`CreateNew`。ディスクへの書き出しまで待つときは`CreateNewSync`）、ディレクトリーを作る、名前を変える、消す、があります。消すときは、ふだんはないものを消しても失敗にしませんが、消せたかどうかを知る必要がある処理には、ないことを失敗として返す`RemoveFile`があります。ロックのファイル（`OpenLock`）は、その場所にリンクがあると開きません。書き込みのときは、足りない親のディレクトリーも作ります。会話が記録の中に外を指すリンクを置いても、その先を読まないように、記録の中のファイルを`Dir`の`ReadFile`や`Open`で読むこともできます。`Sub`は、中のディレクトリーを、外へ出られない別の`Dir`として開きます。Discordへ送るPDFは、記録の`local/`を`Sub`で開いて読みます。
+ファイルの中身を丸ごと置き換えるときは、`WriteFile`を使います。一時ファイルに書いて、ディスクへの書き出しを済ませてから名前を付け替え、ディレクトリーも書き出します。読む側には、古い中身か新しい中身のどちらかが見え、途中まで書いたファイルは見えません。この処理は、このパッケージに1つだけ置きます。頻繁に書き、失っても困らないファイルには、ディスクへの書き出しを待たない`WriteFileNoSync`を使います。こちらは、クラッシュのあとに空のファイルが残ることがあります。ほかに、追記（`Append`、`OpenAppend`。ディスクへの書き出しまで待つときは`AppendSync`）、まだないファイルだけを作る書き込み（`CreateNew`。ディスクへの書き出しまで待つときは`CreateNewSync`）、ディレクトリーを作る、名前を変える、消す、があります。消すときは、ふだんはないものを消しても失敗にしませんが、消せたかどうかを知る必要がある処理には、ないことを失敗として返す`RemoveFile`があります。ロックのファイル（`OpenLock`）は、その場所にリンクがあると開きません。ファイルを作らずにディレクトリーそのものをロックするときは、`LockDir`を使います。定期タスクの結果を記録に書くときに、記録のディレクトリーをロックします。Windowsはディレクトリーをロックできないので、ディレクトリーの実際のパスから名前を決めたミューテックスで代えます。プロセスが終わると、どちらのロックも外れます。書き込みのときは、足りない親のディレクトリーも作ります。会話が記録の中に外を指すリンクを置いても、その先を読まないように、記録の中のファイルを`Dir`の`ReadFile`や`Open`で読むこともできます。`Sub`は、中のディレクトリーを、外へ出られない別の`Dir`として開きます。Discordへ送るPDFは、記録の`local/`を`Sub`で開いて読みます。
+
+秘密のファイルや状態のディレクトリーが本人だけのものかは、`disk.Private`で確かめます。予約の秘密のファイル（`internal/schedule`）、通知の状態のディレクトリー（`internal/notify`）、Discordで受け取った画像を置くディレクトリー（`internal/discord`）が使います。Unix系では、持ち主がサーバーを動かす利用者で、グループとほかの人に権限がないことを確かめます。Windowsでは、Goが権限の数字をどのファイルにも0666と返すので、持ち主が、いまの利用者か、その利用者のプロセスが作るファイルに付く持ち主（管理者として動かしたときのAdministratorsグループ）であることを確かめます。Windowsのアクセス制御リストに、ほかの人の読み取りを許す項目がないかは、まだ確かめていません。ログインのホームを確かめる`internal/login`は、テストで利用者の番号を差し替えるので、自分で確かめます。
 
 #### ディレクトリーを開く箇所
 
@@ -127,7 +131,7 @@
 | `lacia setup`、`lacia update`、`lacia config` | 道具の置き場所 | `LACIA_HOME`、なければ`~/.lacia` | `cmd/lacia/setup.go`、`setup_serve.go`、`setup_records.go`、`update.go`、`config_command.go` |
 | `lacia setup` | クローンした記録 | オーナーさんが選んだ場所 | `cmd/lacia/setup_records.go` |
 | `lacia init`、`lacia project`、`lacia task`などの記録を書くコマンド | 記録 | `--root`、なければいまのディレクトリーから探します | `cmd/lacia/init.go`、`cmd/lacia/project.go`、`task.Open` |
-| `lacia agent` | 通知アプリのディレクトリー | `--state` | `disk.OpenNotifierState`（`cmd/lacia/agent.go`） |
+| `lacia agent` | 通知アプリのディレクトリー。LinuxとWindowsでは`~/.lacia/agent/state` | `--state` | `disk.OpenNotifierState`（`cmd/lacia/agent.go`） |
 | `lacia agent` | 記録の読み取り専用のコピー | 通知アプリの設定の`tasks_repo` | `internal/agent/mirror.go` |
 | `lacia codex-probe` | 接続のファイルを置くディレクトリー | `--state` | `cmd/lacia/codex.go` |
 | `lacia shims` | コマンドを置くディレクトリー | 引数 | `disk.OpenShimsDir`（`cmd/lacia/shims.go`） |
@@ -155,7 +159,7 @@ Codexの会話のソケット、Codexに最後の返事を書かせるファイ�
 
 `network.Internet`の通信は、一覧にないホストへは、送る前に失敗します。転送（リダイレクト）の先も同じです。この機械の中（`localhost`と、ループバックのアドレス）は、外ではないので通します。テストは、ここに偽のサービスを置いて試します。
 
-GitHubには、`git`と`curl`が通信します。どちらも、`internal/effect/program`が起動します。Googleの同意の画面（`accounts.google.com`）は、利用者のブラウザーが開きます。Webの画面のサーバーが待ち受けて、届いた要求に答えることは、外への通信には入りません。
+GitHubには、`git`と`curl`が通信します。どちらも、`internal/effect/program`が起動します。リリースの一覧だけは、`internal/effect/network`が`github.com`と`release-assets.githubusercontent.com`から読みます。Googleの同意の画面（`accounts.google.com`）は、利用者のブラウザーが開きます。Webの画面のサーバーが待ち受けて、届いた要求に答えることは、外への通信には入りません。
 
 ### 境界のテスト
 
@@ -187,7 +191,7 @@ GitHubには、`git`と`curl`が通信します。どちらも、`internal/effec
 | コマンド | 役割 |
 | --- | --- |
 | `lacia-browse` | 公開のページを、ブラウザーで開きます（下の節） |
-| `pre-push` | すべてのプッシュを断る、Gitのフックです（[ログインの違うCodexを呼び分ける](logins.md#作業役)） |
+| `pre-push` | すべてのプッシュを断る、Gitのフックです（[ログインの違うCodexとClaudeを呼び分ける](logins.md#作業役)） |
 
 - 依頼を受け付けるサーバーは、起動のときに、これらを`state`のディレクトリーの`bin/`へ書き出して、会話の`PATH`の先頭に足します。
 - サーバーを動かさない環境では、`lacia shims <ディレクトリー>`で書き出せます。
@@ -219,7 +223,7 @@ lacia-browse close
 
 境界は、次のとおりです。
 
-- **使ってよいのは、ログインの要らない、公開のページを読むことです。** ログイン、認証情報や個人の情報の入力、購入、予約、送信には、使いません。これは、いつも守る決まり（`lacia rules`の`core`）の「ブラウザーで公開ページを読む」に書いてある決まりです。手元で起動した会話にも、サーバーが起動する会話にも届きます。
+- **使ってよいのは、ログインの要らない、公開のページを読むことです。** ログイン、認証情報や個人の情報の入力、購入、予約、送信には、使いません。これは、いつも守る決まり（`lacia rules`の`core`）の「ブラウザーで公開ページを調べるとき」に書いてある決まりです。手元で起動した会話にも、サーバーが起動する会話にも届きます。
 - **環境変数を渡しません。** `lacia-browse`は、ブラウザーを起動するときに、環境変数を、`HOME`、`PATH`、`TZ`、`LANG`だけに絞ります。会話の持つ認証の情報が、ブラウザーへ渡らないようにするためです。
 - **ブラウザー自身のサンドボックスを切りません。** 手元では、Chromeを、サンドボックスを有効にしたまま起動します。
 

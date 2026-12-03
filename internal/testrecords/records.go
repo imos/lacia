@@ -3,6 +3,7 @@ package testrecords
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -35,6 +36,10 @@ func Init(t testing.TB, root string) string {
 	write(t, root, filepath.Join(".lacia", "config.json"), data)
 	return root
 }
+
+// CloseLater closes c when the test ends. Windows cannot remove a
+// temporary directory that a store still holds open.
+func CloseLater(t testing.TB, c io.Closer) { t.Cleanup(func() { c.Close() }) }
 
 // write replaces a file in the records at root.
 func write(t testing.TB, root, name string, data []byte) {

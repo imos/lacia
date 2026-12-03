@@ -146,3 +146,78 @@ func testDir(t *testing.T, dir string) *disk.Dir {
 	t.Cleanup(func() { d.Close() })
 	return d
 }
+
+func progressWait(wakeOn string) Wait {
+	w := job(NextCodex)
+	w.Progress = &Progress{Context: "ctx", Namespace: "ns", Name: "deploy/workspace", Dir: "/root/run/notices", WakeOn: wakeOn, Last: "000003.json"}
+	return w
+}
+
+func TestProgressRecordsNoticesInOrderWithoutEndingTheWait(t *testing.T) {
+	s, _ := open(t)
+	w, _, err := s.Add(progressWait(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, recorded, ended, err := s.Progress(w.ID, []Notice{{"000005.json", `{"state":"new_events"}`}, {"000002.json", "old"}, {"000004.json", "ok"}, {".000006.json", "writing"}})
+	if err != nil || ended || got.State != Waiting || len(recorded) != 2 || recorded[0].Name != "000004.json" || recorded[1].Name != "000005.json" {
+		t.Fatalf("wait = %+v, recorded = %v, ended = %v, err = %v", got, recorded, ended, err)
+	}
+	if got.Progress.Last != "000005.json" || got.Progress.Count != 2 || got.Continues() {
+		t.Fatalf("progress = %+v", got.Progress)
+	}
+	// The same notices again are not recorded twice.
+	if _, recorded, _, _ := s.Progress(w.ID, []Notice{{"000005.json", "ok"}}); len(recorded) != 0 {
+		t.Fatalf("recorded again: %v", recorded)
+	}
+}
+
+func TestAProgressNoticeEndsTheWaitOnFailureOrOnTheCondition(t *testing.T) {
+	cases := []struct {
+		name, wakeOn, line, state string
+	}{
+		{"failure", "", "  FAILED: out of memory", Broken},
+		{"condition", `"state":"(stopped|needs_input)"`, `{"state":"needs_input"}`, Noticed},
+	}
+	for _, c := range cases {
+		s, _ := open(t)
+		w, _, _ := s.Add(progressWait(c.wakeOn))
+		got, recorded, ended, err := s.Progress(w.ID, []Notice{{"000004.json", "ok"}, {"000005.json", c.line}, {"000006.json", "later"}})
+		if err != nil || !ended || got.State != c.state || !got.Continues() || len(recorded) != 2 || got.Progress.Last != "000005.json" || got.Detail != "途中の知らせ000005.json: "+c.line {
+			t.Fatalf("%s: wait = %+v, recorded = %v, ended = %v, err = %v", c.name, got, recorded, ended, err)
+		}
+		// A closed wait records nothing more.
+		if _, recorded, _, _ := s.Progress(w.ID, []Notice{{"000006.json", "later"}}); len(recorded) != 0 {
+			t.Fatalf("%s: recorded after the end: %v", c.name, recorded)
+		}
+	}
+}
+
+func TestProgressIsCheckedAndKeptApartFromAPlainWait(t *testing.T) {
+	s, _ := open(t)
+	for i, change := range []func(*Progress){
+		func(p *Progress) { p.WakeOn = "(" },
+		func(p *Progress) { p.Dir = "relative" },
+		func(p *Progress) { p.Name = "a b" },
+		func(p *Progress) { p.Last = "a/b" },
+	} {
+		w := progressWait("")
+		change(w.Progress)
+		if _, _, err := s.Add(w); err == nil {
+			t.Errorf("case %d was accepted", i)
+		}
+	}
+	plain, _, _ := s.Add(job(NextCodex))
+	watched, added, _ := s.Add(progressWait(""))
+	if !added || watched.ID == plain.ID {
+		t.Fatal("a wait with progress was taken for the plain wait on the same job")
+	}
+	limited := watched
+	limited.State, limited.Limited = Finished, time.Now()
+	if limited.Continues() {
+		t.Fatal("a held-back wait still continues")
+	}
+	if names := (Progress{Last: "000002"}).New([]string{"000004", "000001", "000003", "x.tmp", "000005"}, 2); len(names) != 2 || names[0] != "000003" || names[1] != "000004" {
+		t.Fatalf("new = %v", names)
+	}
+}

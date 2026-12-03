@@ -14,6 +14,7 @@ func TestRenderListsClosingBelowReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	asked, _ := store.Create(task.NewTask{Area: "work", Title: "決めてほしいこと", Status: task.Review})
 	finished, _ := store.Create(task.NewTask{Area: "work", Title: "終わったこと", Status: task.Closing})
 	store.Create(task.NewTask{Area: "work", Title: "進めていること", Status: task.Doing})

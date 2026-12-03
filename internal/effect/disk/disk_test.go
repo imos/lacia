@@ -105,14 +105,42 @@ func TestDirStaysInside(t *testing.T) {
 	if _, err := d.ReadFile("escape/secret"); err == nil {
 		t.Error("read a file outside the tools directory through a link")
 	}
-	if info, _ := os.Stat(tools); info.Mode().Perm() != 0o700 {
-		t.Errorf("tools directory mode = %v, want 0700", info.Mode().Perm())
+	if err := checkMode(tools, 0o700); err != nil {
+		t.Errorf("tools directory: %v", err)
+	}
+}
+
+// The kubeconfig of the work cluster is changed only where it already is:
+// a missing ~/.kube is not made.
+func TestOpenWorkKubeConfig(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	if dir, err := OpenWorkKubeConfig(); err == nil {
+		dir.Close()
+		t.Fatal("opened a missing ~/.kube")
+	}
+	if _, err := os.Stat(filepath.Join(home, ".kube")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("~/.kube was made: %v", err)
+	}
+	if err := os.Mkdir(filepath.Join(home, ".kube"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := OpenWorkKubeConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	if dir.Path() != filepath.Join(home, ".kube") {
+		t.Errorf("opened %s", dir.Path())
 	}
 }
 
 func TestInstall(t *testing.T) {
 	home := t.TempDir()
+	// os.UserHomeDir reads USERPROFILE on Windows.
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 
 	if err := InstallLaunchAgent("jp.example.lacia", []byte("<plist/>")); err != nil {
 		t.Fatal(err)
@@ -129,6 +157,29 @@ func TestInstall(t *testing.T) {
 	}
 	if _, err := os.Stat(plist); !os.IsNotExist(err) {
 		t.Errorf("plist remains: %v", err)
+	}
+
+	t.Setenv("XDG_CONFIG_HOME", "")
+	unit := filepath.Join(home, ".config/systemd/user/jp.example.lacia.service")
+	if path, err := SystemdUnitPath("jp.example.lacia"); err != nil || path != unit {
+		t.Errorf("SystemdUnitPath = %q, %v; want %q", path, err, unit)
+	}
+	if err := InstallSystemdUnit("jp.example.lacia", []byte("[Unit]\n")); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, unit); got != "[Unit]\n" {
+		t.Errorf("unit = %q", got)
+	}
+	if err := RemoveSystemdUnit("jp.example.lacia"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(unit); !os.IsNotExist(err) {
+		t.Errorf("unit remains: %v", err)
+	}
+	config := filepath.Join(home, "elsewhere")
+	t.Setenv("XDG_CONFIG_HOME", config)
+	if path, err := SystemdUnitPath("jp.example.lacia"); err != nil || path != filepath.Join(config, "systemd/user/jp.example.lacia.service") {
+		t.Errorf("with XDG_CONFIG_HOME, SystemdUnitPath = %q, %v", path, err)
 	}
 
 	link := filepath.Join(home, ".local/bin/lacia")
@@ -171,8 +222,11 @@ func TestDirOpenAppendAndMkdirAll(t *testing.T) {
 	if err := d.MkdirAll("state/runs"); err != nil {
 		t.Fatal(err)
 	}
-	if info, err := os.Stat(filepath.Join(tools, "state/runs")); err != nil || info.Mode().Perm() != 0o700 {
-		t.Errorf("state/runs = %v, %v; want a directory with mode 0700", info, err)
+	if info, err := os.Stat(filepath.Join(tools, "state/runs")); err != nil || !info.IsDir() {
+		t.Errorf("state/runs = %v, %v; want a directory", info, err)
+	}
+	if err := checkMode(filepath.Join(tools, "state/runs"), 0o700); err != nil {
+		t.Error(err)
 	}
 
 	for _, line := range []string{"a\n", "b\n"} {
@@ -238,8 +292,8 @@ func TestDirModes(t *testing.T) {
 		filepath.Dir(state): 0o700, filepath.Dir(log): 0o700, state: 0o600,
 		filepath.Dir(shared): 0o755, shared: 0o644,
 	} {
-		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != want {
-			t.Errorf("%s: mode %v (%v), want %v", path, info.Mode().Perm(), err, want)
+		if err := checkMode(path, want); err != nil {
+			t.Error(err)
 		}
 	}
 	if entries, _ := os.ReadDir(filepath.Dir(state)); len(entries) != 2 { // a.json and log
@@ -378,8 +432,11 @@ func TestDirMkdirTemp(t *testing.T) {
 		t.Errorf("MkdirTemp = %q and %q, %v", name, other, err)
 	}
 	for _, dir := range []string{"local/rescue", name} {
-		if info, err := d.Lstat(dir); err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
-			t.Errorf("%s: %v, %v; want a directory of 0o700", dir, info, err)
+		if info, err := d.Lstat(dir); err != nil || !info.IsDir() {
+			t.Errorf("%s: %v, %v; want a directory", dir, info, err)
+		}
+		if err := checkMode(filepath.Join(d.Path(), dir), 0o700); err != nil {
+			t.Error(err)
 		}
 	}
 	if err := d.RemoveFile(name); err != nil {

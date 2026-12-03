@@ -22,6 +22,7 @@ func TestScheduleWorkerAPIAndHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	secret := strings.Repeat("k", 40)
 	key := filepath.Join(t.TempDir(), "key")
 	os.WriteFile(key, []byte(secret), 0600)

@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -22,7 +21,7 @@ func checkAgentsCases(t *testing.T, cases []agentsCase) {
 		dir, root := homeEnv(t)
 		bin := filepath.Join(dir, "bin")
 		for _, kind := range strings.Fields(c.installed) {
-			os.Chmod(writeFile(t, filepath.Join(bin, kind), "#!/bin/sh\n"), 0o755)
+			fakeProgram(t, filepath.Join(bin, kind))
 		}
 		t.Setenv("PATH", bin)
 		writeFile(t, filepath.Join(dir, ".lacia", "config", "lacia.conf"), "root = "+root+"\n"+c.machine)
@@ -88,7 +87,7 @@ func TestRecommendationFollowsVersion(t *testing.T) {
 // until it understands.
 func TestChooseAgents(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("HOME", dir)
+	setHome(t, dir)
 	t.Setenv("PATH", dir)
 	ask := func(input string) (string, string) {
 		var out strings.Builder
@@ -104,11 +103,11 @@ func TestChooseAgents(t *testing.T) {
 	}
 	// With one, that one alone, so that installing the other later sends
 	// nothing to another company.
-	os.Chmod(writeFile(t, filepath.Join(dir, "claude"), "#!/bin/sh\n"), 0o755)
+	fakeProgram(t, filepath.Join(dir, "claude"))
 	if agents, out := ask("3\n"); agents != "claude" || out != "" {
 		t.Errorf("with Claude Code alone: %q %q", agents, out)
 	}
-	os.Chmod(writeFile(t, filepath.Join(dir, "codex"), "#!/bin/sh\n"), 0o755)
+	fakeProgram(t, filepath.Join(dir, "codex"))
 	for input, want := range map[string]string{"\n": agentsRecommended, "2\n": "claude", "4\n3\n": "codex", "codex\n": "codex"} {
 		agents, out := ask(input)
 		if agents != want || !strings.Contains(out, "両方を使う（おすすめ）") || strings.Count(out, "番号で答えて") != strings.Count(input, "\n")-1 {

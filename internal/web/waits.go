@@ -27,6 +27,8 @@ type waitIn struct {
 	By        string `json:"by"`   // "2026-11-19 06:00", or a duration such as "6h"
 	Next      string `json:"next"` // a destination, none, or owner: the caller
 	Then      string `json:"then"`
+	// Progress is a directory of notices to record without waking anyone.
+	Progress *wait.Progress `json:"progress,omitempty"`
 }
 
 // parseBy reads a deadline: a duration from now, or a date and time.
@@ -113,7 +115,11 @@ func (s *Server) apiAddWait(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	item, added, err := s.Waits.Add(wait.Wait{TaskID: t.ID, Kind: in.Kind, Context: in.Context, Namespace: in.Namespace, Name: in.Name, Path: in.Path, By: by, Next: next, Then: in.Then, From: actor, FromKey: sess.Key})
+	var progress *wait.Progress
+	if p := in.Progress; p != nil {
+		progress = &wait.Progress{Context: p.Context, Namespace: p.Namespace, Name: p.Name, Dir: p.Dir, WakeOn: p.WakeOn, Last: p.Last}
+	}
+	item, added, err := s.Waits.Add(wait.Wait{TaskID: t.ID, Kind: in.Kind, Context: in.Context, Namespace: in.Namespace, Name: in.Name, Path: in.Path, By: by, Next: next, Then: in.Then, From: actor, FromKey: sess.Key, Progress: progress})
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -124,6 +130,17 @@ func (s *Server) apiAddWait(w http.ResponseWriter, r *http.Request) {
 			entry += "終わったら、" + label + "に続きを頼みます。"
 		} else {
 			entry += "終わったら、このタスクを「確認待ち」へ出します。"
+		}
+		if p := item.Progress; p != nil {
+			entry += "途中の知らせは" + p.Target() + "から読み、履歴に残します。"
+			if p.Last != "" {
+				entry += p.Last + "までは読んだものとします。"
+			}
+			entry += "会話を起こすのは、failで始まる知らせ"
+			if p.WakeOn != "" {
+				entry += "と、" + p.WakeOn + "に当たる知らせ"
+			}
+			entry += "が届いたときです。"
 		}
 		s.Store.Log(t.ID, task.Event{Type: task.EventWait, Wait: item.ID, By: actor, Text: entry})
 		if t.Status != task.Waiting {
@@ -165,6 +182,7 @@ func (s *Server) apiUpdateWait(w http.ResponseWriter, r *http.Request) {
 		Start, Place, Via, Tail string
 		End                     *int
 		Ack, Cancel             bool
+		Progress                []wait.Notice
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
 		writeJSON(w, 400, map[string]string{"error": invalidJSONMessage})
@@ -175,6 +193,34 @@ func (s *Server) apiUpdateWait(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeJSON(w, 404, map[string]string{"error": err.Error()})
 		return
+	}
+	if len(in.Progress) > 0 {
+		for i := range in.Progress {
+			in.Progress[i].Line = summary(in.Progress[i].Line, 300)
+		}
+		var recorded []wait.Notice
+		var ended bool
+		if item, recorded, ended, err = s.Waits.Progress(id, in.Progress); err != nil {
+			writeJSON(w, 500, map[string]string{"error": err.Error()})
+			return
+		}
+		for _, n := range recorded {
+			text := "待ち" + id + "に途中の知らせ" + n.Name + "が届きました。"
+			if n.Line != "" {
+				text += "1行目は「" + n.Line + "」です。"
+			}
+			s.Store.Log(item.TaskID, task.Event{Type: task.EventWait, Wait: id, Text: text})
+		}
+		if len(recorded) > 0 {
+			s.changed()
+		}
+		if ended {
+			s.resolved(item)
+		}
+		if in.Seen == "" {
+			writeJSON(w, 200, item)
+			return
+		}
 	}
 	if in.Seen != "" {
 		switch in.Seen {
@@ -269,6 +315,15 @@ func (s *Server) resolved(item wait.Wait) {
 	if item.State == wait.Cancelled {
 		return
 	}
+	if item.Continues() && s.wakesTooOften(item) {
+		item, _, _ = s.Waits.Update(item.ID, func(w *wait.Wait) bool {
+			if !w.Limited.IsZero() {
+				return false
+			}
+			w.Limited = s.Now()
+			return true
+		})
+	}
 	if item.Continues() {
 		s.ensureHandover(item)
 		return
@@ -277,6 +332,9 @@ func (s *Server) resolved(item wait.Wait) {
 		return
 	}
 	why := fmt.Sprintf("待ち%sの対象は%sです。%s", item.ID, item.Target(), s.waitOutcome(item))
+	if !item.Limited.IsZero() {
+		why = fmt.Sprintf("このタスクの待ちの続きとして、この%d分のあいだに%d回、会話を起こしました。同じ知らせで会話を起こし続けないよう、待ち%sの続きは起こさずに、確認待ちにしました。待ち方を見直してください（途中の知らせは、lacia wait add --progressで履歴に残せます）。\n", int(wait.WakeWindow/time.Minute), wait.WakeLimit, item.ID) + why
+	}
 	if item.Then != "" {
 		why += "\n終わったらすること\n" + item.Then
 	}
@@ -293,6 +351,25 @@ func (s *Server) resolved(item wait.Wait) {
 	})
 	s.changed()
 }
+
+// wakesTooOften reports whether the waits of the task have already started
+// WakeLimit continuations within WakeWindow. A wait whose continuation
+// exists already is never held back, so a restart repeats nothing.
+func (s *Server) wakesTooOften(item wait.Wait) bool {
+	if s.Handovers == nil || item.HandoverID != "" {
+		return false
+	}
+	own := "H" + strings.TrimPrefix(item.ID, "W")
+	if _, err := s.Handovers.Get(own); err == nil {
+		return false
+	}
+	since := s.Now().Add(-wait.WakeWindow)
+	started := s.Handovers.List(func(h handover.Handover) bool {
+		return h.TaskID == item.TaskID && h.WaitID != "" && h.Created.After(since)
+	})
+	return len(started) >= wait.WakeLimit
+}
+
 func (s *Server) TickWaits() {
 	if s.Waits != nil {
 		s.Waits.Expire()

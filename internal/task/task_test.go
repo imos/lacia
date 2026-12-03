@@ -1,12 +1,13 @@
 package task
 
 import (
-	"github.com/imos/lacia-system/internal/testrecords"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/imos/lacia-system/internal/testrecords"
 )
 
 func TestDocRoundTrip(t *testing.T) {
@@ -58,6 +59,7 @@ func newStore(t *testing.T) *Store {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, s)
 	s.now = func() time.Time { return time.Date(2026, 11, 12, 1, 30, 0, 0, time.UTC) } // 10:30 JST
 	return s
 }
@@ -90,6 +92,7 @@ func TestCreateAllocatesSequentialIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, again)
 	again.now = s.now
 	c, err := again.Create(NewTask{Area: "work", Title: "三つ目"})
 	if err != nil || c.ID != "T1003" {

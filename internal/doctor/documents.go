@@ -20,6 +20,7 @@ func checkDocuments(r *Report, root string, cfg task.Config, jobs []schedule.Job
 			return
 		}
 		rel, _ := filepath.Rel(root, path)
+		rel = filepath.ToSlash(rel)
 		if kind == "task" {
 			doc, err := task.ParseDoc(string(data))
 			if err != nil {
@@ -47,6 +48,7 @@ func checkDocuments(r *Report, root string, cfg task.Config, jobs []schedule.Job
 	}
 	store, err := task.Open(root)
 	if err == nil {
+		defer store.Close()
 		for _, t := range store.List() {
 			if !t.Status.Closed() {
 				check("task", filepath.Join(root, t.Dir, "task.md"))

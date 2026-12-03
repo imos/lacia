@@ -2,19 +2,19 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
-	"regexp"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/imos/lacia-system/internal/agentcli"
 	"github.com/imos/lacia-system/internal/effect/program"
 	"github.com/imos/lacia-system/internal/home"
+	"github.com/imos/lacia-system/internal/platform"
 	"github.com/imos/lacia-system/internal/web"
 )
 
@@ -40,19 +40,26 @@ func machineIssues(ctx context.Context, c *serveConfig, terminal bool) []web.Mac
 		add("端末の設定を、以前のバージョンの置き場所から読んでいます。", strings.Join(moves, "\n"), "moves")
 	}
 	path := os.Getenv("PATH")
-	if terminal && runtime.GOOS == "darwin" {
-		if registered := registeredPath(); registered != "" {
-			path = registered
+	var service platform.ServiceStatus
+	serviceErr := errors.ErrUnsupported
+	if terminal {
+		service, serviceErr = osPlatform.Service.Status(ctx, serveLabel())
+		if service.Path != "" {
+			path = service.Path
 		}
 	}
 	agents := 0
-	for _, kind := range []string{"codex", "claude"} {
+	for _, kind := range []string{agentcli.Codex, agentcli.Claude} {
 		fields := strings.Fields(*c.str(kind))
 		if len(fields) == 0 {
 			continue
 		}
 		agents++
-		if !findIn(fields[0], path) {
+		find := program.Codex
+		if kind == agentcli.Claude {
+			find = program.ClaudeCode
+		}
+		if _, err := find(fields[0]).FindIn(path); err != nil {
 			add(fmt.Sprintf("常駐のサーバーから、%s（%s）が見つかりません。依頼を受け付けられません。", kind, fields[0]), "lacia setup\n（いまのターミナルのPATHで、常駐の定義を書き直します）", "agents")
 		}
 	}
@@ -67,9 +74,9 @@ func machineIssues(ctx context.Context, c *serveConfig, terminal bool) []web.Mac
 		return issues
 	}
 	if _, err := program.Lacia("lacia").Find(); err != nil {
-		add("laciaが、シェルのPATHにありません。", pathLine+"\n（そのあと、ターミナルを開き直します）", "path")
+		add("laciaが、シェルのPATHにありません。", platform.CommandAdvice(commandDir())+"\n（そのあと、ターミナルを開き直します）", "path")
 	}
-	if runtime.GOOS == "darwin" && !loaded(ctx, serveLabel()) {
+	if serviceErr == nil && !service.Enabled && !service.Running {
 		add("ログインのときにサーバーを起動する登録が、ありません。", "lacia setup", "server")
 	} else if !serving(c) {
 		add("サーバーが応えません。", "ログ（"+serveLog()+"）を見てください。直したら、lacia setup", "server")
@@ -102,37 +109,6 @@ func guide(section string) string {
 		return ""
 	}
 	return installGuide + "#" + guideSections[section]
-}
-
-var registeredPathPattern = regexp.MustCompile(`<key>PATH</key><string>([^<]*)</string>`)
-
-// registeredPath is the PATH the definition of the server gives it.
-func registeredPath() string {
-	data, err := os.ReadFile(launchAgentPath(serveLabel()))
-	if err != nil {
-		return ""
-	}
-	if m := registeredPathPattern.FindSubmatch(data); m != nil {
-		return strings.ReplaceAll(strings.ReplaceAll(string(m[1]), "&amp;", "&"), "&lt;", "<")
-	}
-	return ""
-}
-
-func findIn(command, path string) bool {
-	if strings.Contains(command, "/") {
-		return executable(command)
-	}
-	for _, dir := range filepath.SplitList(path) {
-		if dir != "" && executable(filepath.Join(dir, command)) {
-			return true
-		}
-	}
-	return false
-}
-
-func executable(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && !info.IsDir() && info.Mode()&0o111 != 0
 }
 
 func serving(c *serveConfig) bool {

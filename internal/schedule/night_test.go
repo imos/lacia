@@ -1,6 +1,7 @@
 package schedule
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -20,7 +21,7 @@ func TestNightDefinitionUsesOnlyItsSystemOverride(t *testing.T) {
 	if !d.Enabled || d.Daily != "03:30" || d.Local != "" || len(Load(root)) != 0 {
 		t.Fatalf("old example: %+v", d.Job)
 	}
-	if got, err := task.RoutineDir(root, task.NightRoutineID); err != nil || !strings.HasSuffix(got, "areas/system/routines/S0001") {
+	if got, err := task.RoutineDir(root, task.NightRoutineID); err != nil || !strings.HasSuffix(got, filepath.FromSlash("areas/system/routines/S0001")) {
 		t.Fatalf("history directory = %q, %v", got, err)
 	}
 	if notes := Notes(root); len(notes) != 3 || notes[2].Key() != "shadowed:S0001" {

@@ -1,13 +1,31 @@
 package self
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/imos/lacia-system/internal/fakecmd"
 )
+
+// fakes are the programs the test binary stands in for, by the name it is
+// started as.
+var fakes = map[string]func(){"claude": fakeClaude}
+
+func TestMain(m *testing.M) {
+	if fake := fakes[fakecmd.Name()]; fake != nil {
+		fake()
+		return
+	}
+	os.Exit(m.Run())
+}
 
 // TestClaudeLive runs one real night through Claude Code. It needs a login
 // and takes minutes, so it only runs when asked:
@@ -66,24 +84,10 @@ func TestTidyLive(t *testing.T) {
 
 func TestClaudeStreamKeepsTurnsInOneProcessAndRestartsAfterFailure(t *testing.T) {
 	root := t.TempDir()
-	launcher := filepath.Join(t.TempDir(), "claude")
 	capture := filepath.Join(t.TempDir(), "arguments")
 	t.Setenv("LACIA_SELF_TEST_ARGUMENTS", capture)
-	script := `#!/bin/sh
-printf '%s\n' "$PWD" "$@" "${CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS:-}" > "$LACIA_SELF_TEST_ARGUMENTS"
-n=0
-while IFS= read -r input; do
-	n=$((n + 1))
-	case "$input" in
-		*model-error*) printf 'dependency failed\n' >&2; exit 1 ;;
-	esac
-	printf '{"type":"assistant","message":{}}\n'
-	printf '{"type":"result","subtype":"success","result":"%s:%s"}\n' "$$" "$n"
-done
-`
-	if err := os.WriteFile(launcher, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	t.Setenv("LACIA_SELF_FAKE_CLAUDE", "stream")
+	launcher := fakecmd.Install(t, t.TempDir(), "claude")
 	ctx := context.Background()
 	think, closeSession, _ := Claude(launcher, "test-model", root, true, filepath.Join(root, "private-state"))(ctx)
 	defer closeSession()
@@ -121,22 +125,8 @@ done
 
 func TestClaudeStreamUsesEmptyWorkingDirectoryWithoutRecordAccess(t *testing.T) {
 	root := t.TempDir()
-	launcher := filepath.Join(t.TempDir(), "claude")
-	script := `#!/bin/sh
-if [ "$PWD" = "$LACIA_SELF_TEST_REPO" ]; then exit 1; fi
-while [ "$#" -gt 0 ]; do
-	case "$1" in
-		--tools) shift; if [ -n "$1" ]; then exit 1; fi ;;
-	esac
-	shift
-done
-if [ -n "$(ls -A)" ]; then exit 1; fi
-IFS= read -r input
-printf '{"type":"result","subtype":"success","result":"%s"}\n' "$PWD"
-`
-	if err := os.WriteFile(launcher, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	t.Setenv("LACIA_SELF_FAKE_CLAUDE", "empty")
+	launcher := fakecmd.Install(t, t.TempDir(), "claude")
 	t.Setenv("LACIA_SELF_TEST_REPO", root)
 	ctx := context.Background()
 	think, closeSession, _ := Claude(launcher, "test-model", root, false)(ctx)
@@ -147,5 +137,35 @@ printf '{"type":"result","subtype":"success","result":"%s"}\n' "$PWD"
 	}
 	if _, err := os.Stat(temporary); !os.IsNotExist(err) {
 		t.Fatalf("temporary working directory survived the run: %v", err)
+	}
+}
+
+// fakeClaude stands in for claude, as LACIA_SELF_FAKE_CLAUDE says. A
+// "stream" keeps its directory, arguments and one setting in
+// LACIA_SELF_TEST_ARGUMENTS, and answers each line with the process and
+// the turn. An "empty" one answers with its directory, and fails unless
+// that is empty, is not LACIA_SELF_TEST_REPO and no tools were given.
+func fakeClaude() {
+	wd, _ := os.Getwd()
+	in := bufio.NewScanner(os.Stdin)
+	if os.Getenv("LACIA_SELF_FAKE_CLAUDE") == "empty" {
+		tools := slices.Index(os.Args, "--tools")
+		entries, _ := os.ReadDir(".")
+		if wd == os.Getenv("LACIA_SELF_TEST_REPO") || tools > 0 && tools+1 < len(os.Args) && os.Args[tools+1] != "" || len(entries) > 0 || !in.Scan() {
+			os.Exit(1)
+		}
+		result, _ := json.Marshal(wd)
+		fmt.Printf(`{"type":"result","subtype":"success","result":%s}`+"\n", result)
+		return
+	}
+	lines := append(append([]string{wd}, os.Args[1:]...), os.Getenv("CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS"))
+	os.WriteFile(os.Getenv("LACIA_SELF_TEST_ARGUMENTS"), []byte(strings.Join(lines, "\n")+"\n"), 0o600)
+	for n := 1; in.Scan(); n++ {
+		if strings.Contains(in.Text(), "model-error") {
+			fmt.Fprintln(os.Stderr, "dependency failed")
+			os.Exit(1)
+		}
+		fmt.Println(`{"type":"assistant","message":{}}`)
+		fmt.Printf(`{"type":"result","subtype":"success","result":"%d:%d"}`+"\n", os.Getpid(), n)
 	}
 }

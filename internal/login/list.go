@@ -4,11 +4,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/imos/lacia-system/internal/home"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
+
+	"github.com/imos/lacia-system/internal/agentcli"
+	"github.com/imos/lacia-system/internal/home"
 )
 
 // The list of a machine says how each login is started: by a command of
@@ -37,6 +40,13 @@ type List struct {
 	// Schedule optionally selects a login by agent kind and conversation.
 	Schedule          map[string]ScheduleLogins   `json:"schedule,omitempty"`
 	ExecutionProfiles map[string]ExecutionProfile `json:"execution_profiles,omitempty"`
+	// Profiles are named by their kind ("claude-enterprise"), and
+	// DefaultProfile names the one each kind starts with.
+	Profiles       map[string]ProfileEntry `json:"profiles,omitempty"`
+	DefaultProfile map[string]string       `json:"default_profile,omitempty"`
+	// Versions pins a series to a version for every profile, such as
+	// "fable": "5.1"; the choice is one of taste, not of billing.
+	Versions map[string]string `json:"versions,omitempty"`
 }
 
 // ExecutionProfile is registered on the executing machine, never supplied by a job.
@@ -112,7 +122,7 @@ func LoadList(path string) (*List, error) {
 		return nil, fmt.Errorf("%s: defaultの「%s」が、loginsにありません", path, list.Default)
 	}
 	for kind, selection := range list.Schedule {
-		if kind != "codex" && kind != "claude" {
+		if !agentcli.Kind(kind).Known() {
 			return nil, fmt.Errorf("%s: scheduleの種類はcodexかclaudeで書いてください", path)
 		}
 		for _, name := range []string{selection.Main, selection.Side} {
@@ -124,19 +134,22 @@ func LoadList(path string) (*List, error) {
 		}
 	}
 	for name, profile := range list.ExecutionProfiles {
-		if !ValidExecutionProfile(name) || (profile.Kind != "codex" && profile.Kind != "claude") {
+		if !ValidExecutionProfile(name) || !agentcli.Kind(profile.Kind).Known() {
 			return nil, fmt.Errorf("%s: 実行プロファイルの名前か種類が正しくありません", path)
 		}
 		if _, _, err := list.ExecutionCommand(name, profile.Kind, false); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
 	}
+	if err := list.validateProfiles(path); err != nil {
+		return nil, err
+	}
 	return list, nil
 }
 
 // ScheduleCommand selects the configured login without guessing between accounts.
 func (l *List) ScheduleCommand(kind string, side bool) (name string, command []string, err error) {
-	if kind != "codex" && kind != "claude" {
+	if !agentcli.Kind(kind).Known() {
 		return "", nil, fmt.Errorf("予約の実行にはcodexかclaudeを指定してください")
 	}
 	if selection := l.Schedule[kind]; side {
@@ -218,7 +231,7 @@ func (l *List) Command(name, kind string) ([]string, error) {
 		return nil, fmt.Errorf("ログイン「%s」は、登録されていません（登録済みのログイン: %s）", name, strings.Join(l.Names(), "、"))
 	}
 	command := entry.Codex
-	if kind == "claude" {
+	if kind == agentcli.Claude {
 		command = entry.Claude
 	}
 	if len(command) == 0 {
@@ -233,4 +246,43 @@ func (l *List) Title(name string) string {
 		return label
 	}
 	return name
+}
+
+// CurrentCodex finds how the Codex running this command was started, so
+// queue goes to that account rather than a different one.
+func (l *List) CurrentCodex(name, home string) []string {
+	if command, err := l.Command(name, agentcli.Codex); name != "" && err == nil {
+		return command
+	}
+	for _, entry := range l.Logins {
+		if home != "" && entry.CodexHome != "" && len(entry.Codex) > 0 && filepath.Clean(agentcli.CodexHome(entry.CodexHome, os.Getenv)) == filepath.Clean(home) {
+			return entry.Codex
+		}
+	}
+	if _, command, err := l.DefaultCommand(agentcli.Codex); err == nil {
+		return command
+	}
+	return []string{agentcli.Codex}
+}
+
+// DeviceLogins lists the accounts a device continuation can use.
+func (l *List) DeviceLogins() map[agentcli.Kind][]agentcli.Login {
+	logins := make(map[agentcli.Kind][]agentcli.Login, 2)
+	for _, p := range l.ProfilesOf(agentcli.Codex) {
+		// The agent runs the command for a new conversation and for
+		// handing a message to a running one, so the settings directory
+		// goes in front of it.
+		command := p.Command
+		if env := p.Env(os.Getenv); env != nil {
+			command = slices.Concat([]string{"/usr/bin/env"}, env, p.Command)
+		}
+		logins[agentcli.Codex] = append(logins[agentcli.Codex], agentcli.Login{Name: p.LoginName(), Label: p.Label, Command: command, Home: p.ConfigDir, Unattended: p.Unattended, Metered: p.Metered()})
+	}
+	if len(logins[agentcli.Codex]) == 0 {
+		logins[agentcli.Codex] = []agentcli.Login{{Command: []string{agentcli.Codex}}}
+	}
+	if _, command, err := l.DefaultCommand(agentcli.Claude); err == nil {
+		logins[agentcli.Claude] = []agentcli.Login{{Command: command}}
+	}
+	return logins
 }

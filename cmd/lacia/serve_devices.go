@@ -35,7 +35,7 @@ func noticeDeviceResult(queue *request.Queue, e schedule.Execution) {
 func deviceNotice(e schedule.Execution) string {
 	head := fmt.Sprintf("チャットの依頼%sから%sに頼んだこと（%s）について、", e.Request, e.To, e.ID)
 	switch {
-	case e.Status == schedule.Missed:
+	case e.Status == schedule.Missed || e.Status == schedule.Skipped:
 		return head + "端末では始まりませんでした。" + e.Result.Error + "チャットで、始まらなかったことを伝えてください。まだ必要かどうかは、うかがってください。"
 	case e.Status == schedule.Unknown:
 		return head + "結果が分かりません。" + e.Result.Error + "自動ではやり直しません。頼み直さずに、結果が分からないことをチャットで伝えてください。"

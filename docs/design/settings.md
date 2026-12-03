@@ -107,10 +107,11 @@ inbox = true
 | `agents` | なし（codex、claude、self-agentの設定のとおり） | 端末 | 会話と夜の処理に使う道具の選び方です。lacia setupが書きます。recommended（おすすめ）では、そのバージョンのおすすめの割り当てに従います。いまのバージョンでは、会話をCodex、夜の処理をClaude Codeで動かし、入っていないほうの分は、入っているほうで動かします。claudeかcodexにすると、会話も夜の処理も、そちらだけで動かします。codexかclaudeの行があれば会話はそちらに、self-agentの行があれば夜の処理はそちらに従います |
 | `codex` | なし | 端末 | Codexを起動するコマンドです（例: codex-work）。指定すると、依頼を受け付けます |
 | `codex-sandbox` | なし | 端末 | Codexのサンドボックスの設定です（例: danger-full-access） |
-| `codex-model` | Codexの設定のまま | 端末 | Codexに使わせるモデルです。別のログインで起動するCodex（lacia codex-login）にも、同じモデルを渡します |
-| `codex-effort` | Codexの設定のまま | 端末 | Codexの推論の強さです（例: medium） |
+| `codex-model` | Codexの設定のまま | 端末 | Codexのモデルです。親/子と書くと分けられます。別のログインで起動するCodex（lacia codex-login）には親のモデルを渡します |
+| `codex-effort` | Codexの設定のまま | 端末 | Codexの推論の強さです（例: medium、親/子ならlow/medium） |
 | `claude` | なし | 端末 | Claude Codeを起動するコマンドです（例: claude）。指定すると、依頼を受け付けます。codexと一緒にも指定できます |
-| `claude-model` | Claude Codeのデフォルト | 端末 | Claude Codeに使わせるモデルです |
+| `claude-model` | Claude Codeのデフォルト | 端末 | Claude Codeのモデルです。親/子と書くと分けられます |
+| `claude-effort` | Claude Codeのデフォルト | 端末 | Claude Codeの推論の強さです（例: medium、親/子ならlow/medium） |
 | `claude-permission` | acceptEdits | 端末 | Claude Codeの権限のモードです。デフォルトのacceptEditsでは、追加の許可がなくてもファイルを編集でき、シェルではlaciaコマンドが使えます |
 | `default-kind` | Codexがあればcodex | 端末 | 種類を省いた依頼や予約を渡す会話です。codexかclaudeを指定します |
 | `places` | なし | 端末 | 別の端末で動かす場所と、その端末の登録名、デフォルトの種類、秘密のファイルを、JSONで指定します |

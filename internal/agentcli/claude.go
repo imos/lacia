@@ -249,3 +249,24 @@ func ClaudeWithMemory(env []string, enabled bool) []string {
 	}
 	return append(env, disableAutoMemory+"1")
 }
+
+// ClaudeWithSubagentDefaults replaces only the defaults chosen by Lacia,
+// leaving the environment of a parent or another login untouched.
+func ClaudeWithSubagentDefaults(env []string, model, effort string) []string {
+	if model == "" && effort == "" {
+		return env
+	}
+	env = slices.Clone(env)
+	for _, setting := range []struct{ key, value string }{
+		{"CLAUDE_CODE_SUBAGENT_MODEL=", model},
+		{"CLAUDE_CODE_SUBAGENT_EFFORT=", effort},
+	} {
+		if setting.value != "" {
+			env = slices.DeleteFunc(env, func(entry string) bool {
+				return strings.HasPrefix(entry, setting.key)
+			})
+			env = append(env, setting.key+setting.value)
+		}
+	}
+	return env
+}

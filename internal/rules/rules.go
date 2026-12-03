@@ -232,6 +232,9 @@ func List(root, owner string) []Doc {
 			}
 		}
 	}
+	for _, name := range docs.OrganizationRules(root) {
+		names[name] = true
+	}
 	delete(names, Local)
 	keepsTasks := KeepsTasks(root)
 	var list []Doc

@@ -45,7 +45,7 @@ func (s *serveRun) tellRoutineChanges(now time.Time) error {
 		}
 	}
 	var changed []string
-	for _, id := range builtin.IDs() {
+	for _, id := range builtin.IDsForRecords(s.dir) {
 		text := builtin.Text(id)
 		if before := state.Definitions[id]; before != "" && before != text {
 			if d, ok := schedule.Define(s.dir, id, s.store.Location()); ok && d.Local != "" && d.Layered() {

@@ -41,8 +41,8 @@ func LintContent(body string) []Warning {
 		out = append(out, Warning{0, "「ひとことで」が3文を超えています。詳しい内容は「いまの状況」へ移してください。"})
 	}
 	reason := strings.Join(proseLines(Section(body, "このタスクを作ったわけ")), "\n")
-	if strings.Count(reason, "。")+strings.Count(reason, "！")+strings.Count(reason, "？") > 3 {
-		out = append(out, Warning{0, "「このタスクを作ったわけ」が3文を超えています。きっかけと解決したい困りごとを1〜3文で書き、細かな前提は notes.md に、経過は履歴へ移してください。"})
+	if strings.Count(reason, "。")+strings.Count(reason, "！")+strings.Count(reason, "？") > 5 {
+		out = append(out, Warning{0, "「このタスクを作ったわけ」が5文を超えています。きっかけと解決したい困りごとを1〜5文で書き、細かな前提は notes.md に、経過は履歴へ移してください。"})
 	}
 	next := strings.TrimSpace(Section(body, "次にすること"))
 	first, _, _ := strings.Cut(next, "\n\n")

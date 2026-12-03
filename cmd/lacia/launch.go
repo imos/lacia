@@ -88,14 +88,14 @@ func parseLaunchOptions(name string, args []string) (launchOptions, error) {
 			continue
 		}
 		if value, ok, err := optionValue(args, "--model"); ok || err != nil {
-			if err != nil {
+			if err != nil || value == "" {
 				return launchOptions{}, fmt.Errorf("--modelのあとに、モデルかシリーズの名前を書いてください")
 			}
 			options.model, args = value, skipOption(args)
 			continue
 		}
 		if value, ok, err := optionValue(args, "--effort"); ok || err != nil {
-			if err != nil {
+			if err != nil || value == "" {
 				return launchOptions{}, fmt.Errorf("--effortのあとに、エフォートを書いてください")
 			}
 			options.effort, args = value, skipOption(args)
@@ -235,7 +235,7 @@ func runLaunch(kind, name string, rest []string) error {
 		env = append(env, "LACIA_BIN="+self, "PATH="+filepath.Dir(self)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	}
 	args, env := cli.Launch(agentcli.LaunchSpec{
-		Prefix: slices.Concat(profile.Command[1:], modelArgs(kind, choice)), Args: rest, Env: env, Prompt: prompt,
+		Prefix: slices.Concat(profile.Command[1:], modelArgs(kind, choice)), Args: rest, Env: modelEnv(kind, choice, env), Prompt: prompt,
 		Root: root, Dir: dir, Self: self, Home: profile.ConfigDir,
 		Memory: options.memory, Yolo: yolo,
 	})

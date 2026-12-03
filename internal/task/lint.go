@@ -77,6 +77,7 @@ func TitleAdvice(title string) string {
 // docs/design/writing.md that can be checked mechanically.
 func Lint(body string) []Warning {
 	out := LintContent(body)
+	out = append(out, materialListWarnings(body)...)
 	lines := strings.Split(strings.TrimRight(body, "\n"), "\n")
 	out = append(out, bodyWarnings(body)...)
 	fenced := false

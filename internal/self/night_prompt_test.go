@@ -67,9 +67,9 @@ func TestNightPromptTellsTheSizeAndLeavesTheShorteningAsItIs(t *testing.T) {
 	k := keeper(t)
 	got := k.prompt(k.now(), first, nil, nil, "", false, "")
 	for _, want := range []string{
-		"長さの目安は、日付を除いて、全体で8,000字、「わたし自身」の節で4,000字です。全体が10,000字、「わたし自身」の節が5,000字を超えた案は、採用できません。",
-		fmt.Sprintf("- いまの「わたしのこと」は、日付を除いて%d字です。目安の8,000字まで、あと%s字です。\n", utf8.RuneCountInString(strings.TrimSpace(first)), grouped(8000-utf8.RuneCountInString(strings.TrimSpace(first)))),
-		"- そのうち「わたし自身」の節は、日付を除いて21字です。目安の4,000字まで、あと3,979字です。\n",
+		"長さの目安は、日付と日数を除いて、全体で8,000字、「わたし自身」の節で4,000字です。全体が10,000字、「わたし自身」の節が5,000字を超えた案は、採用できません。",
+		fmt.Sprintf("- いまの「わたしのこと」は、日付と日数を除いて%d字です。目安の8,000字まで、あと%s字です。\n", utf8.RuneCountInString(strings.TrimSpace(first)), grouped(8000-utf8.RuneCountInString(strings.TrimSpace(first)))),
+		"- そのうち「わたし自身」の節は、日付と日数を除いて21字です。目安の4,000字まで、あと3,979字です。\n",
 		"そこで短くなった項目、1つになった項目、省かれた項目を、元の形に戻しません。字数を減らすために、いまある項目を書き換える必要もありません。新しく気づいたことは、見送らずに書き足します。書き直したあとに目安を超えていても、採用します。",
 		// The length an item is asked to stay within is the one over which it is summed up.
 		"- 1項目は、250字までを目安にします。すでにある項目に書き足すときは、書き足したあとの本文が250字に収まるようにします。",
@@ -90,8 +90,8 @@ func TestNightPromptTellsTheSizeAndLeavesTheShorteningAsItIs(t *testing.T) {
 	n := utf8.RuneCountInString(strings.TrimSpace(doc(4871, 2000)))
 	got = k.prompt(k.now(), long, nil, nil, "", false, "")
 	for _, want := range []string{
-		fmt.Sprintf("- いまの「わたしのこと」は、日付を除いて%s字です。目安の8,000字まで、あと%s字です。\n", grouped(n), grouped(8000-n)),
-		"- そのうち「わたし自身」の節は、日付を除いて4,873字です。目安の4,000字を873字超えています。\n- 目安を超えている分は、",
+		fmt.Sprintf("- いまの「わたしのこと」は、日付と日数を除いて%s字です。目安の8,000字まで、あと%s字です。\n", grouped(n), grouped(8000-n)),
+		"- そのうち「わたし自身」の節は、日付と日数を除いて4,873字です。目安の4,000字を873字超えています。\n- 目安を超えている分は、",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the prompt lacks %q", want)
@@ -104,7 +104,7 @@ func TestNightPromptTellsTheSizeAndLeavesTheShorteningAsItIs(t *testing.T) {
 		t.Errorf("the prompt lacks %q, or still asks to take it out", want)
 	}
 	// The first night has nothing to measure.
-	if got = k.prompt(k.now(), "", nil, nil, "", false, ""); strings.Contains(got, "日付を除いて0字") || strings.Contains(got, "{{SIZE}}") {
+	if got = k.prompt(k.now(), "", nil, nil, "", false, ""); strings.Contains(got, "日付と日数を除いて0字") || strings.Contains(got, "{{SIZE}}") {
 		t.Error("the first night was told a size")
 	}
 }

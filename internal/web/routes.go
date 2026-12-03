@@ -139,7 +139,6 @@ func (s *Server) routeTaskPages(mux *http.ServeMux) {
 	mux.HandleFunc("GET /tasks", s.tasks)
 	mux.HandleFunc("GET /tasks/{id}", s.task)
 	mux.HandleFunc("POST /tasks/{id}/status", s.setStatus)
-	mux.HandleFunc("POST /tasks/{id}/upload", s.upload)
 	mux.HandleFunc("POST /tasks/{id}/stored", s.changeStored)
 	mux.HandleFunc("POST /tasks/{id}/unkeep", s.unkeep)
 	mux.HandleFunc("GET /projects", s.projects)
@@ -250,6 +249,7 @@ func (s *Server) routeConversations(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+ChatFeedPath, s.withChat(s.chatFeed))
 	mux.HandleFunc("GET /api/chat", s.apiChat)
 	mux.HandleFunc("POST /api/chat/tells", s.apiTellDevice)
+	mux.HandleFunc("POST /api/chat/tells/{action}", s.apiReservedTell)
 	mux.HandleFunc("GET /who", s.who)
 	mux.HandleFunc("GET /api/sessions", s.apiSessions)
 	mux.HandleFunc("POST /api/sessions/moved", s.apiSessionMoved)
@@ -272,7 +272,6 @@ func (s *Server) routeConversations(mux *http.ServeMux) {
 func (s *Server) routeSelf(mux *http.ServeMux) {
 	mux.HandleFunc("GET /self", s.withSelf(s.selfPage))
 	mux.HandleFunc("GET /self/rejected/{day}", s.selfDraft)
-	mux.HandleFunc("POST /self/comments", s.withSelf(s.selfComment))
 	mux.HandleFunc("GET /api/self", s.withSelfAPI(s.apiSelf))
 	mux.HandleFunc("GET /api/self/tidy/{day}", s.apiSelfTidy)
 	mux.HandleFunc("POST /api/self/notes", s.withSelfAPI(s.apiSelfNote))

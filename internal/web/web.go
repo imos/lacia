@@ -74,8 +74,9 @@ type Server struct {
 	Now  func() time.Time // replaceable in tests
 	// Requests is the queue of messages for Codex. Nil hides the request
 	// forms: the pages then only show and change tasks.
-	Requests *request.Queue
-	acceptMu sync.Mutex
+	Requests    *request.Queue
+	ChildNotice func(parentID, threadID string) (string, bool)
+	acceptMu    sync.Mutex
 	// Calendars enables the settings page for the direct calendar connection.
 	Calendars *Calendars
 	// Schedules returns the scheduled jobs and when each last ran.

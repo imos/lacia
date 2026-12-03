@@ -212,3 +212,43 @@ func TestFixIsTheSectionOfTheNotes(t *testing.T) {
 		t.Errorf("rules for fixing without a fix:\n%s", text)
 	}
 }
+
+// A build from a clone is told of what it has not of the branch the clone
+// follows and of the releases, on the days a release would be, under a key
+// of its own, and with nothing to replace.
+func TestDevelopmentTellsWhatTheBuildHasNot(t *testing.T) {
+	installed := at(t, "Asia/Tokyo", "2026-12-02 17:30")
+	has := func(versions ...string) func(string) bool {
+		return func(v string) bool { return strings.Contains(strings.Join(versions, " "), v) }
+	}
+	n := Development("abcdef012345", "origin/main", 0, listed, has("v0.1.10", "v0.1.9", "v0.1.3"), installed, at(t, "Asia/Tokyo", "2026-12-20 17:00"))
+	if n.Needed() || n.Key() != "upstream" || !strings.Contains(n.Summary(), "まだ入っていないものはありません") {
+		t.Errorf("nothing new: %+v %s", n, n.Summary())
+	}
+	n = Development("abcdef012345", "origin/main", 12, listed, has("v0.1.9", "v0.1.3"), installed, at(t, "Asia/Tokyo", "2026-12-10 17:00"))
+	if n.Needed() || !strings.Contains(n.Summary(), "取り込み元（origin/main）のコミットが12件と、リリースv0.1.10があります。前回の更新から13日たっていない") {
+		t.Errorf("before 13 days: %s", n.Summary())
+	}
+	n = Development("abcdef012345", "origin/main", 12, listed, has("v0.1.9", "v0.1.3"), installed, at(t, "Asia/Tokyo", "2026-12-16 17:00"))
+	text := n.Text()
+	if !n.Needed() || n.Revision() != "period:2026-12-15" || !strings.HasPrefix(text, "開発版なので、入れ替えはしません。upstreamに") || !strings.Contains(text, "コミットが12件と、リリースv0.1.10です") || utf8.RuneCountInString(text) > 140 {
+		t.Errorf("after 13 days: %s %s", n.Revision(), text)
+	}
+	// A release marked for security is told at once.
+	n = Development("abcdef012345", "", 0, listed, has("v0.1.3"), installed, at(t, "Asia/Tokyo", "2026-12-03 17:00"))
+	if !n.Needed() || n.Revision() != "security:v0.1.9" || !strings.Contains(n.Text(), "リリースv0.1.10など2件") || !strings.Contains(n.Text(), "セキュリティ上大きな変化") {
+		t.Errorf("security: %s %s", n.Revision(), n.Text())
+	}
+	explained := n.Explain(at(t, "Asia/Tokyo", "2026-12-03 18:00"))
+	for _, want := range []string{"開発版（コミットabcdef012345", "追っているブランチがないので", "v0.1.10、v0.1.9が、まだ入っていません", "> 認証を直しました。", "## 開発版での扱い"} {
+		if !strings.Contains(explained, want) {
+			t.Errorf("missing %q in:\n%s", want, explained)
+		}
+	}
+	if strings.Contains(explained, "## 持ち主への伝え方") || strings.Contains(explained, "## どの更新にも共通のこと") {
+		t.Errorf("tells how to update a release:\n%s", explained)
+	}
+	if release := Check("v0.1.3", listed, installed, at(t, "Asia/Tokyo", "2026-12-16 17:00")); release.Key() != "update" {
+		t.Errorf("a release: %s", release.Key())
+	}
+}

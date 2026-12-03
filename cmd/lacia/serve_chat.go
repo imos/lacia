@@ -46,6 +46,7 @@ func (s *serveRun) startChat(deliverCommand commandDiscordDelivery) error {
 	}
 	// A reply to a message from the task side goes back there at once.
 	replyToWork := func(r request.Request) {
+		server.FinishTaskRequest(r)
 		server.FinishRoutineRequest(r)
 		if server.FinishReadyReview(r) {
 			return
@@ -55,6 +56,7 @@ func (s *serveRun) startChat(deliverCommand commandDiscordDelivery) error {
 		}
 	}
 	queue.Finished = replyToWork
+	server.RecoverTaskCloseouts()
 	if !*c.on("discord") {
 		return nil
 	}

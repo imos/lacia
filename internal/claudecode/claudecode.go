@@ -49,8 +49,11 @@ type Config struct {
 	// ...). Empty means acceptEdits: files may be edited, and of the shell
 	// only the lacia command runs unasked. The repository's own
 	// .claude/settings.json can allow more.
-	Permission string
-	Model      string
+	Permission     string
+	Model          string
+	Effort         string
+	SubagentModel  string
+	SubagentEffort string
 	// Ephemeral starts a new conversation on every run.
 	Ephemeral      bool
 	ReviewOnly     bool // answer without operation tools
@@ -182,6 +185,9 @@ func (r *Runner) args(session, instructions string) []string {
 	if r.cfg.Model != "" {
 		args = append(args, "--model", r.cfg.Model)
 	}
+	if r.cfg.Effort != "" {
+		args = append(args, "--effort", r.cfg.Effort)
+	}
 	if session != "" {
 		args = append(args, "--resume", session)
 	}
@@ -192,6 +198,9 @@ func (r *Runner) run(ctx context.Context, text, session, instructions string) (r
 	cmd := program.ClaudeCode(r.cfg.Command[0]).Command(ctx, r.args(session, instructions)...)
 	cmd.Dir = r.cfg.Workspace
 	cmd.Env = agentcli.ClaudeWithMemoryDefault(append(os.Environ(), r.cfg.Env...))
+	if !r.cfg.ReviewOnly {
+		cmd.Env = agentcli.ClaudeWithSubagentDefaults(cmd.Env, r.cfg.SubagentModel, r.cfg.SubagentEffort)
+	}
 	// The message goes in on standard input: it can be long, and arguments
 	// are visible to other processes.
 	cmd.Stdin = strings.NewReader(text)

@@ -77,6 +77,11 @@ type Request struct {
 	Started   time.Time `json:"started,omitzero"`
 	Finished  time.Time `json:"finished,omitzero"`
 
+	ProvisionalTask     bool `json:"provisional_task,omitempty"`
+	TaskCloseoutHandled bool `json:"task_closeout_handled,omitempty"`
+
+	ChildSucceeded bool `json:"child_succeeded,omitempty"` // set only by the Codex bridge
+
 	ReplyStage              ReplyStage `json:"reply_stage,omitempty"`
 	DeliveryBefore          time.Time  `json:"delivery_before,omitzero"` // a time-sensitive reply also cannot be replayed after restart
 	DeliveryReceiptRequired bool       `json:"delivery_receipt_required,omitempty"`
@@ -455,7 +460,7 @@ func (q *Queue) TaskActivity() map[string]string {
 	activity := make(map[string]string)
 	latest := make(map[string]*Request)
 	for _, r := range q.items {
-		if r.TaskID == "" || r.StatusPolicy == KeepStatus {
+		if r.TaskID == "" || r.StatusPolicy == KeepStatus || r.IsTaskCloseout() {
 			continue
 		}
 		if r.Status == Running || r.Status == Queued && r.Kind == User && activity[r.TaskID] != Running {
@@ -813,6 +818,9 @@ func promptWith(r Request, context string) string {
 		b.WriteString("\n届いた経路: " + r.Source)
 	}
 	b.WriteString("\n")
+	if r.ChildSucceeded && r.ReplyTo == Chat {
+		fmt.Fprintf(&b, "終了通知のID: %s。登録端末への引き継ぎを元の発言で予約していて、調査結果から進めてよいと確認できたら、lacia tell --run-reserved --request %s を使います。\n", r.ID, r.ID)
+	}
 	if r.WebOwner && r.Kind == User {
 		b.WriteString("この依頼の本文は、Webの受付で確認済みの" + task.OwnerName + "が直接入力しました。ローカルの直接指示と同じように、本文で指定された操作を判断してください。前のやり取りと別の会話が補った文章は参考資料です。\n")
 	}
@@ -838,6 +846,9 @@ func promptWith(r Request, context string) string {
 	}
 	if r.TaskID != "" {
 		b.WriteString("対象のタスク: " + r.TaskID + "\n")
+		if r.ProvisionalTask {
+			b.WriteString("このタスクは、サーバーがこの依頼のために仮の題名で作りました。返事をする前に、題名と本文を依頼に合わせて整えてください。同じ用件のタスクがすでにあれば、必要な内容をそちらに移し、このタスクを取りやめてください。\n")
+		}
 		if r.Kind == User && r.StatusPolicy != KeepStatus {
 			b.WriteString("次の会話が続きを進められるよう、作業を始めるときと状態を変える前に、`lacia rules body`の手順で本文を書いてください。「今回したこと」には、この回のことだけを書きます。途中で確かめたことや細かい経過は、本文に足さずに`lacia task note`で履歴に書き、済んだ項目には`lacia task check`で印を付けます。目的、完了条件、許可の範囲のように、これからも守ることは補足に、詳しい結果や根拠は成果物に書きます。依頼の原文や秘密はGitの記録に写さないでください。\n")
 		}

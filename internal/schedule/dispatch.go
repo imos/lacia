@@ -20,6 +20,7 @@ const (
 	WaitingConnection = "waiting_connection"
 	QueuedLocal       = "queued"
 	WaitingAuth       = "waiting_auth"
+	Reserved          = "reserved"
 	WaitingProfile    = "waiting_profile"
 	Executing         = "running"
 	Completed         = "completed"
@@ -73,7 +74,8 @@ type Execution struct {
 	// for an occurrence of a scheduled job.
 	Request string `json:"request,omitempty"`
 	// OwnerInput is the original text vouched for by the chat server.
-	OwnerInput string `json:"owner_input,omitempty"`
+	OwnerInput  string              `json:"owner_input,omitempty"`
+	Reservation *RequestReservation `json:"reservation,omitempty"`
 
 	UnverifiedHandoffs []string `json:"unverified_handoffs,omitempty"`
 }
@@ -87,6 +89,8 @@ func (e Execution) DestinationLabel() string {
 
 func (e Execution) StatusLabel() string {
 	switch e.Status {
+	case Reserved:
+		return "調査担当の終了通知を待っています"
 	case Missed:
 		return "実行されませんでした"
 	case Skipped:
@@ -110,9 +114,13 @@ func (e Execution) StatusLabel() string {
 }
 
 type DeviceStatus struct {
-	ExecutionProfiles bool      `json:"execution_profiles,omitempty"`
-	Status            string    `json:"status"`
-	At                time.Time `json:"at"`
+	ExecutionProfiles bool `json:"execution_profiles,omitempty"`
+	// Builtin tells a device that runs the work lacia has for a routine
+	// (execution: builtin). One that does not is not handed such a run: it
+	// would start a conversation with the definition instead.
+	Builtin bool      `json:"builtin,omitempty"`
+	Status  string    `json:"status"`
+	At      time.Time `json:"at"`
 }
 type DeviceEvent struct {
 	Device string `json:"device"`
@@ -131,6 +139,9 @@ type Dispatch struct {
 	HandoffTaskOpen func(string) bool // checks that the exact destination is open; the reporter has already read back the saved finding
 	Paused          func() bool       // blocks state writes while an offline migration owns the files
 	StartsPaused    func() bool       // blocks new claims while a server restart is pending
+	// BuiltinReported is told of a run of execution: builtin that a device
+	// finished with its result, outside the lock.
+	BuiltinReported func(Execution)
 	mu              sync.Mutex
 	data            dispatchState
 }
@@ -243,7 +254,7 @@ func (d *Dispatch) EnqueueRequest(id, requestID, value, profile, prompt string, 
 		return Execution{}, ErrServerDestination
 	}
 	if e, ok := d.data.Executions[id]; ok {
-		if e.Request != requestID || e.To != to.String() {
+		if e.Request != requestID || e.To != to.String() || e.Reservation != nil {
 			return Execution{}, errors.New("このIDは、別の依頼に使われています")
 		}
 		return e, nil
@@ -320,6 +331,9 @@ func (d *Dispatch) list(name string, activeRoutine bool) []Execution {
 			}
 		}
 		e.Claim = ""
+		if e.Reservation != nil && e.Started.IsZero() {
+			e.OwnerInput, e.Prompt = "", ""
+		}
 		out = append(out, e)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Queued.Before(out[j].Queued) })
@@ -353,7 +367,7 @@ func (d *Dispatch) Poll(device string, status DeviceStatus) ([]Execution, error)
 	var out []Execution
 	if status.Status == "ready" {
 		for _, e := range d.data.Executions {
-			if e.Device == device && !e.Result.Settled && (e.Job.Profile == "" || status.ExecutionProfiles) {
+			if e.Device == device && e.Status != Reserved && !e.Result.Settled && (e.Job.Profile == "" || status.ExecutionProfiles) && (!e.Job.Builtin || status.Builtin) {
 				e.Claim = ""
 				out = append(out, e)
 			}
@@ -419,7 +433,13 @@ func (d *Dispatch) Finish(device, id, claim string, res Result, unknown bool) er
 }
 
 func (d *Dispatch) FinishWorker(device, id string, result FinishRequest) error {
-	return d.finish(device, id, result.Claim, result.Result, result.Unknown, result.LocalReport)
+	if err := d.finish(device, id, result.Claim, result.Result, result.Unknown, result.LocalReport); err != nil {
+		return err
+	}
+	if e, ok := d.Get(id); ok && e.Job.Builtin && e.Report != nil && d.BuiltinReported != nil {
+		d.BuiltinReported(e)
+	}
+	return nil
 }
 
 func (d *Dispatch) finish(device, id, claim string, res Result, unknown bool, local *routine.Result) error {
@@ -438,7 +458,17 @@ func (d *Dispatch) finish(device, id, claim string, res Result, unknown bool, lo
 	if e.Status != Executing || !res.Settled || res.Finished.IsZero() {
 		return errors.New("予約の終了を記録するには、実行中の回に結果と終了時刻を指定してください")
 	}
-	if local != nil {
+	switch {
+	case local == nil:
+	case e.Job.Builtin:
+		// The device ran the work lacia has for the routine, which tells
+		// matters as the server's own run does, and hands nothing on.
+		if unknown || res.Failed || len(local.Handoffs) != 0 || local.Reference != "" || len(local.Summary) > 1024 || e.Job.NormalizeCoverage(local) != nil {
+			return ErrRoutineReport
+		}
+		local.RunID = id
+		e.Report = local
+	default:
 		if unknown || res.Failed || !IsLocalClusterCheck(e) || !localClusterTimes(e, res) ||
 			len(local.Matters)+len(local.Handoffs)+len(local.Resolved) != 0 || local.Reference != "" || len(local.Summary) > 1024 ||
 			e.Job.NormalizeCoverage(local) != nil || local.RequireScopes(e.Job.CheckScopes) != nil || local.CheckStatus == "" {
@@ -599,8 +629,10 @@ func (d *Dispatch) Report(routineID, runID string, report routine.Result) error 
 // more, and what it becomes. The reason is empty while it may still run.
 func (d *Dispatch) overBeforeStart(e Execution, now time.Time) (status, reason string) {
 	switch {
-	case e.Status != WaitingConnection && e.Status != WaitingAuth:
+	case e.Status != Reserved && e.Status != WaitingConnection && e.Status != WaitingAuth:
 		return "", ""
+	case e.Reservation != nil:
+		return d.overReserved(e, now)
 	case e.Request != "":
 		if now.Sub(e.Queued) >= RequestExpiry {
 			return Missed, "24時間たっても端末で始まらなかったため、見送りました。"

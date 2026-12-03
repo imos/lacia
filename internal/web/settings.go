@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"mime"
 	"net/http"
 	"net/url"
 	"strings"
@@ -44,6 +45,8 @@ type pendingGrant struct {
 	account, clientID, clientSecret string
 	verifier                        string // PKCE; never leaves the server
 	expires                         time.Time
+	previous                        gcal.Credential
+	update                          bool
 }
 
 func (c *Calendars) redirect() string {
@@ -62,25 +65,27 @@ func (c *Calendars) scope() string {
 }
 
 type calendarRow struct {
-	Account   string
-	Label     string
-	Connected string // when access was granted; empty if not connected
-	HasClient bool   // a client ID is already saved, so the form may be left empty
-	Via       string // another connected account that reads this calendar
+	Account       string
+	Label         string
+	Connected     string // when access was granted; empty if not connected
+	HasClient     bool   // a client ID is already saved, so the form may be left empty
+	UpdatedClient bool
+	Via           string // another connected account that reads this calendar
 }
 
 type settingsData struct {
-	Rows     []calendarRow
-	Redirect string
-	Flash    string
-	Ready    bool
-	Default  bool // the settings carry a client; the form asks for none
-	Write    bool
+	Rows      []calendarRow
+	Redirect  string
+	Flash     string
+	Ready     bool
+	Default   bool // the settings carry a client; the form asks for none
+	Write     bool
+	CanUpdate bool
 }
 
 func (s *Server) calendarSettings(w http.ResponseWriter, r *http.Request) {
 	c := s.Calendars
-	data := settingsData{Redirect: c.redirect(), Flash: r.URL.Query().Get("flash"), Ready: true, Default: c.ClientID != "", Write: c.Write}
+	data := settingsData{Redirect: c.redirect(), Flash: r.URL.Query().Get("flash"), Ready: true, Default: c.ClientID != "", Write: c.Write, CanUpdate: s.loopbackOwner || s.ownerWebGate != nil}
 	readers := map[[2]string]string{}
 	if c.Readers != nil {
 		readers = c.Readers()
@@ -88,8 +93,10 @@ func (s *Server) calendarSettings(w http.ResponseWriter, r *http.Request) {
 	for _, entry := range calendar.Scope {
 		row := calendarRow{Account: entry.Account, Label: entry.Label}
 		via := readers[[2]string{entry.Account, entry.CalendarID}]
-		if cred, ok := c.Store.Get(entry.Account); ok && (via == entry.Account || c.Readers == nil) {
-			row.Connected, row.HasClient = cred.Connected, true
+		cred, ok := c.Store.Get(entry.Account)
+		row.HasClient, row.UpdatedClient = ok, cred.UpdatedClient
+		if ok && (via == entry.Account || c.Readers == nil) {
+			row.Connected = cred.Connected
 		} else if via != "" {
 			row.Via = via
 		} else {
@@ -101,31 +108,50 @@ func (s *Server) calendarSettings(w http.ResponseWriter, r *http.Request) {
 	s.render(w, http.StatusOK, "settings", "予定の連携", data)
 }
 
+func knownCalendarAccount(account string) bool {
+	for _, entry := range calendar.Scope {
+		if entry.Account == account {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) calendarConnect(w http.ResponseWriter, r *http.Request) {
+	if mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mediaType == "multipart/form-data" {
+		s.calendarUpdateClient(w, r)
+		return
+	}
 	c := s.Calendars
 	account := r.FormValue("account")
-	known := false
-	for _, entry := range calendar.Scope {
-		known = known || entry.Account == account
-	}
-	if !known {
+	if !knownCalendarAccount(account) {
 		s.fail(w, http.StatusBadRequest, "このアカウントは連携の対象にありません。「予定の連携」を開いて、一覧からアカウントを選んでください。")
 		return
 	}
 	clientID, clientSecret := strings.TrimSpace(r.FormValue("client_id")), strings.TrimSpace(r.FormValue("client_secret"))
+	previous, connected := c.Store.Get(account)
+	if previous.UpdatedClient && (clientID != "" || clientSecret != "") {
+		s.fail(w, http.StatusBadRequest, "クライアントの更新には、予定の連携からJSONファイルを選んでください。")
+		return
+	}
 	if clientID == "" && clientSecret == "" {
-		// The client from the settings comes first, so that a grant can be
-		// renewed with a new client by changing the settings alone.
-		if c.ClientID != "" {
+		if connected && (previous.UpdatedClient || c.ClientID == "") {
+			clientID, clientSecret = previous.ClientID, previous.ClientSecret
+		} else {
 			clientID, clientSecret = c.ClientID, c.ClientSecret
-		} else if cred, ok := c.Store.Get(account); ok {
-			clientID, clientSecret = cred.ClientID, cred.ClientSecret
 		}
 	}
 	if clientID == "" || clientSecret == "" {
 		s.fail(w, http.StatusBadRequest, "クライアントIDとクライアントシークレットを入力してください。")
 		return
 	}
+	if previous.UpdatedClient && !s.requireCalendarUpdateOwner(w, r) {
+		return
+	}
+	c.startGrant(w, r, pendingGrant{account: account, clientID: clientID, clientSecret: clientSecret, previous: previous, update: previous.UpdatedClient})
+}
+
+func (c *Calendars) startGrant(w http.ResponseWriter, r *http.Request, grant pendingGrant) {
 	buf := make([]byte, 24)
 	rand.Read(buf)
 	state := hex.EncodeToString(buf)
@@ -139,9 +165,10 @@ func (s *Server) calendarConnect(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	verifier, challenge := gcal.Challenge()
-	c.pending[state] = pendingGrant{account, clientID, clientSecret, verifier, time.Now().Add(10 * time.Minute)}
+	grant.verifier, grant.expires = verifier, time.Now().Add(10*time.Minute)
+	c.pending[state] = grant
 	c.mu.Unlock()
-	http.Redirect(w, r, c.Client.AuthURL(clientID, c.redirect(), state, account, challenge, c.scope()), http.StatusSeeOther)
+	http.Redirect(w, r, c.Client.AuthURL(grant.clientID, c.redirect(), state, grant.account, challenge, c.scope()), http.StatusSeeOther)
 }
 
 func (s *Server) calendarCallback(w http.ResponseWriter, r *http.Request) {
@@ -159,10 +186,22 @@ func (s *Server) calendarCallback(w http.ResponseWriter, r *http.Request) {
 		back("許可の手続きが見つからないか、有効期限が切れています。「予定の連携」からもう1度やり直してください。")
 		return
 	case q.Get("error") != "":
-		back("Googleでの許可が完了しませんでした（" + q.Get("error") + "）。連携を続ける場合は、「予定の連携」からもう1度手続きしてください。")
+		back("Googleでの許可が完了しませんでした。連携を続ける場合は、「予定の連携」からもう1度手続きしてください。")
+		return
+	}
+	if grant.update && !s.requireCalendarUpdateOwner(w, r) {
 		return
 	}
 	cred, access, err := c.Client.Exchange(r.Context(), grant.clientID, grant.clientSecret, c.redirect(), q.Get("code"), grant.verifier)
+	if grant.update {
+		if err != nil {
+			back("Googleから新しい連携に必要な許可を受け取れませんでした。現在の連携を保存したままにしました。")
+			return
+		}
+		cred.Connected = time.Now().In(s.Store.Location()).Format("2006-01-02 15:04")
+		s.finishCalendarUpdate(w, r, grant.account, cred, grant.previous)
+		return
+	}
 	if err != nil {
 		back(err.Error())
 		return
@@ -179,7 +218,7 @@ func (s *Server) calendarCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cred.Connected = time.Now().In(s.Store.Location()).Format("2006-01-02 15:04")
-	if err := c.Store.Put(grant.account, cred); err != nil {
+	if err := c.Store.CompareAndPut(grant.account, cred, grant.previous); err != nil {
 		back("許可の情報を保存できませんでした。" + err.Error())
 		return
 	}
@@ -191,12 +230,17 @@ func (s *Server) calendarCallback(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) calendarDisconnect(w http.ResponseWriter, r *http.Request) {
 	c := s.Calendars
-	if err := c.Store.Remove(r.FormValue("account")); err != nil {
+	account := r.FormValue("account")
+	cred, _ := c.Store.Get(account)
+	if cred.UpdatedClient && !s.requireCalendarUpdateOwner(w, r) {
+		return
+	}
+	if err := c.Store.CompareAndRemove(account, cred); err != nil {
 		s.fail(w, http.StatusInternalServerError, "連携を外せませんでした。")
 		return
 	}
 	if c.Connected != nil {
 		c.Connected()
 	}
-	http.Redirect(w, r, "/settings/calendar?flash="+url.QueryEscape(r.FormValue("account")+" の連携を外しました。"), http.StatusSeeOther)
+	http.Redirect(w, r, "/settings/calendar?flash="+url.QueryEscape(account+" の連携を外しました。"), http.StatusSeeOther)
 }

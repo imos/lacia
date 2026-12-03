@@ -6,9 +6,13 @@ package builtin
 
 import (
 	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	builtinFiles "github.com/imos/lacia-system/docs/builtin"
+	"github.com/imos/lacia-system/internal/orgpack"
 	"github.com/imos/lacia-system/internal/update"
 )
 
@@ -38,4 +42,14 @@ func Text(id string) string {
 		return ""
 	}
 	return string(data)
+}
+
+// IDsForRecords lists only built-in jobs applicable to the records. The pack
+// check is enabled as part of registering a pack, not as a general new job.
+func IDsForRecords(root string) []string {
+	ids := IDs()
+	if _, err := os.Stat(filepath.Join(root, orgpack.StateFile)); err != nil {
+		ids = slices.DeleteFunc(ids, func(id string) bool { return id == orgpack.RoutineID })
+	}
+	return ids
 }

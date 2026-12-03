@@ -177,6 +177,12 @@ type Notice struct {
 	Current   string
 	Installed time.Time // when the binary in use was put in place
 	Newer     []Release // those above Current, newest first
+	// Upstream is set when the binary is a build from a clone: the branch
+	// the clone follows, which lacia update takes in. Commits is how many
+	// of its commits the binary has not, and Newer are the releases the
+	// binary has not, by their notes (Development).
+	Upstream string
+	Commits  int
 	// Fixes are the versions among Newer that say to change the records.
 	Fixes []string
 	// Since is set when the notice looks back at an update: the version
@@ -206,6 +212,52 @@ func Check(current string, releases []Release, installed, due time.Time) Notice 
 		n.Period = start
 	}
 	return n
+}
+
+// Development compares a build from a clone with what it would take in.
+// commit is the commit the binary was built from. upstream and commits are
+// the branch the clone follows and how many of its commits the binary has
+// not; upstream is empty when the clone follows none. included tells
+// whether the binary has a release: a build from a clone carries no
+// version, but the notes of a release (docs/releases) come into the
+// sources before it is made. The days are counted as for a release.
+func Development(commit, upstream string, commits int, releases []Release, included func(version string) bool, installed, due time.Time) Notice {
+	n := Check("", nil, installed, due)
+	n.Current, n.Upstream, n.Commits = commit, upstream, commits
+	for _, r := range releases {
+		if !included(r.Version) {
+			n.add(r)
+		}
+	}
+	return n
+}
+
+// Key is the key of the matter of the notice. The notice to a build from a
+// clone has its own, so that it is not taken for one of a release.
+func (n Notice) Key() string {
+	if n.development() {
+		return "upstream"
+	}
+	return "update"
+}
+
+// development tells a notice to a build from a clone. Current is then a
+// commit, not a version.
+func (n Notice) development() bool { return !Comparable(n.Current) && n.Since == "" }
+
+// news says what a build from a clone has not, or empty when nothing.
+func (n Notice) news() string {
+	var parts []string
+	if n.Commits > 0 {
+		parts = append(parts, fmt.Sprintf("取り込み元（%s）のコミットが%d件", n.Upstream, n.Commits))
+	}
+	if len(n.Newer) > 0 {
+		parts = append(parts, fmt.Sprintf("リリース%s", n.Newer[0].Version))
+		if len(n.Newer) > 1 {
+			parts[len(parts)-1] += fmt.Sprintf("など%d件", len(n.Newer))
+		}
+	}
+	return strings.Join(parts, "と、")
 }
 
 // Next is when the notice of a release that is no large change for security
@@ -244,7 +296,7 @@ func Updated(since, current string, releases []Release, installed time.Time) Not
 
 // Needed reports whether the owner should hear of the releases now.
 func (n Notice) Needed() bool {
-	return len(n.Newer) > 0 && (n.Security != "" || !n.Period.IsZero())
+	return (len(n.Newer) > 0 || n.Commits > 0) && (n.Security != "" || !n.Period.IsZero())
 }
 
 // Revision names the notice. While it stays the same, a notice the owner has
@@ -264,6 +316,13 @@ func (n Notice) Revision() string {
 // Text is the notice as the owner reads it among the things to attend to.
 // The home page shows the first 90 characters of it.
 func (n Notice) Text() string {
+	if n.development() {
+		text := "開発版なので、入れ替えはしません。upstreamに、まだ入っていない新しいバージョンがあります。" + n.news() + "です。"
+		if n.Security != "" {
+			text += "セキュリティ上大きな変化を含みます。"
+		}
+		return text + "取り込むときは、開発の手順で入れ替えてください。"
+	}
 	text := fmt.Sprintf("本体の新しいバージョン%sが出ています（いまは%s）。", n.Newer[0].Version, n.Current)
 	if n.Security != "" {
 		text += "セキュリティ上大きな変化を含みます。"
@@ -273,6 +332,17 @@ func (n Notice) Text() string {
 
 // Summary is one line for the history of the checks.
 func (n Notice) Summary() string {
+	if n.development() {
+		switch {
+		case len(n.Newer) == 0 && n.Commits == 0 && n.Upstream == "":
+			return "開発版です。クローンが取り込み元を追っていないので、公開のリリースだけを比べました。まだ入っていないリリースはありません。"
+		case len(n.Newer) == 0 && n.Commits == 0:
+			return fmt.Sprintf("開発版です。取り込み元（%s）にも公開のリリースにも、まだ入っていないものはありません。", n.Upstream)
+		case n.Needed():
+			return n.Text()
+		}
+		return fmt.Sprintf("開発版です。まだ入っていない%sがあります。前回の更新から%d日たっていないので、まだお知らせしません。", n.news(), Days)
+	}
 	switch {
 	case len(n.Newer) == 0:
 		return fmt.Sprintf("新しいリリースはありません。いまの%sが最新です。", n.Current)
@@ -286,6 +356,9 @@ func (n Notice) Summary() string {
 // update is and what it does to the records; looking back at an update, what
 // it brought in and what is left to change in the records.
 func (n Notice) Explain(now time.Time) string {
+	if n.development() {
+		return n.explainDevelopment(now)
+	}
 	var b strings.Builder
 	installed := n.Installed.In(now.Location()).Format("2006-01-02 15:04")
 	if n.Since != "" {
@@ -325,6 +398,46 @@ func (n Notice) Explain(now time.Time) string {
 	return b.String()
 }
 
+// explainDevelopment is Explain for a build from a clone: what it has not
+// of the branch the clone follows and of the releases. It replaces nothing:
+// a build from a clone is put in place by the way of its development.
+func (n Notice) explainDevelopment(now time.Time) string {
+	var b strings.Builder
+	commit := n.Current
+	if commit == "" {
+		commit = "分かりません"
+	}
+	fmt.Fprintf(&b, "いまのビルド　　　開発版（コミット%s。%sに入れました。%d日前です）\n", commit, n.Installed.In(now.Location()).Format("2006-01-02 15:04"), int(now.Sub(n.Installed).Hours()/24))
+	switch {
+	case n.Upstream == "":
+		b.WriteString("取り込み元　　　　クローンが追っているブランチがないので、比べていません\n")
+	case n.Commits == 0:
+		fmt.Fprintf(&b, "取り込み元　　　　%sのコミットは、すべて入っています\n", n.Upstream)
+	default:
+		fmt.Fprintf(&b, "取り込み元　　　　%sに、まだ入っていないコミットが%d件あります\n", n.Upstream, n.Commits)
+	}
+	if len(n.Newer) == 0 {
+		b.WriteString("公開のリリース　　まだ入っていないリリースはありません\n")
+	} else {
+		versions := make([]string, len(n.Newer))
+		for i, r := range n.Newer {
+			versions[i] = r.Version
+		}
+		fmt.Fprintf(&b, "公開のリリース　　%sが、まだ入っていません\n", strings.Join(versions, "、"))
+		if n.Security != "" {
+			fmt.Fprintf(&b, "セキュリティ　　　%sに、セキュリティ上大きな変化の印があります\n", n.Security)
+		}
+	}
+	if len(n.Newer) > 0 || n.Commits > 0 {
+		fmt.Fprintf(&b, "見送ったとき　　　次のお知らせは、%s以降の最初の確認で出ます。その前でも、セキュリティ上大きな変化の印が付いたリリースが新しく出たら、出ます\n", n.Next().In(now.Location()).Format("2006-01-02 15:04"))
+	}
+	if len(n.Newer) > 0 {
+		n.quote(&b, "まだ入っていないリリースの説明")
+	}
+	b.WriteString(developing)
+	return b.String()
+}
+
 func (n Notice) fixes() string {
 	if len(n.Fixes) == 0 {
 		return "ありません"
@@ -351,6 +464,15 @@ func (n Notice) quote(b *strings.Builder, heading string) {
 		}
 	}
 }
+
+// developing is what a build from a clone tells instead of how to update.
+const developing = `
+## 開発版での扱い
+
+- この端末は、クローンからビルドした開発版で動いています。更新の確認は、知らせるだけで、入れ替えはしません。
+- 取り込むときは、その端末の開発の手順で、ビルドと入れ替えを行います。クローンから入れただけの端末では、lacia updateが、取り込み元の変更を取り込んでビルドし直します。
+- 見送るときと、取り込んだあとは、lacia task matters S0004で用件の印を読み、その印を指定してもう1度実行して、お知らせの用件を閉じます。
+`
 
 // common is what every update does, as cmd/lacia/update.go and setup.go do it.
 const common = `

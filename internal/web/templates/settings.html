@@ -2,6 +2,7 @@
 <section>
 <h1>予定の連携</h1>
 {{if .Flash}}<p class="flash">{{.Flash}}</p>{{end}}
+{{if not .CanUpdate}}<p class="hint">OAuthクライアントの更新には、この端末だけで開ける連携画面か、持ち主として本人確認できる連携画面を使ってください。</p>{{end}}
 <p>Google Calendarと連携すると、サーバーが予定を直接読めるようになります。{{if .Write}}Googleには、予定を読み取る許可と、予定を作成したり変更したりする許可を求めます。サーバーが自分から予定を書き換えることはありません。{{else}}Googleには、予定を読み取る許可だけを求めます。{{end}}</p>
 {{if .Ready}}<p class="flash">設定したすべてのカレンダーを読み取る準備ができました。サーバーは10分ごとに予定を取得します。</p>
 {{else if .Rows}}<p class="notice">下のカレンダーをすべて読めるようになると、サーバーがGoogleから直接予定を取得します。それまでは、これまでと同じ方法で予定を取得します。</p>
@@ -15,18 +16,31 @@
   {{if .Connected}}<p><span class="status todo">連携済み</span> 許可した日時{{.Connected}}</p>{{else if .Via}}<p><span class="status todo">読み取れます</span> 連携済みの{{.Via}}と共有されているので、このカレンダーも読み取れます。ここで改めて許可する必要はありません。</p>{{else}}<p><span class="status review">未連携</span></p>{{end}}
   <form method="post" action="/settings/calendar/connect" class="settings">
     <input type="hidden" name="account" value="{{.Account}}">
-    {{if not $.Data.Default}}<label>クライアントID <input name="client_id" size="60" autocomplete="off" {{if not .HasClient}}required{{end}}></label>
+    {{if and (not $.Data.Default) (not .UpdatedClient)}}<label>クライアントID <input name="client_id" size="60" autocomplete="off" {{if not .HasClient}}required{{end}}></label>
     <label>クライアントシークレット <input name="client_secret" type="password" size="40" autocomplete="off" {{if not .HasClient}}required{{end}}></label>{{end}}
     <button class="primary">{{if .Connected}}許可をやり直す{{else}}Googleで許可する{{end}}</button>
   </form>
-  {{if and .HasClient (not $.Data.Default)}}<p class="hint">両方の欄を空にして「{{if .Connected}}許可をやり直す{{else}}Googleで許可する{{end}}」を押すと、保存してあるクライアントIDとシークレットを使います。</p>{{end}}
+  {{if and .HasClient (not $.Data.Default) (not .UpdatedClient)}}<p class="hint">両方の欄を空にして「{{if .Connected}}許可をやり直す{{else}}Googleで許可する{{end}}」を押すと、保存してあるクライアントIDとシークレットを使います。</p>{{end}}
+  {{if .UpdatedClient}}<p class="hint">このアカウントには、更新のときに選んだクライアントを使います。</p>{{end}}
+  {{if $.Data.CanUpdate}}
+  <details>
+    <summary>Google CalendarのOAuthクライアントを更新する</summary>
+    <p>組織の管理者から受け取ったか、Google CloudからダウンロードしたJSONを選んでください。新しい設定で予定を読めることを確かめてから、このアカウントの連携を切り替えます。</p>
+    <form method="post" action="/settings/calendar/connect" enctype="multipart/form-data" class="settings">
+      <input type="hidden" name="account" value="{{.Account}}">
+      <label>OAuthクライアントのJSON <input type="file" name="client_file" accept=".json,application/json" required></label>
+      <label><input type="checkbox" name="confirm" value="replace" required> このアカウントに使うクライアントを更新します</label>
+      <button>新しい設定を確認する</button>
+    </form>
+  </details>
+  {{end}}
   {{if .HasClient}}
   <form method="post" action="/settings/calendar/disconnect"><input type="hidden" name="account" value="{{.Account}}"><button>連携を外す</button></form>{{end}}
 </section>
 {{end}}
 
 {{if .Default}}<section class="list">
-  <p class="hint">サーバーで選ばれているクライアントを使います。Googleで許可すると、ブラウザーは<code>{{.Redirect}}</code>に戻ります。</p>
+  <p class="hint">Googleで許可すると、ブラウザーは<code>{{.Redirect}}</code>に戻ります。</p>
 </section>{{else}}
 <section class="list">
   <h2>クライアントIDの作り方</h2>

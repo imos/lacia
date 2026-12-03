@@ -45,6 +45,9 @@ func newUpdateServer(t *testing.T, current string) *updateServer {
 	}))
 	t.Cleanup(fake.Close)
 	t.Setenv("LACIA_DOWNLOAD_URL", fake.URL)
+	// A machine set up from a clone has ~/.lacia/src; this one has none
+	// unless the test makes it.
+	t.Setenv("LACIA_HOME", t.TempDir())
 	oldRelease, oldInstalled := release, installedAt
 	release, builtin.Release = current, current
 	installedAt = func() (time.Time, error) { return u.installed, nil }
@@ -305,7 +308,7 @@ func TestUpdateCheckAsksThroughTheRoutineTask(t *testing.T) {
 func TestUpdateCheckIsForReleaseBuildsOnly(t *testing.T) {
 	u := newUpdateServer(t, "")
 	u.releases = []update.Release{release0("v0.1.4", true)}
-	if run := u.check("2026-12-16 17:00"); run.Outcome != schedule.RunNothing || !strings.Contains(run.Summary, "リリースではないビルド") || len(u.pending()) != 0 {
+	if run := u.check("2026-12-16 17:00"); run.Outcome != schedule.RunNothing || !strings.Contains(run.Summary, "比べるクローンもない") || len(u.pending()) != 0 {
 		t.Fatalf("run = %+v", run)
 	}
 	offered := func() string { return fmt.Sprint(builtin.IDs()) }
@@ -376,5 +379,63 @@ func TestUpdateCheckLooksBackAtAnUpdate(t *testing.T) {
 	out.Reset()
 	if err := explainUpdate(context.Background(), &out, ""); err != nil || !strings.Contains(out.String(), "記録の直し　　　　v0.1.4にあります。更新のあとに、わたしが記録のリポジトリーで行います") || !strings.Contains(out.String(), "## 記録の直しの進め方") {
 		t.Errorf("before the update: %v\n%s", err, out.String())
+	}
+}
+
+// commitTo commits a file to the repository and returns the commit.
+func commitTo(t *testing.T, env []string, dir, name, text string) string {
+	t.Helper()
+	writeFile(t, filepath.Join(dir, name), text)
+	gitOut(t, env, dir, "add", name)
+	gitOut(t, env, dir, "commit", "--quiet", "-m", name)
+	return gitOut(t, env, dir, "rev-parse", "HEAD")
+}
+
+// A build from a clone is compared with the branch its clone follows and
+// with the releases, whose notes tell whether the build has them. The fetch
+// leaves the work tree and the branch as they were.
+func TestUpdateCheckComparesABuildFromAClone(t *testing.T) {
+	u := newUpdateServer(t, "")
+	env := append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.invalid", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.invalid", "GIT_CONFIG_GLOBAL="+os.DevNull)
+	upstream := t.TempDir()
+	gitOut(t, env, upstream, "init", "--quiet", "-b", "main")
+	first := commitTo(t, env, upstream, "docs/releases/v0.1.3.md", "v0.1.3")
+	src := filepath.Join(os.Getenv("LACIA_HOME"), "src")
+	gitOut(t, env, "", "clone", "--quiet", upstream, src)
+	commitTo(t, env, upstream, "a.go", "package a")
+	commitTo(t, env, upstream, "docs/releases/v0.1.4.md", "v0.1.4")
+	old := buildCommit
+	t.Cleanup(func() { buildCommit = old })
+	buildCommit = func() string { return first }
+	u.installed = time.Date(2026, 12, 2, 17, 30, 0, 0, task.JST)
+	u.releases = []update.Release{release0("v0.1.3", false), release0("v0.1.4", false)}
+
+	if run := u.check("2026-12-10 17:00"); run.Outcome != schedule.RunNothing || !strings.Contains(run.Summary, "コミットが2件と、リリースv0.1.4があります。前回の更新から13日たっていない") {
+		t.Fatalf("before 13 days: %+v", run)
+	}
+	run := u.check("2026-12-16 17:00")
+	if run.Outcome != schedule.RunDone || len(run.Matters) != 1 || run.Matters[0].Key != "upstream" || run.Matters[0].Revision != "period:2026-12-15" ||
+		!strings.Contains(run.Matters[0].Summary, "開発版なので、入れ替えはしません。") || !strings.Contains(run.Matters[0].Summary, "取り込み元（origin/main）のコミットが2件と、リリースv0.1.4です") {
+		t.Fatalf("after 13 days: %+v", run)
+	}
+	if head, status := gitOut(t, env, src, "rev-parse", "HEAD"), gitOut(t, env, src, "status", "--porcelain"); head != first || status != "" {
+		t.Errorf("the fetch moved the clone: %s %q", head, status)
+	}
+	var out strings.Builder
+	if err := explainUpdate(context.Background(), &out, ""); err != nil || !strings.Contains(out.String(), "origin/mainに、まだ入っていないコミットが2件あります") || !strings.Contains(out.String(), "## 開発版での扱い") {
+		t.Errorf("lacia update --check: %v\n%s", err, out.String())
+	}
+	// Once the build has taken it all in, the notice is over.
+	gitOut(t, env, src, "pull", "--quiet", "--ff-only")
+	buildCommit = func() string { return gitOut(t, env, src, "rev-parse", "HEAD") }
+	u.installed = time.Date(2026, 12, 16, 18, 0, 0, 0, task.JST)
+	if run := u.check("2026-12-17 17:00"); run.Outcome != schedule.RunNothing || strings.Join(run.Resolved, " ") != "check upstream" || len(u.pending()) != 0 {
+		t.Fatalf("after taking it in: %+v, %+v", run, u.pending())
+	}
+	// A build the clone does not know cannot be compared: it counts as a
+	// check that failed.
+	buildCommit = func() string { return strings.Repeat("0", 40) }
+	if run := u.check("2026-12-18 17:00"); !strings.Contains(run.Summary, "続けて1回目") || !strings.Contains(run.Summary, "クローン") {
+		t.Fatalf("an unknown build: %+v", run)
 	}
 }

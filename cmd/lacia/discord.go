@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -222,8 +220,7 @@ func enqueueChild(queue *request.Queue, c codex.Child) {
 	if name == "" {
 		name = c.ThreadID
 	}
-	key := sha256.Sum256([]byte(c.ThreadID + ":" + c.OriginTurnID))
-	r := request.Request{ID: "child-" + hex.EncodeToString(key[:16]), Kind: request.System, Source: "Codex", Agent: caller.Codex, ParentID: c.RequestID,
+	r := request.Request{ID: c.NoticeID(), Kind: request.System, Source: "Codex", Agent: caller.Codex, ParentID: c.RequestID, ChildSucceeded: c.Kind == "completed" && c.OriginTurnID != "",
 		Text: "Codexからサブエージェント「" + name + "」の終了通知が届きました。状態は" + c.Kind + "です。結果を確かめて、依頼した方に伝えることがあれば、要点と見ていただきたいものを返事に書いてください。伝えることがなければ、「報告はありません。」とだけ答えてください。"}
 	if parent, ok := queue.Get(c.RequestID); ok {
 		if parent.DiscordReviewReply {

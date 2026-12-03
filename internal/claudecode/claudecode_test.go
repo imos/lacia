@@ -46,6 +46,7 @@ func fakeClaude() {
 		f.Close()
 	}
 	appendTo("args", args+"\n")
+	appendTo("subagent", os.Getenv("CLAUDE_CODE_SUBAGENT_MODEL")+" "+os.Getenv("CLAUDE_CODE_SUBAGENT_EFFORT")+"\n")
 	input, _ := io.ReadAll(os.Stdin)
 	appendTo("stdin", string(input))
 	if a.Resumed != "" && strings.Contains(args, "--resume") {
@@ -76,7 +77,10 @@ func read(t *testing.T, path string) string {
 func TestRunKeepsOneConversation(t *testing.T) {
 	command, dir := fake(t, answer{Stdout: `{"type":"result","is_error":false,"result":"はい。","session_id":"s-1","uuid":"u-1"}`})
 	state := filepath.Join(dir, "state")
-	r := New(Config{Command: []string{command}, Workspace: dir, State: testState(t, state), Instructions: "指示"})
+	t.Setenv("CLAUDE_CODE_SUBAGENT_MODEL", "inherited-model")
+	t.Setenv("CLAUDE_CODE_SUBAGENT_EFFORT", "high")
+	r := New(Config{Command: []string{command}, Workspace: dir, State: testState(t, state), Instructions: "指示",
+		Model: "haiku", Effort: "low", SubagentModel: "sonnet", SubagentEffort: "medium"})
 
 	reply, turn, err := r.Run(context.Background(), "こんにちは")
 	if err != nil || reply != "はい。" || turn != "u-1" {
@@ -96,6 +100,14 @@ func TestRunKeepsOneConversation(t *testing.T) {
 		if !strings.Contains(args[0], want) {
 			t.Errorf("arguments lack %q: %s", want, args[0])
 		}
+	}
+	for _, run := range args {
+		if !strings.Contains(run, "--model haiku --effort low") {
+			t.Errorf("parent settings did not reach a run: %q", run)
+		}
+	}
+	if got := read(t, filepath.Join(dir, "subagent")); got != "sonnet medium\nsonnet medium\n" {
+		t.Errorf("subagent defaults did not reach both runs: %q", got)
 	}
 	if got := read(t, filepath.Join(dir, "stdin")); got != "こんにちは続きです" {
 		t.Errorf("the messages must go in on standard input: %q", got)

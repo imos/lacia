@@ -286,6 +286,14 @@ func TestConversationRefreshesRuleVersionBetweenTurns(t *testing.T) {
 			result := any(map[string]any{})
 			switch request.Method {
 			case "thread/start", "thread/resume":
+				for key, want := range map[string]string{
+					"model_reasoning_effort": "low", "agents.default_subagent_model": "gpt-6.2-sol",
+					"agents.default_subagent_reasoning_effort": "medium",
+				} {
+					if got := request.Params.Config[key]; got != want {
+						t.Errorf("%s: %s = %v, want %q", request.Method, key, got, want)
+					}
+				}
 				// The conversation may reach the server on this machine.
 				starts <- request.Params.Instructions + fmt.Sprint(request.Params.Config[agentcli.CodexNetworkSetting])
 				result = map[string]any{"thread": map[string]any{"id": "thread"}}
@@ -303,9 +311,10 @@ func TestConversationRefreshesRuleVersionBetweenTurns(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	current := "one"
-	config := Config{State: testState(t, dir), CurrentInstructions: func(context.Context) (string, rules.Revision) {
-		return current, rules.Revision{"core": current}
-	}}
+	config := Config{State: testState(t, dir), Model: "gpt-6-luna", Effort: "low",
+		SubagentModel: "gpt-6.2-sol", SubagentEffort: "medium", CurrentInstructions: func(context.Context) (string, rules.Revision) {
+			return current, rules.Revision{"core": current}
+		}}
 	b := New(config)
 	defer func() { b.Close() }()
 	for i, message := range []string{"最初です。", "更新後です。", "続きです。", "再接続しました。"} {

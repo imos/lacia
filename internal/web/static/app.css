@@ -79,6 +79,7 @@ table.tasks tr.done td a, table.tasks tr.cancelled td a { color: var(--muted); }
 .markdown code { font-size: .88em; }
 .markdown img { max-width: 100%; }
 details.notes summary { cursor: pointer; color: var(--muted); margin-top: 1.5rem; }
+.rounds ul.round-list { list-style: none; padding-inline-start: 0; }
 section.log ul { font-size: .85rem; color: var(--muted); padding-left: 1.2rem; }
 ul.files { padding-left: 1.2rem; }
 section.ask { margin: 1rem 0; }
@@ -86,6 +87,7 @@ section.ask form { display: flex; flex-direction: column; gap: .4rem; }
 textarea { font: inherit; width: 100%; padding: .5rem .7rem; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--fg); resize: vertical; }
 .exchange { border-left: 3px solid var(--line); padding: .1rem 0 .1rem .8rem; margin: .8rem 0; }
 .exchange .asked { white-space: pre-wrap; margin: .2rem 0; }
+.task-requests .exchange > .reply + .reply { margin-top: .65rem; }
 .exchange .reply { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 0 .9rem; }
 .status.req-queued, .status.req-running { color: var(--doing); } .status.req-done { color: var(--todo); }
 .status.req-failed, .status.req-unknown { color: var(--review); }

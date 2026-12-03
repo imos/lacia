@@ -50,7 +50,7 @@ func TestBuiltinDefinitions(t *testing.T) {
 	// A release build also comes with the check for updates.
 	builtin.Release = "v0.1.0"
 	t.Cleanup(func() { builtin.Release = "" })
-	if ids := builtin.IDs(); !slices.Contains(ids, update.RoutineID) || len(ids) != 3 {
+	if ids := builtin.IDs(); !slices.Contains(ids, update.RoutineID) || !slices.Contains(ids, "S0005") || len(ids) != 4 {
 		t.Fatalf("routines = %v", ids)
 	}
 	for _, id := range builtin.IDs() {
@@ -237,16 +237,19 @@ func TestNotes(t *testing.T) {
 	}
 }
 
-// The server's own work belongs to a routine that comes with lacia and runs
-// on this server: the records can move its time, not send it elsewhere.
+// The work lacia has belongs to a routine that comes with lacia. The records
+// can move its time and send it to a device, not run it under a profile.
 func TestBuiltinExecution(t *testing.T) {
 	const local = "areas/system/routines/S0004/routine.local.md"
 	job := onlyJob(t, records(t, workRecords, map[string]string{local: "---\nid: S0004\ndaily: 09:30\n---\n"}))
 	if job.Err != "" || !job.Builtin || !job.Enabled || job.Daily != "09:30" || job.Output != "matters" {
 		t.Errorf("job = %+v", job)
 	}
-	if job := onlyJob(t, records(t, workRecords, map[string]string{local: "---\nid: S0004\nto: local-codex\n---\n"})); !strings.Contains(job.Err, "execution: builtin") {
+	if job := onlyJob(t, records(t, workRecords, map[string]string{local: "---\nid: S0004\nto: local\n---\n"})); job.Err != "" || !job.Builtin || job.To != "local" {
 		t.Errorf("sent to a device: %+v", job)
+	}
+	if job := onlyJob(t, records(t, workRecords, map[string]string{local: "---\nid: S0004\nprofile: reader\n---\n"})); !strings.Contains(job.Err, "execution: builtin") {
+		t.Errorf("run under a profile: %+v", job)
 	}
 	own := Job{ID: "S1001"}
 	if err := parse("---\nid: S1001\ndaily: 09:00\nconversation: side\nexecution: builtin\n---\n\n確かめます。\n", &own); err == nil || own.Builtin {

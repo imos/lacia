@@ -107,10 +107,12 @@ var Google = Endpoints{
 // Credential is what one account needs to be read. It lives in a private
 // file outside Git and is never shown on a page or written to a log.
 type Credential struct {
-	ClientID     string `json:"client_id"`
-	ClientSecret string `json:"client_secret"`
-	RefreshToken string `json:"refresh_token"`
-	Connected    string `json:"connected"` // when the user granted access
+	ClientID      string `json:"client_id"`
+	ClientSecret  string `json:"client_secret"`
+	RefreshToken  string `json:"refresh_token"`
+	GrantedScope  string `json:"granted_scope,omitempty"`
+	UpdatedClient bool   `json:"updated_client,omitempty"` // this account uses the client explicitly selected during an update
+	Connected     string `json:"connected"`                // when the user granted access
 }
 
 // Store keeps the credentials in the file Name inside Dir.
@@ -142,30 +144,38 @@ func (s *Store) Get(account string) (Credential, bool) {
 }
 
 func (s *Store) Put(account string, c Credential) error {
+	return s.save(account, &c, nil)
+}
+
+// CompareAndPut keeps a late OAuth callback from undoing another update or disconnection.
+func (s *Store) CompareAndPut(account string, c, previous Credential) error {
+	return s.save(account, &c, &previous)
+}
+
+// CompareAndRemove disconnects the account only if the connection is still the same.
+func (s *Store) CompareAndRemove(account string, previous Credential) error {
+	return s.save(account, nil, &previous)
+}
+
+func (s *Store) save(account string, c, previous *Credential) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	all, err := s.load()
 	if err != nil {
 		return err
 	}
-	all[account] = c
+	if previous != nil && all[account] != *previous {
+		return errors.New("手続き中に連携の状態が変わりました。予定の連携からもう1度手続きしてください")
+	}
+	if c == nil {
+		delete(all, account)
+	} else {
+		all[account] = *c
+	}
 	data, err := json.MarshalIndent(all, "", "  ")
 	if err != nil {
 		return err
 	}
-	return s.Dir.WriteFileNoSync(s.Name, append(data, '\n'), 0o600)
-}
-
-// Remove disconnects an account.
-func (s *Store) Remove(account string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	all, err := s.load()
-	if err != nil {
-		return err
-	}
-	delete(all, account)
-	data, _ := json.MarshalIndent(all, "", "  ")
 	return s.Dir.WriteFileNoSync(s.Name, append(data, '\n'), 0o600)
 }
 
@@ -198,6 +208,7 @@ func (c *Client) AuthURL(clientID, redirect, state, loginHint, challenge, scope 
 type tokenResponse struct {
 	AccessToken  string `json:"access_token"`
 	RefreshToken string `json:"refresh_token"`
+	Scope        string `json:"scope"`
 	Error        string `json:"error"`
 	Description  string `json:"error_description"`
 }
@@ -218,7 +229,7 @@ func (c *Client) token(ctx context.Context, form url.Values) (tokenResponse, err
 	if err := json.Unmarshal(data, &out); err != nil {
 		return out, fmt.Errorf("Googleの応答を読めませんでした（%d）", resp.StatusCode)
 	}
-	if out.Error != "" || out.AccessToken == "" {
+	if resp.StatusCode != http.StatusOK || out.Error != "" || out.AccessToken == "" {
 		// The description never contains a secret; the request body is not echoed.
 		return out, fmt.Errorf("Googleが認証を受け付けませんでした: %s %s", out.Error, out.Description)
 	}
@@ -235,14 +246,18 @@ func (c *Client) Exchange(ctx context.Context, clientID, clientSecret, redirect,
 	if t.RefreshToken == "" {
 		return Credential{}, "", errors.New("次回の接続に必要な更新トークンをGoogleから受け取れませんでした。Googleアカウントの設定でこのアプリとの接続を外してから、もう1度試してください")
 	}
-	return Credential{ClientID: clientID, ClientSecret: clientSecret, RefreshToken: t.RefreshToken}, t.AccessToken, nil
+	return Credential{ClientID: clientID, ClientSecret: clientSecret, RefreshToken: t.RefreshToken, GrantedScope: t.Scope}, t.AccessToken, nil
 }
 
 // Access gets a short-lived access token.
 func (c *Client) Access(ctx context.Context, cred Credential) (string, error) {
-	t, err := c.token(ctx, url.Values{"client_id": {cred.ClientID}, "client_secret": {cred.ClientSecret},
-		"grant_type": {"refresh_token"}, "refresh_token": {cred.RefreshToken}})
+	t, err := c.refresh(ctx, cred)
 	return t.AccessToken, err
+}
+
+func (c *Client) refresh(ctx context.Context, cred Credential) (tokenResponse, error) {
+	return c.token(ctx, url.Values{"client_id": {cred.ClientID}, "client_secret": {cred.ClientSecret},
+		"grant_type": {"refresh_token"}, "refresh_token": {cred.RefreshToken}})
 }
 
 var errCalendarAccess = errors.New("予定の詳細を読み取れる権限がありません")
@@ -568,6 +583,10 @@ func (c *Client) readAccess(ctx context.Context, cred Credential, calendarID str
 	if err != nil {
 		return err
 	}
+	return c.readEventsAccess(ctx, access, calendarID)
+}
+
+func (c *Client) readEventsAccess(ctx context.Context, access, calendarID string) error {
 	var out struct {
 		AccessRole string `json:"accessRole"`
 	}

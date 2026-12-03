@@ -226,6 +226,7 @@ func runAgent(args []string) error {
 				SecretFile: resolvePath(filepath.Dir(*configPath), cfg.Schedule.SecretFile), AuthCheck: cfg.Schedule.AuthCheck},
 			State: schedule.StateFile{Dir: files, Name: "schedule-worker.json"}, Client: client, Available: alive, RunConversation: conversations.run, SelectProfile: conversations.selection,
 		}
+		worker.RunBuiltin = deviceBuiltin(files, cfg.TasksRepo)
 		closeChecks, err := addClusterCheck(worker, files, cfg, direct)
 		if err != nil {
 			return err

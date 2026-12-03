@@ -60,6 +60,7 @@ type taskData struct {
 	Warnings      []task.Warning // shape and wording problems, for whoever edits the task next
 	Handovers     []handover.Handover
 	PastHandovers []handover.Handover
+	Notices       []handover.Handover
 	Waits         []wait.Wait // what the task waits for outside a conversation
 }
 
@@ -100,6 +101,10 @@ func (s *Server) task(w http.ResponseWriter, r *http.Request) {
 		data.CanTellPeer, data.Told = true, s.told(5, t.ID)
 	}
 	for _, h := range s.handoversOf(t.ID) {
+		if h.IsNotice() {
+			data.Notices = append(data.Notices, h)
+			continue
+		}
 		// The task list already determines which skipped handovers still need reassignment.
 		if !t.Status.Closed() && (!h.Closed() || h.ClaimPending ||
 			h.State == handover.Skipped && slices.ContainsFunc(list.handovers[t.ID], func(current handover.Handover) bool {

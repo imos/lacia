@@ -47,7 +47,7 @@
   {{template "task-rounds" .Rounds}}
 </section>{{end}}
 
-{{if .CanAsk}}<section class="ask">
+{{if .CanAsk}}<section class="ask task-requests">
   <form method="post" action="/requests" data-submit-once>
     <input type="hidden" name="task" value="{{.Task.ID}}">
     <textarea name="text" rows="2" placeholder="このタスクについて、レイシアに頼みたいことを書いてください" required></textarea>
@@ -71,22 +71,13 @@
   {{template "task-artifacts" .ArtifactInfo}}
 </section>{{end}}
 
-<section class="stored">
+{{if or .Stored .Pinned}}<section class="stored">
   {{if .Stored}}<h2>大きな成果物 <span class="count">{{len .Stored}}件、{{.StoredSum}}</span></h2>
   <p class="hint">グラフや画像を埋め込んだHTMLなど、作り直せる大きなファイルは、Webサーバーにあるタスクの<code>files/</code>に保存します。Gitには含めません。{{if .ExpiresOn}}ここにあるファイルは{{.ExpiresOn}}に消えます。{{else if .Pinned}}タスクを閉じたあとも残します。{{else}}タスクを閉じてから90日で消えます。{{end}}</p>
   <ul class="files">{{range .StoredInfo}}<li><a href="{{.URL}}">{{.Title}}</a> <code>{{.Path}}</code> <span class="hint">{{.At}}</span>{{if .Current}} <span class="tag">今回</span>{{end}}
     <span class="due">{{size .Size}}</span><form method="post" action="/tasks/{{$.Data.Task.ID}}/stored" class="inline"><button name="remove" value="{{.RemovePath}}" class="quiet" title="このファイルを消す">消す</button></form></li>{{end}}</ul>{{end}}
-  <details class="schedule"><summary>成果物のファイルを置く</summary>
-  <form method="post" action="/tasks/{{.Task.ID}}/upload" enctype="multipart/form-data">
-    <input type="file" name="file" multiple required>
-    <label><input type="radio" name="to" value="files" checked> 大きな成果物（Gitに入れない）</label>
-    <label><input type="radio" name="to" value="artifacts"> 成果物（Gitに入れる）</label>
-    <button>置く</button>
-  </form>
   <form method="post" action="/tasks/{{.Task.ID}}/stored">{{if .Pinned}}<button name="keep" value="0">大きな成果物を残す指定を外す</button>{{else}}<button name="keep" value="1">大きな成果物をタスクの終了後も残す</button>{{end}}</form>
-  <p class="hint">ファイルは1件につき50 MiBまでです。「大きな成果物」はタスクごとに合計500 MiBまで保存できます。残す指定がなければ、タスクを閉じてから90日で消えます。</p>
-  </details>
-</section>
+</section>{{end}}
 
 {{if .Children}}<section>
   <h2>子のタスク</h2>
@@ -98,6 +89,7 @@
 {{template "task-warnings" .Warnings}}
 
 {{if .PastHandovers}}<details class="notes"><summary>過去の申し送り</summary>{{template "task-handover-items" .PastHandovers}}</details>{{end}}
+{{if .Notices}}<details class="notes"><summary>連絡</summary>{{template "task-handover-items" .Notices}}</details>{{end}}
 
 {{if .HasLog}}<section class="log">
   <h2>履歴</h2>

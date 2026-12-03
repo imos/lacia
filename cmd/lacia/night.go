@@ -37,7 +37,7 @@ const (
 
 func nightAgentOf(c *serveConfig) nightAgent {
 	n := nightAgent{choice: *c.str("self-agent"), claude: strings.TrimSpace(*c.str("self-claude")), conversation: *c.str("claude"),
-		codex: *c.str("codex"), codexModel: *c.str("codex-model"), codexEffort: *c.str("codex-effort")}
+		codex: *c.str("codex"), codexModel: c.agentSetting("codex-model").Parent, codexEffort: c.agentSetting("codex-effort").Parent}
 	if c.origin["self-agent"] == "" {
 		n.agents = *c.str("agents")
 	}

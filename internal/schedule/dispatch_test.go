@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/imos/lacia-system/internal/routine"
 )
 
 func setupDispatch(t *testing.T) (*Dispatch, string, Routing) {
@@ -466,5 +468,71 @@ func TestWorkerPassesThePreparedPromptAndRouting(t *testing.T) {
 		if !strings.Contains(reply, want) {
 			t.Fatalf("missing %q", want)
 		}
+	}
+}
+
+// The work lacia has for a routine runs on the device of to, without a
+// conversation, and its matters reach the server as the server's own run's
+// do. A device that cannot do the work is not handed the run.
+func TestWorkerRunsBuiltinWorkOfARoutine(t *testing.T) {
+	d, secret, _ := setupDispatch(t)
+	job := testRemoteJob()
+	job.ID, job.Name, job.Builtin, job.Side, job.To = "S0004", "S0004", true, true, "local"
+	if err := d.Enqueue("run", job, "definition", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	var reported []Execution
+	d.BuiltinReported = func(e Execution) { reported = append(reported, e) }
+	drop := false
+	server := workerServer(t, d, &drop)
+	defer server.Close()
+	config := WorkerConfig{URL: server.URL, Device: "desk", SecretFile: secret, Root: t.TempDir()}
+	conversation := func(context.Context, Execution, string) (string, error) {
+		t.Fatal("a conversation was started for builtin work")
+		return "", nil
+	}
+	old := &Worker{Config: config, State: stateFile(t, filepath.Join(t.TempDir(), "old.json")), RunConversation: conversation}
+	if err := old.settle(context.Background()); err != nil || len(old.data.Runs) != 0 {
+		t.Fatalf("a device without builtin work was handed the run: %+v, %v", old.data.Runs, err)
+	}
+	w := &Worker{Config: config, State: stateFile(t, filepath.Join(t.TempDir(), "worker.json")), RunConversation: conversation,
+		RunBuiltin: func(_ context.Context, e Execution) (routine.Result, error) {
+			if e.ID != "run" || !e.Job.Builtin {
+				t.Fatalf("execution = %+v", e)
+			}
+			return routine.Result{Summary: "found", Matters: []routine.Matter{{Key: "upstream", Revision: "period:2026-12-15", Summary: "new"}}, Resolved: []string{"check"}}, nil
+		}}
+	if err := w.settle(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	e, _ := d.Get("run")
+	if e.Status != Completed || !strings.HasPrefix(e.Result.Reply, nothingReply) || e.Report == nil || e.Report.RunID != "run" || len(e.Report.Matters) != 1 || e.Report.Matters[0].Key != "upstream" {
+		t.Fatalf("execution = %+v, report = %+v", e, e.Report)
+	}
+	if len(reported) != 1 || reported[0].ID != "run" {
+		t.Fatalf("reported = %+v", reported)
+	}
+}
+
+// A failed run of builtin work keeps its reason, and hands nothing on.
+func TestWorkerKeepsTheReasonOfFailedBuiltinWork(t *testing.T) {
+	d, secret, _ := setupDispatch(t)
+	job := testRemoteJob()
+	job.ID, job.Name, job.Builtin, job.Side, job.To = "S0005", "S0005", true, true, "local"
+	if err := d.Enqueue("run", job, "definition", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	drop := false
+	server := workerServer(t, d, &drop)
+	defer server.Close()
+	w := &Worker{Config: WorkerConfig{URL: server.URL, Device: "desk", SecretFile: secret, Root: t.TempDir()}, State: stateFile(t, filepath.Join(t.TempDir(), "worker.json")),
+		RunBuiltin: func(context.Context, Execution) (routine.Result, error) {
+			return routine.Result{}, errors.New("not here")
+		}}
+	if err := w.settle(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if e, _ := d.Get("run"); e.Status != Completed || !e.Result.Failed || e.Result.Error != "not here" || e.Report != nil {
+		t.Fatalf("execution = %+v", e)
 	}
 }

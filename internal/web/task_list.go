@@ -92,6 +92,10 @@ func (c taskListContext) status(t task.Task) task.Status {
 	return t.ListStatus(c.now, c.waits[t.ID].Running(), c.activity[t.ID] == request.Queued)
 }
 
+func (c taskListContext) requestFinished(t task.Task) bool {
+	return t.CanReviewUnfinishedRequest() && c.activity[t.ID] == request.Done && len(c.waits[t.ID]) == 0 && len(c.handovers[t.ID]) == 0
+}
+
 func (c taskListContext) row(t task.Task) Row {
 	status := c.status(t)
 	r := Row{
@@ -106,8 +110,7 @@ func (c taskListContext) row(t task.Task) Row {
 	for _, h := range c.handovers[t.ID] {
 		r.HandoverConditions = append(r.HandoverConditions, taskHandoverCondition{Next: h.DestinationLabel(), Text: h.ConditionText(c.now)})
 	}
-	r.RequestFinished = t.Status == task.Doing && t.Owner == "" && t.OwnerSession == "" &&
-		c.activity[t.ID] == request.Done && !t.HasReadyConditions() && len(r.Waits) == 0 && len(r.HandoverConditions) == 0
+	r.RequestFinished = c.requestFinished(t)
 	return r
 }
 

@@ -15,22 +15,24 @@ import (
 	"github.com/imos/lacia-system/internal/effect/disk"
 	"github.com/imos/lacia-system/internal/effect/program"
 	"github.com/imos/lacia-system/internal/home"
+	"github.com/imos/lacia-system/internal/orgpack"
 	"github.com/imos/lacia-system/internal/platform"
 	"github.com/imos/lacia-system/internal/schedule"
 )
 
 // setupOptions are what lacia setup is told on the command line or asks.
 type setupOptions struct {
-	repo, dir, name, addr  string
-	clientID, clientSecret string
-	githubOrg              string
-	windowsSource          string
-	installTools           string
-	agents                 string
-	agentsGiven            bool
-	autostart, open        bool
-	windowsUpdate          bool
-	notifier               bool
+	repo, dir, name, addr       string
+	clientID, clientSecret      string
+	githubOrg                   string
+	packRepo, packArea, packDir string
+	windowsSource               string
+	installTools                string
+	agents                      string
+	agentsGiven                 bool
+	autostart, open             bool
+	windowsUpdate               bool
+	notifier                    bool
 	// welcome is set once the first content, with T1000, is in place.
 	welcome bool
 }
@@ -78,6 +80,22 @@ func runSetup(args []string) (result error) {
 	if root != "" && (o.repo != "" || o.dir != "") {
 		return fmt.Errorf("この端末は、すでに%sの記録を使っています。別の記録に切り替えるときは、端末の設定（%s）のrootを直してください", root, home.Settings(os.Getenv).Path())
 	}
+	var pack *orgpack.Snapshot
+	if o.packRepo != "" && root == "" {
+		source, err := orgpack.NewSource(o.packRepo, "", o.packDir)
+		if err != nil {
+			return err
+		}
+		pack, err = (orgpack.Fetcher{}).Fetch(ctx, source, "", release)
+		if err != nil {
+			return err
+		}
+		if o.githubOrg == "" && o.repo == "" {
+			o.githubOrg = pack.Manifest.Setup.GitHubOrg
+		}
+	} else if o.packRepo != "" {
+		fmt.Println("導入済みの記録では、登録したパックの設定を使います。新しく登録するにはlacia pack addで領域を指定してください。")
+	}
 	if root != "" {
 		recover, err := prepareBinaryUpdate(ctx, tools, root)
 		if err != nil {
@@ -109,18 +127,45 @@ func runSetup(args []string) (result error) {
 		if root, err = setupRecords(ctx, &o, a); err != nil {
 			return err
 		}
+		if pack != nil {
+			if err := requirePackArea(root, o.packArea); err != nil {
+				return err
+			}
+			records, err := disk.OpenRecords(root)
+			if err != nil {
+				return err
+			}
+			err = addPack(ctx, records, orgpack.NewStore(records), pack, o.packArea, false)
+			records.Close()
+			if err != nil {
+				return err
+			}
+		}
 		if err := writeMachineSettings(tools, root, o.addr, o.agents); err != nil {
 			return err
 		}
 	}
 	if o.clientID != "" {
-		if err := writeGoogleClient(tools, o.clientID, o.clientSecret); err != nil {
+		if err := writeGoogleClient(tools, o.clientID, o.clientSecret, false); err != nil {
 			return err
 		}
 	}
 	c, err := loadServeConfig([]string{"--root", root})
 	if err != nil {
 		return err
+	}
+	if fresh && pack != nil && o.clientID == "" && pack.Manifest.Setup.GoogleCalendarOAuth.Release != "" {
+		ref := pack.Manifest.Setup.GoogleCalendarOAuth
+		applied, err := setupPackGoogleClient(ctx, tools, c, pack, (orgpack.Fetcher{}).FetchCalendarClient)
+		if err != nil {
+			fmt.Printf("組織パックの予定連携を設定できませんでした。%v\nGitHubの %s のリリース %s から %s を入手し、端末の設定に追加できます。\n", err, pack.Source.Repository, ref.Release, ref.Asset)
+		}
+		if applied {
+			c, err = loadServeConfig([]string{"--root", root})
+			if err != nil {
+				return err
+			}
+		}
 	}
 	addr := c.value("addr")
 	if err := keepServing(ctx, c, bin, o.autostart, !fresh && (replaced || o.windowsUpdate)); err != nil {
@@ -210,6 +255,9 @@ func parseSetup(args []string) (setupOptions, error) {
 	fs.StringVar(&o.clientID, "google-client-id", os.Getenv("LACIA_GOOGLE_CLIENT_ID"), "予定の連携に使うOAuthクライアントのIDです。環境変数LACIA_GOOGLE_CLIENT_IDでも渡せます")
 	fs.StringVar(&o.clientSecret, "google-client-secret", os.Getenv("LACIA_GOOGLE_CLIENT_SECRET"), "OAuthクライアントのシークレットです。環境変数LACIA_GOOGLE_CLIENT_SECRETでも渡せます")
 	fs.StringVar(&o.githubOrg, "github-org", os.Getenv("LACIA_GITHUB_ORG"), "記録のリポジトリーを作るGitHubの組織です。指定すると、<組織>/<ユーザー名>-lacia-recordsをすすめます。環境変数LACIA_GITHUB_ORGでも渡せます")
+	fs.StringVar(&o.packRepo, "pack", os.Getenv("LACIA_PACK"), "組織のパックを配るGitHubの組織名/リポジトリー名")
+	fs.StringVar(&o.packArea, "pack-area", os.Getenv("LACIA_PACK_AREA"), "組織の知識と手順を使う、記録にある領域")
+	fs.StringVar(&o.packDir, "pack-dir", os.Getenv("LACIA_PACK_DIR"), "組織のパックがあるディレクトリー。省くとdefaults")
 	noAutostart := fs.Bool("no-autostart", false, "ログインのときにサーバーを起動する登録をしません。登録があれば外します")
 	noOpen := fs.Bool("no-open", false, "終わったあとに、わたしとの会話を始めず、ブラウザーも開きません")
 	fs.StringVar(&o.installTools, "install-tools", "", "足りないソフト（WindowsのGit、gh、Claude Code、Codex）を入れるかどうかです。yesで尋ねずに入れ、noで入れません。省くと、ターミナルの前の方に1つずつ尋ねます")
@@ -220,6 +268,12 @@ func parseSetup(args []string) (setupOptions, error) {
 	}
 	if fs.NArg() > 0 {
 		return o, usageError("setup")
+	}
+	if o.packRepo != "" && o.packArea == "" {
+		return o, errors.New("組織のパックと一緒に、知識や手順を使う領域を--pack-areaかLACIA_PACK_AREAで指定してください")
+	}
+	if o.packRepo == "" && (o.packArea != "" || o.packDir != "") {
+		return o, errors.New("パックの配布元を--packかLACIA_PACKで指定してください")
 	}
 	if err := checkAgents(o.agents); err != nil {
 		return o, err
@@ -281,40 +335,86 @@ func copyInto(tools *disk.Dir, from, name string) error {
 // agents is kept as it was made, so that "recommended" follows the version
 // (agents.go).
 func writeMachineSettings(tools *disk.Dir, root, addr, agents string) error {
+	settings := home.Settings(os.Getenv)
+	current, err := os.ReadFile(settings.Path())
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	var b strings.Builder
 	b.WriteString("# lacia setupが書いた、この端末の設定です。設定の一覧はlacia configで読めます。\n")
-	fmt.Fprintf(&b, "root = %s\nagents = %s\ngit-sync = true\n", root, agents)
+	fmt.Fprintf(&b, "agents = %s\ngit-sync = true\n", agents)
 	if addr != "" {
 		fmt.Fprintf(&b, "addr = %s\n", addr)
 	}
-	return tools.WriteFile("config/lacia.conf", []byte(b.String()), 0o600)
+	return tools.WriteFile("config/lacia.conf", []byte(b.String()+appendMachineSetting(string(current), "root = "+root)), 0o600)
+}
+
+// Common settings need to stay above named profiles.
+func appendMachineSetting(settings, line string) string {
+	var position int
+	for existing := range strings.Lines(settings) {
+		heading := strings.TrimSpace(existing)
+		if strings.HasPrefix(heading, "[") && strings.HasSuffix(heading, "]") {
+			return settings[:position] + line + "\n" + settings[position:]
+		}
+		position += len(existing)
+	}
+	if settings == "" {
+		return line + "\n"
+	}
+	return strings.TrimRight(settings, "\n") + "\n" + line + "\n"
+}
+
+func setupPackGoogleClient(ctx context.Context, tools *disk.Dir, c *serveConfig, pack *orgpack.Snapshot, fetch func(context.Context, *orgpack.Snapshot) (string, string, error)) (bool, error) {
+	if c.value("google-client") != "" || c.value("site") != "" {
+		return false, nil
+	}
+	if _, err := tools.Lstat("config/google-client.json"); !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+	id, secret, err := fetch(ctx, pack)
+	if err != nil {
+		return false, err
+	}
+	if err := writeGoogleClient(tools, id, secret, true); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // writeGoogleClient keeps the OAuth client of an organization outside the
 // records, and points the settings of the machine at it. The client is of
 // the desktop kind, whose secret Google does not treat as one
 // (internal/gcal), so it may come from the environment.
-func writeGoogleClient(tools *disk.Dir, id, secret string) error {
+func writeGoogleClient(tools *disk.Dir, id, secret string, newOnly bool) error {
 	// Checked before anything is written: a config/ made here would keep
 	// the old settings from being moved in whole (home.Moves).
 	settings := home.Settings(os.Getenv)
 	if settings.Stale() {
 		return fmt.Errorf("端末の設定が、以前のバージョンの置き場所（%s）にあります。lacia doctorに出る手順で移してから、もう1度実行してください", settings.Old)
 	}
-	data := fmt.Sprintf(`{"installed":{"client_id":%q,"client_secret":%q,"auth_uri":"https://accounts.google.com/o/oauth2/auth","token_uri":"https://oauth2.googleapis.com/token","redirect_uris":["http://localhost"]}}`+"\n", id, secret)
-	if err := tools.WriteFile("config/google-client.json", []byte(data), 0o600); err != nil {
-		return err
-	}
 	current, err := os.ReadFile(settings.New)
 	if err != nil {
 		return err
 	}
-	line := "google-client = " + filepath.Join(tools.Path(), "config", "google-client.json")
-	if strings.Contains(string(current), line) {
-		return nil
+	const relative = "config/google-client.json"
+	data := fmt.Sprintf(`{"installed":{"client_id":%q,"client_secret":%q,"auth_uri":"https://accounts.google.com/o/oauth2/auth","token_uri":"https://oauth2.googleapis.com/token","redirect_uris":["http://localhost"]}}`+"\n", id, secret)
+	write := tools.WriteFile
+	if newOnly {
+		write = tools.CreateNewAtomic
 	}
-	fmt.Println("予定の連携に使うOAuthクライアントを、" + filepath.Join(tools.Path(), "config", "google-client.json") + "に置きました。")
-	return tools.WriteFile("config/lacia.conf", []byte(strings.TrimRight(string(current), "\n")+"\n"+line+"\n"), 0o600)
+	if err := write(relative, []byte(data), 0o600); err != nil {
+		return err
+	}
+	clientPath := filepath.Join(tools.Path(), filepath.FromSlash(relative))
+	line := "google-client = " + clientPath
+	if !strings.Contains(string(current), line) {
+		if err := tools.WriteFile("config/lacia.conf", []byte(appendMachineSetting(string(current), line)), 0o600); err != nil {
+			return fmt.Errorf("クライアントのファイルを %s に保存しました。%s に「%s」を追加してください。%w", clientPath, settings.New, line, err)
+		}
+	}
+	fmt.Println("予定の連携に使うOAuthクライアントを、" + clientPath + "に置きました。")
+	return nil
 }
 
 // asker reads answers from the terminal, even when lacia was started by a

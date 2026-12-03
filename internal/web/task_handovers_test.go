@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/imos/lacia-system/internal/handover"
+	"github.com/imos/lacia-system/internal/task"
 )
 
 func TestTaskPageHandoverPlacement(t *testing.T) {
@@ -26,7 +27,8 @@ func TestTaskPageHandoverPlacement(t *testing.T) {
 		{name: "receipt pending claim", item: handover.Handover{State: handover.Acked, ClaimPending: true}, upper: true},
 		{name: "received handover", item: handover.Handover{State: handover.Acked}},
 		{name: "received notice", item: handover.Handover{State: handover.Acked, Kind: handover.KindNotice}},
-		{name: "undelivered notice", item: handover.Handover{State: handover.Queued, Kind: handover.KindNotice}, upper: true},
+		{name: "undelivered notice", item: handover.Handover{State: handover.Queued, Kind: handover.KindNotice}},
+		{name: "delivered notice", item: handover.Handover{State: handover.Delivered, Kind: handover.KindNotice}},
 		{name: "notice expired", item: handover.Handover{State: handover.Skipped, Kind: handover.KindNotice, Told: time.Now()}},
 		{name: "cancelled", item: handover.Handover{State: handover.Cancelled}},
 		{name: "skipped without follow-up", item: handover.Handover{State: handover.Skipped}},
@@ -65,8 +67,16 @@ func TestTaskPageHandoverPlacement(t *testing.T) {
 			if strings.Contains(upper, item.Then) != tc.upper || strings.Contains(lower, item.Then) == tc.upper {
 				t.Fatalf("handover %s should appear only in the expected section (upper = %v)", item.ID, tc.upper)
 			}
-			if !tc.upper && !strings.Contains(lower, "<summary>過去の申し送り</summary>") {
-				t.Fatal("task page does not provide access to past handovers")
+			if !tc.upper {
+				summary := "<summary>過去の申し送り</summary>"
+				if tc.item.IsNotice() {
+					summary = "<summary>連絡</summary>"
+				}
+				_, after, _ := strings.Cut(lower, summary)
+				details, _, _ := strings.Cut(after, "</details>")
+				if !strings.Contains(details, item.Then) || !strings.Contains(details, item.StatusText()) {
+					t.Fatalf("task page does not show %s with its delivery status under %s", item.ID, summary)
+				}
 			}
 			if !tc.upper && !tc.next && strings.Contains(upper, "<h2>申し送り</h2>") {
 				t.Fatal("empty handover section appeared above the task body")
@@ -80,5 +90,67 @@ func TestTaskPageHandoverPlacement(t *testing.T) {
 				t.Fatal("handover was missing from the full list")
 			}
 		})
+	}
+}
+
+func TestTaskPageSeparatesResultNoticeWhileTaskStatusChanges(t *testing.T) {
+	store, s, handler, now := setupWaits(t)
+	const id = "T1001"
+	add := func(kind, message, state string) handover.Handover {
+		t.Helper()
+		item, _, err := s.Handovers.Add(handover.Handover{
+			TaskID: id, Kind: kind, From: "work-codex", Next: "local-codex",
+			Then: message, Created: *now,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		item, _, err = s.Handovers.Update(item.ID, func(h *handover.Handover) bool {
+			h.State = state
+			return true
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return item
+	}
+	received := add(handover.KindHandover, "元の作業を引き継ぎました。", handover.Acked)
+	notice := add(handover.KindNotice, "作業の結果をお知らせします。", handover.Delivered)
+	const pendingMessage = "別の作業を引き継いでください。"
+	assertPlacement := func(status task.Status, wantActive bool) {
+		t.Helper()
+		if _, _, err := store.SetStatus(id, status, "test", ""); err != nil {
+			t.Fatal(err)
+		}
+		code, page, _ := get(t, handler, "/tasks/"+id)
+		upper, lower, found := strings.Cut(page, `<article class="markdown">`)
+		if code != http.StatusOK || !found ||
+			strings.Contains(upper, "<h2>申し送り</h2>") != wantActive || strings.Contains(upper, pendingMessage) != wantActive {
+			t.Fatalf("%s: response %d, task body found %t, want active handover heading %t", status, code, found, wantActive)
+		}
+		for _, want := range []struct {
+			label string
+			item  handover.Handover
+		}{
+			{"過去の申し送り", received},
+			{"連絡", notice},
+		} {
+			_, after, _ := strings.Cut(lower, "<summary>"+want.label+"</summary>")
+			details, _, _ := strings.Cut(after, "</details>")
+			if strings.Contains(upper, want.item.Then) || !strings.Contains(details, want.item.Then) ||
+				!strings.Contains(details, want.item.StatusText()) {
+				t.Fatalf("%s: %s should appear only under %s with its delivery status", status, want.item.ID, want.label)
+			}
+		}
+	}
+
+	assertPlacement(task.Doing, false)
+	assertPlacement(task.Closing, false)
+	pending := add(handover.KindHandover, pendingMessage, handover.Delivered)
+	assertPlacement(task.Closing, true)
+	assertPlacement(task.Done, false)
+	assertPlacement(task.Doing, true)
+	if got, err := s.Handovers.Get(pending.ID); err != nil || got.State != handover.Delivered {
+		t.Fatalf("viewing the page changed the pending handover: %+v, %v", got, err)
 	}
 }

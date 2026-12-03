@@ -1,12 +1,14 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/imos/lacia-system/internal/handover"
 	"github.com/imos/lacia-system/internal/login"
 )
 
@@ -34,6 +36,13 @@ func TestTheClaudeHook(t *testing.T) {
 	if out := claudeHook(message("H000000000000000000000002")); !strings.Contains(out["additionalContext"], "続きを始めないでください") {
 		t.Errorf("refused = %v", out)
 	}
+	failure := claudeHookInput{
+		Event:  "UserPromptSubmit",
+		Prompt: "<cross-session-message from=\"uds:/tmp/x.sock\">\n" + handover.FailureNoticeHeading + "元の連絡 H000000000000000000000003 を届けられませんでした。\n</cross-session-message>",
+	}
+	if out := claudeHook(failure); out != nil {
+		t.Errorf("failure notice = %v", out)
+	}
 	// What the user types is not a message, even with an ID in it.
 	if out := claudeHook(claudeHookInput{Event: "UserPromptSubmit", Prompt: "H000000000000000000000003 を見て"}); out != nil {
 		t.Errorf("typed = %v", out)
@@ -44,17 +53,35 @@ func TestTheClaudeHook(t *testing.T) {
 	if strings.Join(calls, "\n") != strings.Join(want, "\n") {
 		t.Errorf("calls = %q", calls)
 	}
+}
 
-	wait := claudeHookInput{Event: "PreToolUse", Tool: "Agent"}
-	if out := claudeHook(wait); out["permissionDecision"] != "deny" {
-		t.Errorf("a main conversation waiting for its subagent = %v", out)
-	}
-	background := wait
-	background.ToolInput.Background = true
-	inside := wait
-	inside.AgentID = "a1"
-	if claudeHook(background) != nil || claudeHook(inside) != nil {
-		t.Error("refused a subagent in the background, or one started by a subagent")
+func TestClaudeDelegationGuard(t *testing.T) {
+	for _, tc := range []struct {
+		name, tool, caller, input, disabled string
+		implicit, denied                    bool
+	}{
+		{"terminal agent", "Agent", "", `{"subagent_type":"general-purpose"}`, "", true, false},
+		{"terminal fork", "Agent", "", `{"subagent_type":"fork"}`, "", true, false},
+		{"foreground bypass", "Agent", "", `{"run_in_background":false}`, "", true, true},
+		{"web fetch", "Agent", "", `{"subagent_type":"WEB_fetch"}`, "", true, true},
+		{"explicit background", "Agent", "", `{"run_in_background":true}`, "", false, false},
+		{"unknown background", "Agent", "", `{"subagent_type":"fork"}`, "", false, true},
+		{"background disabled", "Agent", "", `{}`, "1", true, true},
+		{"background disabled with a flag", "Agent", "", `{"run_in_background":true}`, "1", false, true},
+		{"nested agent", "Agent", "a1", `{}`, "", false, false},
+		{"other tool", "Read", "", `{}`, "", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", tc.disabled)
+			in := claudeHookInput{Event: "PreToolUse", Tool: tc.tool, AgentID: tc.caller}
+			if err := json.Unmarshal([]byte(tc.input), &in.ToolInput); err != nil {
+				t.Fatal(err)
+			}
+			out := guardClaudeDelegation(in, func() bool { return tc.implicit })
+			if tc.denied && out["permissionDecision"] != "deny" || !tc.denied && out != nil {
+				t.Fatalf("guard result = %v, want denial: %t", out, tc.denied)
+			}
+		})
 	}
 }
 
@@ -68,11 +95,11 @@ func TestNotifyMainUsesTheLoginOfItsCodex(t *testing.T) {
 		{"", "/u/.codex-personal/", "codex-personal"},
 		{"", "/elsewhere", "codex-work"},
 	} {
-		if got := codexCommandFor(list, c.name, c.home); strings.Join(got, " ") != c.want {
+		if got := list.CurrentCodex(c.name, c.home); strings.Join(got, " ") != c.want {
 			t.Errorf("%q %q: %v", c.name, c.home, got)
 		}
 	}
-	if got := codexCommandFor(&login.List{}, "", ""); got[0] != "codex" {
+	if got := (&login.List{}).CurrentCodex("", ""); got[0] != "codex" {
 		t.Errorf("no list: %v", got)
 	}
 	t.Setenv("CODEX_SESSION_ID", "main")

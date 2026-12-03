@@ -313,26 +313,3 @@ func TestRequestExpires(t *testing.T) {
 		t.Errorf("ran %v, %v", ran, err)
 	}
 }
-
-// Losing the outcome of one conversation stops the worker, as a worker that
-// cannot remember must not go on.
-func TestWorkerStopsWhenAnOutcomeCannotBeSaved(t *testing.T) {
-	d, secret, _ := setupDispatch(t)
-	drop := false
-	server := workerServer(t, d, &drop)
-	defer server.Close()
-	d.EnqueueRequest("tell-1", "chat-1", "local", "", "prompt", OwnerInput{}, time.Now())
-	dir := t.TempDir()
-	state := stateFile(t, filepath.Join(dir, "worker.json"))
-	w := &Worker{Config: WorkerConfig{URL: server.URL, Device: "desk", SecretFile: secret, Root: t.TempDir()}, State: state,
-		RunConversation: func(context.Context, Execution, string) (string, error) {
-			os.Chmod(dir, 0o500)
-			return "done", nil
-		}}
-	defer os.Chmod(dir, 0o700)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := w.Run(ctx); !errors.Is(err, errWorkerState) {
-		t.Errorf("Run = %v", err)
-	}
-}

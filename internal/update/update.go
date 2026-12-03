@@ -6,7 +6,10 @@ package update
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"net/url"
 	"regexp"
 	"sort"
@@ -14,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imos/lacia-system/internal/effect/program"
+	"github.com/imos/lacia-system/internal/effect/network"
 )
 
 // RoutineID is the routine that comes with lacia and checks for a release
@@ -95,18 +98,40 @@ func Base(getenv func(string) string) (string, error) {
 }
 
 // Fetch reads the list of releases that comes with the latest one, newest
-// first. Like install.sh, it lets curl speak HTTPS only, redirects included.
+// first. Like install.sh, it follows redirects to HTTPS only, and reads no
+// more than 1 MiB.
 func Fetch(ctx context.Context, base string) ([]Release, error) {
-	proto := "=https"
-	if strings.HasPrefix(base, "http://") {
-		proto = "=http"
-	}
+	const limit = 1 << 20
 	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
-	data, err := program.Curl().Output(ctx, "", "--proto", proto, "--proto-redir", proto, "--tlsv1.2", "-fsSL",
-		"--max-time", "30", "--max-filesize", "1048576", base+"/"+Asset)
+	client := network.Internet(30 * time.Second)
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if req.URL.Scheme != "https" && req.URL.Scheme != via[0].URL.Scheme {
+			return fmt.Errorf("%sへの転送は、HTTPSでないので使いません", req.URL.Host)
+		}
+		if len(via) >= 10 {
+			return errors.New("転送が10回を超えました")
+		}
+		return nil
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/"+Asset, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("リリースの一覧を取得できませんでした: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("リリースの一覧を取得できませんでした: %s", resp.Status)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		return nil, fmt.Errorf("リリースの一覧を取得できませんでした: %w", err)
+	}
+	if len(data) > limit {
+		return nil, errors.New("リリースの一覧が1 MiBを超えています")
 	}
 	return Parse(data)
 }

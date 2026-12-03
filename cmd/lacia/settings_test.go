@@ -106,7 +106,7 @@ func TestSettingsTable(t *testing.T) {
 // would point elsewhere.
 func homeEnv(t *testing.T) (dir, root string) {
 	dir = t.TempDir()
-	t.Setenv("HOME", dir)
+	setHome(t, dir)
 	for _, name := range []string{"LACIA_HOME", "LACIA_TASKS", "LACIA_CONFIG_DIR", "XDG_CONFIG_HOME"} {
 		t.Setenv(name, "")
 	}
@@ -137,7 +137,7 @@ func TestLoadServeConfig(t *testing.T) {
 	if !c.stale || *c.str("config") != old || *c.str("label") != "端末" || *c.str("self") != off || *c.str("addr") != "127.0.0.1:2" {
 		t.Fatalf("stale=%v config=%q label=%q self=%q addr=%q", c.stale, *c.str("config"), *c.str("label"), *c.str("self"), *c.str("addr"))
 	}
-	if c.origin["addr"] != "コマンドライン" || !strings.Contains(c.origin["label"], "serve.confの2行目") || !strings.Contains(c.origin["self"], ".lacia/serve.confの2行目") || c.origin["self-model"] != "" {
+	if c.origin["addr"] != "コマンドライン" || !strings.Contains(c.origin["label"], "serve.confの2行目") || !strings.Contains(c.origin["self"], filepath.Join(".lacia", "serve.conf")+"の2行目") || c.origin["self-model"] != "" {
 		t.Fatalf("origin = %v", c.origin)
 	}
 	if !strings.Contains(nightSummary(c), "self = off") {
@@ -163,20 +163,18 @@ func TestLoadServeConfig(t *testing.T) {
 
 func TestNightAgent(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("HOME", dir)
+	setHome(t, dir)
 	t.Setenv("PATH", dir)
 	if _, _, err := (nightAgent{}).find(); err == nil || !strings.Contains(err.Error(), filepath.Join(dir, ".local", "bin", "claude")) {
 		t.Fatalf("without Claude Code: %v", err)
 	}
 	// Codex runs the night where Claude Code is not found.
-	codex := writeFile(t, filepath.Join(dir, "codex-work"), "#!/bin/sh\n")
-	os.Chmod(codex, 0o755)
+	codex := fakeProgram(t, filepath.Join(dir, "codex-work"))
 	if kind, got, err := (nightAgent{codex: codex + " --yolo"}).find(); err != nil || kind != nightCodex || got != codex {
 		t.Fatalf("Codex: %q %q: %v", kind, got, err)
 	}
 	// Where the installer puts it is found without PATH.
-	installed := writeFile(t, filepath.Join(dir, ".local", "bin", "claude"), "#!/bin/sh\n")
-	os.Chmod(installed, 0o755)
+	installed := fakeProgram(t, filepath.Join(dir, ".local", "bin", "claude"))
 	if kind, got, err := (nightAgent{codex: codex}).find(); err != nil || kind != nightClaude || got != installed {
 		t.Fatalf("found %q %q: %v", kind, got, err)
 	}
@@ -191,8 +189,7 @@ func TestNightAgent(t *testing.T) {
 		t.Errorf("an unknown self-agent: %v", err)
 	}
 	// The conversations' command comes first, and a configured one alone counts.
-	own := writeFile(t, filepath.Join(dir, "claude-work"), "#!/bin/sh\n")
-	os.Chmod(own, 0o755)
+	own := fakeProgram(t, filepath.Join(dir, "claude-work"))
 	if _, got, _ := (nightAgent{conversation: own + " --verbose"}).find(); got != own {
 		t.Errorf("conversation: %q", got)
 	}
@@ -220,7 +217,14 @@ func TestNoticeOldPlaces(t *testing.T) {
 		t.Fatalf("told a conversation or the server: %s", out.String())
 	}
 	noticeOldPlaces([]string{"codex"}, &out, true)
-	if !strings.Contains(out.String(), "mv "+filepath.Join(dir, ".config", "lacia")+" "+filepath.Join(dir, ".lacia", "config")) {
+	// The commands are for the shell, which needs a path of Windows quoted.
+	word := func(path string) string {
+		if strings.Contains(path, `\`) {
+			return "'" + path + "'"
+		}
+		return path
+	}
+	if !strings.Contains(out.String(), "mv "+word(filepath.Join(dir, ".config", "lacia"))+" "+word(filepath.Join(dir, ".lacia", "config"))) {
 		t.Fatalf("notice: %s", out.String())
 	}
 	out.Reset()

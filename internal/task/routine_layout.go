@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -14,7 +15,7 @@ var routineID = regexp.MustCompile(`^S(0[0-9]{3}|[1-9][0-9]*)$`)
 func ValidRoutineID(id string) bool { return id != "S0000" && routineID.MatchString(id) }
 
 // RoutineBase returns the repository-relative directory for routine definitions.
-func RoutineBase(area string) string { return filepath.Join(AreaDir(area), "routines") }
+func RoutineBase(area string) string { return path.Join(AreaDir(area), "routines") }
 
 // SystemArea is the area lacia keeps for the routines that come with it. It
 // is there without being in the settings and holds nothing else; the settings
@@ -57,7 +58,7 @@ func RoutineDefinition(root, area, id string) (string, error) {
 		names = append(names, RoutineLocalFile)
 	}
 	for _, name := range names {
-		file := filepath.Join(RoutineBase(area), id, name)
+		file := path.Join(RoutineBase(area), id, name)
 		info, err := os.Lstat(filepath.Join(root, file))
 		if errors.Is(err, os.ErrNotExist) {
 			continue

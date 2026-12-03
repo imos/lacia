@@ -116,7 +116,7 @@ func (cfg Config) KeepsTasks() bool {
 
 // ErrNoTasks is what a repository that keeps no tasks answers to a request
 // to make a task or to move one.
-var ErrNoTasks = errors.New("この記録は、タスクを持たない使い方です（.lacia/config.jsonのtasksがfalse）。タスクは作れず、状態も変えられません。続きがあることの残し方は、lacia rulesの「タスクを持たない記録」にあります")
+var ErrNoTasks = errors.New("この記録は、タスクを持たない使い方です（.lacia/config.jsonのtasksがfalse）。タスクは作れず、状態も変えられません。続きがあることの残し方は、lacia rulesの「タスクを作らない記録の扱い」にあります")
 
 // DefaultOwner is what Lacia calls the person she works for when nobody
 // has told her a name: `lacia init` asks for the real one.
@@ -258,6 +258,10 @@ func (s *Store) Root() string { return s.root }
 
 // Records is the repository root, opened for writing inside it.
 func (s *Store) Records() *disk.Dir { return s.records }
+
+// Close releases the records directory. While it is open, Windows lets
+// nobody remove or rename the directory.
+func (s *Store) Close() error { return s.records.Close() }
 
 func (s *Store) Location() *time.Location {
 	if s.location == nil {

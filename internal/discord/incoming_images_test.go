@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/imos/lacia-system/internal/permtest"
 )
 
 type imageRoundTrip func(*http.Request) (*http.Response, error)
@@ -141,9 +143,8 @@ func TestIncomingImagesRefreshValidateAndClean(t *testing.T) {
 				if len(paths) != 1 || !strings.Contains(remarks, "この会話に画像として渡しました") {
 					t.Fatalf("paths %v remarks %s", paths, remarks)
 				}
-				info, err := os.Stat(paths[0])
-				if err != nil || info.Mode().Perm() != 0600 {
-					t.Fatalf("unsafe file: %v %v", info, err)
+				if err := permtest.Check(paths[0], 0o600); err != nil {
+					t.Fatalf("unsafe file: %v", err)
 				}
 				got, _ := os.ReadFile(paths[0])
 				if test == "gif" {

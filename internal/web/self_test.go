@@ -28,6 +28,7 @@ func TestSelf(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		testrecords.CloseLater(t, store)
 		return store, &self.Keeper{Records: store.Records(), Name: "memory/self.md", State: testDir(t, t.TempDir()), Label: mode, ChatSide: home}
 	}
 	homeStore, homeKeeper := open("家庭モード", true)
@@ -167,6 +168,7 @@ func TestSelfImprovementsAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	h, err := (&Server{Store: store, Self: keeper}).Handler()
 	if err != nil {
 		t.Fatal(err)
@@ -226,6 +228,7 @@ func TestSelfPageShowsWhatWasShortenedBeforeTheRewrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	h, err := (&Server{Store: store, Self: keeper}).Handler()
 	if err != nil {
 		t.Fatal(err)

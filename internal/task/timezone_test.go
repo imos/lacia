@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/imos/lacia-system/internal/testrecords"
 )
 
 func TestRepositoryZoneTaskBoundaryAndHistory(t *testing.T) {
@@ -16,6 +18,7 @@ func TestRepositoryZoneTaskBoundaryAndHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, s)
 	now, _ := time.Parse(time.RFC3339, "2026-12-01T02:15:00Z")
 	s.now = func() time.Time { return now }
 	item, err := s.Create(NewTask{Area: "work", Title: "日付境界"})

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/testrecords"
 	"github.com/imos/lacia-system/internal/web"
 )
 
@@ -22,6 +23,7 @@ func TestTaskReasonLocalAndRemoteWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	h, err := (&web.Server{Store: store, Version: "test"}).Handler()
 	if err != nil {
 		t.Fatal(err)

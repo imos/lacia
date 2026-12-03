@@ -9,22 +9,20 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
-	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
-	"github.com/imos/lacia-system/internal/effect/program"
+	"github.com/imos/lacia-system/internal/agentcli"
 	"github.com/imos/lacia-system/internal/handover"
-	"github.com/imos/lacia-system/internal/wait"
 )
 
 type deliveryAttempt struct {
-	Token       string `json:"attempt"`
-	Dispatching bool   `json:"dispatching,omitempty"`
-	Via         string `json:"via,omitempty"`
-	End         *int   `json:"end,omitempty"`
-	Tail        string `json:"tail,omitempty"`
+	Token            string `json:"attempt"`
+	Dispatching      bool   `json:"dispatching,omitempty"`
+	Via              string `json:"via,omitempty"`
+	End              *int   `json:"end,omitempty"`
+	Tail             string `json:"tail,omitempty"`
+	RejectedSubagent bool   `json:"rejected_subagent,omitempty"`
 }
 
 // Save the reservation token before contacting the server. After dispatch
@@ -144,7 +142,11 @@ func (w *Watcher) reportDelivery(ctx context.Context, id string, a deliveryAttem
 		}
 	}
 	if a.End != nil {
-		code, err := w.call(ctx, http.MethodPatch, path, map[string]any{"attempt": a.Token, "end": *a.End, "tail": a.Tail}, nil)
+		body := map[string]any{"attempt": a.Token, "end": *a.End, "tail": a.Tail}
+		if a.RejectedSubagent {
+			body["rejected_subagent"] = true
+		}
+		code, err := w.call(ctx, http.MethodPatch, path, body, nil)
 		if err == nil || code == http.StatusNotFound || code == http.StatusConflict {
 			w.rememberDelivery(id, deliveryAttempt{})
 		} else {
@@ -155,52 +157,31 @@ func (w *Watcher) reportDelivery(ctx context.Context, id string, a deliveryAttem
 
 func (w *Watcher) start(ctx context.Context, item handover.Handover) {
 	kind, found := w.handoverKind(item)
-	if !found || kind == wait.NextCodex && len(w.Logins) == 0 || kind != wait.NextCodex && len(w.Runners[kind]) == 0 {
+	device := w.deliveryDevice(kind)
+	if !found || len(device.Logins) == 0 {
 		return
 	}
-	a := w.delivery(item.ID)
-	if !item.Runnable() && item.Conversation == "" && (a.Token == "" || a.Token != item.Attempt || a.Dispatching) {
+	a, ok := w.currentDelivery(item)
+	if !ok || !item.Runnable() && item.Conversation == "" && (a.Token == "" || a.Token != item.Attempt || a.Dispatching) {
 		return
 	}
-	command, label := w.Runners[kind], "Claude"
-	var selected deviceSession
-	var login Login
-	var socket string
-	if kind == wait.NextClaude && item.Conversation != "" {
-		var ready bool
-		selected, socket, ready = w.namedClaude(ctx, item, w.sessions(ctx, wait.NextClaude))
-		if !ready {
-			return
+	cli := kind.CLI()
+	pick := cli.Locate(device, agentcli.Offer{
+		Conversation: item.Conversation, Sender: item.FromKey, Tried: len(item.Tried) > 0,
+		Reuse: item.IsNotice() || item.Next == string(kind) && item.WaitID != "",
+	}, func() []agentcli.Session { return w.sessions(ctx, string(kind)) })
+	if pick.Unavailable {
+		if pick.Ended {
+			w.targetEnded(ctx, item)
 		}
-	}
-	if kind == wait.NextCodex {
-		login = w.Logins[0] // the device's configured default comes first
-		switch {
-		case item.Conversation != "":
-			var ready bool
-			selected, ready = w.namedCodex(ctx, item, w.sessions(ctx, wait.NextCodex))
-			if !ready {
-				return
-			}
-		case item.IsNotice(), item.Next == wait.NextCodex && item.WaitID != "":
-			login, selected = w.selectCodex(item, w.sessions(ctx, wait.NextCodex))
-		}
-		command, label = login.exec(), login.title()
-	}
-	if a.Dispatching {
 		return
 	}
-	w.mu.Lock()
-	if w.running[item.ID] {
-		w.mu.Unlock()
+	if a.Dispatching || item.FailureFor != "" && pick.Address == "" {
 		return
 	}
-	w.running[item.ID] = true
-	w.mu.Unlock()
-	release := func() {
-		w.mu.Lock()
-		delete(w.running, item.ID)
-		w.mu.Unlock()
+	release, held := w.hold(item.ID)
+	if !held {
+		return
 	}
 	a, reserved := w.reserveDelivery(ctx, item.ID, a)
 	if !reserved {
@@ -220,37 +201,64 @@ func (w *Watcher) start(ctx context.Context, item handover.Handover) {
 		defer cancel()
 		w.reportDelivery(report, item.ID, a)
 	}
-	if socket != "" {
-		w.sendClaude(ctx, item, selected, command, socket, note, finish)
-		release()
-		return
-	}
-	if selected.key != "" {
-		used, via, err := w.queueCodexSession(ctx, item, selected, login)
+	if pick.Address != "" {
+		result := cli.Deliver(ctx, device, pick, agentcli.Message{ID: item.ID, TaskID: item.TaskID, Text: handover.QueueMessage(item, w.ownerName())})
 		switch {
-		case via != "":
-			note(via)
-			release()
-			return
-		case err != nil:
-			// The command may have queued the notice before its result was lost.
-			release()
-			return
-		case item.Conversation != "":
-			finish(1, "指名されたCodexの会話に届けられませんでした。")
-			release()
-			return
+		case result.Via != "":
+			note(result.Via)
+		case result.Uncertain:
+			// The message may already be in the eventual recipient's inbox.
+		case result.RejectedSubagent:
+			a.RejectedSubagent = true
+			finish(1, "Codexはサブエージェントへの配達を拒みました。")
+		case result.Failure != nil:
+			finish(1, result.Failure.Error())
+		case result.Ended:
+			w.targetEnded(ctx, item)
 		default:
-			command, label = used.exec(), used.title()
+			pick.Login = result.Fallback
+		}
+		if item.FailureFor != "" || len(result.Fallback.Command) == 0 {
+			release()
+			return
 		}
 	}
+	command, label := cli.Continue(pick.Login), cli.ContinuationTitle(pick.Login)
 	go func() {
 		defer release()
-		code, tail := w.runContinuation(ctx, item, kind, command, func() {
+		code, tail := w.runContinuation(ctx, item, string(kind), command, func() {
 			note(fmt.Sprintf("%sで%sの新しい会話を起動しました", w.Host, label))
 		})
 		finish(code, tail)
 	}()
+}
+
+// hold marks a message as being delivered from this process, until the
+// returned function is called. It is false when it already is.
+func (w *Watcher) hold(id string) (func(), bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.running[id] {
+		return nil, false
+	}
+	w.running[id] = true
+	return func() {
+		w.mu.Lock()
+		delete(w.running, id)
+		w.mu.Unlock()
+	}, true
+}
+
+// currentDelivery is the attempt in the journal, unless the server has
+// taken the message on to another conversation since: that one is
+// forgotten. It is false when the journal could not be saved.
+func (w *Watcher) currentDelivery(item handover.Handover) (deliveryAttempt, bool) {
+	a := w.delivery(item.ID)
+	if a.Dispatching && item.Runnable() && a.Token != item.Attempt {
+		a = deliveryAttempt{}
+		return a, w.rememberDelivery(item.ID, a)
+	}
+	return a, true
 }
 
 func (w *Watcher) reserveDelivery(ctx context.Context, id string, a deliveryAttempt) (deliveryAttempt, bool) {
@@ -270,100 +278,16 @@ func (w *Watcher) reserveDelivery(ctx context.Context, id string, a deliveryAtte
 	return a, w.rememberDelivery(id, a)
 }
 
-func (w *Watcher) namedCodex(ctx context.Context, item handover.Handover, sessions []deviceSession) (deviceSession, bool) {
+func (w *Watcher) deliveryDevice(kind agentcli.Kind) agentcli.Device {
 	isAlive := w.Alive
 	if isAlive == nil {
 		isAlive = alive
 	}
-	for _, sess := range sessions {
-		if sess.key != item.Conversation {
-			continue
-		}
-		if sess.running(isAlive) {
-			return sess, true
-		}
-		if len(sess.pids) != 0 {
-			w.targetEnded(ctx, item)
-		}
-		break
-	}
-	return deviceSession{}, false
+	return agentcli.Device{Logins: w.Logins[kind], Host: w.Host, ClaudeDir: w.ClaudeDir, Alive: isAlive, Resolve: w.resolve, Exec: w.Exec}
 }
 
 func (w *Watcher) targetEnded(ctx context.Context, item handover.Handover) {
 	if _, err := w.call(ctx, http.MethodPatch, "/api/handovers/"+item.ID, map[string]bool{"target_ended": true}, nil); err != nil {
 		slog.Warn("wait: target ended", "id", item.ID, "error", err)
 	}
-}
-
-// namedClaude finds the socket on which the named Claude Code conversation
-// takes messages from other conversations. Claude Code lists each running
-// conversation in <config>/sessions/<process>.json. A conversation that has
-// ended, or that the server no longer lists, is reported as ended, so that
-// the message can go elsewhere.
-func (w *Watcher) namedClaude(ctx context.Context, item handover.Handover, sessions []deviceSession) (deviceSession, string, bool) {
-	isAlive := w.Alive
-	if isAlive == nil {
-		isAlive = alive
-	}
-	dir := w.ClaudeDir
-	if dir == "" {
-		dir = os.Getenv("CLAUDE_CONFIG_DIR")
-	}
-	if dir == "" {
-		home, _ := os.UserHomeDir()
-		dir = filepath.Join(home, ".claude")
-	}
-	for _, sess := range sessions {
-		if sess.key != item.Conversation {
-			continue
-		}
-		for _, pid := range sess.pids {
-			var listed struct {
-				Socket string `json:"messagingSocketPath"`
-			}
-			data, err := os.ReadFile(filepath.Join(dir, "sessions", fmt.Sprintf("%d.json", pid)))
-			if err == nil && json.Unmarshal(data, &listed) == nil && listed.Socket != "" && isAlive(pid) {
-				return sess, listed.Socket, true
-			}
-		}
-	}
-	w.targetEnded(ctx, item)
-	return deviceSession{}, "", false
-}
-
-// sendClaude has a short Claude Code conversation pass the message on to
-// the named one: a message between conversations can only be sent from
-// within Claude Code. When Claude Code could not run, the attempt ends like
-// a continuation that failed; when it ran and could not deliver, the
-// conversation is reported as ended.
-func (w *Watcher) sendClaude(ctx context.Context, item handover.Handover, sess deviceSession, command []string, socket string, note func(string), finish func(int, string)) {
-	via, err := w.passOn(ctx, item, sess, command, socket)
-	switch {
-	case via != "":
-		note(via)
-	case err != nil:
-		finish(1, err.Error())
-	default:
-		w.targetEnded(ctx, item)
-	}
-}
-
-func (w *Watcher) passOn(ctx context.Context, item handover.Handover, sess deviceSession, command []string, socket string) (string, error) {
-	message := QueueMessage(item, w.ownerName())
-	prompt := fmt.Sprintf("Call the SendMessage tool exactly once, with to set to the exact string %q and message set to the text between the lines below. Do not call ListAgents. Report the SendMessage result verbatim.\n---\n%s\n---", "uds:"+socket, message)
-	args := append(append([]string{}, command[1:]...), "--model", "haiku", "--permission-mode", "auto", prompt)
-	run, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	out, errOut, code, err := w.Exec(run, program.ClaudeCode(w.resolve(command[0])), args...)
-	slog.Info("wait: sent to claude", "id", item.ID, "session", sess.label, "code", code, "error", err, "output", firstLine(out))
-	switch {
-	case err != nil:
-		return "", err
-	case strings.Contains(out, `"success":true`):
-		return fmt.Sprintf("%sで動いているClaude Codeの会話%sへ届けました", w.Host, sess.label), nil
-	case code != 0:
-		return "", fmt.Errorf("Claude Codeが終了コード%dで終わりました。%s", code, firstLine(errOut+out))
-	}
-	return "", nil
 }

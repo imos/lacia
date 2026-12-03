@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/testrecords"
 )
 
 // What does not fit a repository that keeps no tasks is pointed out, and so
@@ -27,6 +28,7 @@ func TestRepositoryWithoutTasks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	open, _ := store.Create(task.NewTask{Area: "family", Title: "閉じていないタスク"})
 	closed, _ := store.Create(task.NewTask{Area: "family", Title: "済んだタスク", Status: task.Done})
 	write("areas/family/routines/S1001/routine.md", "---\nid: S1001\ntitle: 見守り\narea: family\noutput: task\nevery: 1h\n---\n見守ります。\n")

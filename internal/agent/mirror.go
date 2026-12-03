@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -399,11 +400,12 @@ func mirrorDigest(content []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (g mirrorGit) checkPath(path string) error {
-	if path == "." || !utf8.ValidString(path) || !filepath.IsLocal(path) || filepath.Clean(path) != path {
+// checkPath checks a name as Git writes it, with slashes on every system.
+func (g mirrorGit) checkPath(name string) error {
+	if name == "." || !utf8.ValidString(name) || !filepath.IsLocal(name) || path.Clean(name) != name {
 		return errors.New("コピー内のパスを確かめられません。")
 	}
-	for parent := filepath.Dir(path); parent != "."; parent = filepath.Dir(parent) {
+	for parent := path.Dir(name); parent != "."; parent = path.Dir(parent) {
 		if info, err := g.root.Lstat(parent); err == nil && !info.IsDir() {
 			return errors.New("パスの途中に、通常のディレクトリーではない項目があります。")
 		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -434,7 +436,7 @@ func (g mirrorGit) saveBackup(j *mirrorJournal) error {
 	if err != nil {
 		return err
 	}
-	j.Backup = backup
+	j.Backup = filepath.ToSlash(backup)
 	tracked := []string{}
 	for i := range j.Entries {
 		e := &j.Entries[i]
@@ -447,7 +449,7 @@ func (g mirrorGit) saveBackup(j *mirrorJournal) error {
 		}
 		if got.Present {
 			e.Saved = fmt.Sprintf("work-%d", i)
-			if err := g.writeSaved(filepath.Join(j.Backup, e.Saved), data); err != nil {
+			if err := g.writeSaved(path.Join(j.Backup, e.Saved), data); err != nil {
 				return err
 			}
 		}
@@ -465,7 +467,7 @@ func (g mirrorGit) saveBackup(j *mirrorJournal) error {
 			if err != nil {
 				return err
 			}
-			if err := g.writeSaved(filepath.Join(j.Backup, patch.name), data); err != nil {
+			if err := g.writeSaved(path.Join(j.Backup, patch.name), data); err != nil {
 				return err
 			}
 			j.Patches[patch.name] = mirrorDigest(data)
@@ -475,7 +477,7 @@ func (g mirrorGit) saveBackup(j *mirrorJournal) error {
 	if err != nil {
 		return err
 	}
-	if err := g.writeSaved(filepath.Join(j.Backup, "manifest.json"), data); err != nil {
+	if err := g.writeSaved(path.Join(j.Backup, "manifest.json"), data); err != nil {
 		return err
 	}
 	if err := g.verifyBackup(j); err != nil {
@@ -513,10 +515,10 @@ func (g mirrorGit) pending() (*mirrorJournal, error) {
 	j := new(mirrorJournal)
 	if err := json.Unmarshal(raw, j); err != nil ||
 		!mirrorOID(j.Base) || !mirrorOID(j.Target) ||
-		filepath.Dir(j.Backup) != mirrorRescue || !strings.HasPrefix(filepath.Base(j.Backup), "rescue-") {
+		path.Dir(j.Backup) != mirrorRescue || !strings.HasPrefix(path.Base(j.Backup), "rescue-") {
 		return nil, errors.New("同期の再開に必要な、変更を移した記録を確かめられません。")
 	}
-	saved, err := g.root.ReadFile(filepath.Join(j.Backup, "manifest.json"))
+	saved, err := g.root.ReadFile(path.Join(j.Backup, "manifest.json"))
 	if err != nil || !bytes.Equal(saved, raw) {
 		return nil, errors.New("変更を移した記録が、保存したときと一致しません。")
 	}
@@ -528,15 +530,15 @@ func (g mirrorGit) verifyBackup(j *mirrorJournal) error {
 		if name == "." || name != filepath.Base(name) {
 			return errors.New("別の場所へ移したファイルの名前を確かめられません。")
 		}
-		path := filepath.Join(j.Backup, name)
-		if err := g.checkPath(path); err != nil {
+		saved := path.Join(j.Backup, name)
+		if err := g.checkPath(saved); err != nil {
 			return err
 		}
-		info, err := g.root.Lstat(path)
+		info, err := g.root.Lstat(saved)
 		if err != nil || !info.Mode().IsRegular() {
 			return errors.New("別の場所へ移したファイルの本体を確かめられません。")
 		}
-		content, err := g.root.ReadFile(path)
+		content, err := g.root.ReadFile(saved)
 		if err != nil || mirrorDigest(content) != expected {
 			return errors.New("別の場所へ移したファイルの内容が一致しません。")
 		}

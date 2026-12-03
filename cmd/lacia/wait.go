@@ -10,7 +10,9 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"time"
 
+	"github.com/imos/lacia-system/internal/agent"
 	"github.com/imos/lacia-system/internal/effect/program"
 	"github.com/imos/lacia-system/internal/handover"
 	"github.com/imos/lacia-system/internal/request"
@@ -20,6 +22,7 @@ import (
 
 const waitUsage = `使い方:
   lacia wait add --task ID (--job <context>/<名前空間>/<Job名> | --file <context>/<名前空間>/<Pod>:<パス>)
+                 [--progress <context>/<名前空間>/<Pod>:<ディレクトリー> [--wake-on <正規表現>] [--progress-after <名前>]]
                  --by <期限> [--next <宛先|owner|none>] <終わったらすること>
   lacia wait list [--task ID] [--all]
   lacia wait show <待ちか申し送りのID>
@@ -28,6 +31,17 @@ const waitUsage = `使い方:
 
 期限は、いまから待つ時間（6h、90mなど）か、日時（2026-11-19 06:00など）で指定します。
 --fileでは、処理が最後に書くファイルを終了の印にします。先頭の空白や改行を除いてfailで始まると、英字の大小を問わず失敗と判断します。
+終了の印がもうあるときや、Jobがもう終わっているときは、登録を断ります。待たずに、いま続きを進めてください。
+
+--progressでは、処理が途中の段階ごとに知らせのファイルを置くディレクトリーを、あわせて見守ります。
+新しい知らせは、名前の順（文字コード順）に、1行目をタスクの履歴に1行ずつ残すだけで、会話は起こしません。
+会話を起こすのは、--jobか--fileの対象が終わったときと、知らせの1行目がfailで始まるとき、
+--wake-onの正規表現（Goの書き方）が知らせの1行目に当たったときです。
+.で始まる名前と、.tmpや~で終わる名前のファイルは、書きかけとみなして読みません。
+--progress-afterに、最後に読んだ知らせの名前を書くと、それより後の知らせを漏らさず履歴に残します。
+省くと、登録したときにある知らせを、読んだものとして扱います。
+1つのタスクで、待ちの続きとして会話を起こすのは、1時間に6回までです。超えると、続きは起こさずに、タスクを「確認待ち」にします。
+
 --nextを省くと、登録した会話と同じ場所、同じ種類の会話に続きを届けます。登録した会話を特定できなければ、続きの会話は始めず、終了待ちの結果が出た時点で外部待ちのタスクを「確認待ち」にします。--next noneを指定したときも同じです。`
 
 // waitFlags are shared by `wait add` and `job run`.
@@ -56,7 +70,7 @@ func readThen(args []string) (string, error) {
 	return strings.TrimSpace(text), nil
 }
 
-func registerWait(in map[string]string) error {
+func registerWait(in map[string]any) error {
 	var out struct {
 		Wait  wait.Wait `json:"wait"`
 		Added bool      `json:"added"`
@@ -71,6 +85,17 @@ func registerWait(in map[string]string) error {
 	}
 	fmt.Printf("%sの終了を待ちます。待ちのIDは%s、期限は%sです。\n", w.Target(), w.ID, task.FormatWhenIn(w.By, commandLocation()))
 	fmt.Printf("タスク%sは「外部待ち」です。この会話で待ち続ける必要はありません。\n", w.TaskID)
+	if p := w.Progress; p != nil {
+		fmt.Printf("途中の知らせは、%sから読み、タスクの履歴に残します。", p.Target())
+		if p.Last != "" {
+			fmt.Printf("%sまでは読んだものとして扱います。", p.Last)
+		}
+		fmt.Print("知らせの1行目がfailで始まるとき")
+		if p.WakeOn != "" {
+			fmt.Printf("と、%sに当たるとき", p.WakeOn)
+		}
+		fmt.Println("だけ、終わる前でも続きを起こします。")
+	}
 	switch w.Next {
 	case wait.NextNone:
 		fmt.Printf("処理の終了を確かめたとき、対象が見つからなくなったとき、期限を過ぎたときは、外部待ちのタスク%sを「確認待ち」にします。続きの会話は始めません。\n", w.TaskID)
@@ -89,36 +114,7 @@ func runWait(args []string) error {
 	}
 	switch args[0] {
 	case "add":
-		fs := commandFlags("wait add")
-		common := addWaitFlags(fs)
-		job := fs.String("job", "", "待つJob（<context>/<名前空間>/<Job名>）")
-		file := fs.String("file", "", "処理の終了を知らせるファイル（<context>/<名前空間>/<Pod>:<パス>）")
-		if err := fs.Parse(args[1:]); err != nil {
-			return err
-		}
-		then, err := readThen(fs.Args())
-		if err != nil {
-			return err
-		}
-		in := map[string]string{"task": *common.task, "by": *common.by, "next": *common.next, "then": then}
-		switch {
-		case (*job == "") == (*file == ""):
-			return errors.New("--jobと--fileのどちらか1つを指定してください")
-		case *job != "":
-			parts := strings.SplitN(*job, "/", 3)
-			if len(parts) != 3 {
-				return errors.New("--jobは、<context>/<名前空間>/<Job名> の形で書いてください")
-			}
-			in["kind"], in["context"], in["namespace"], in["name"] = wait.Job, parts[0], parts[1], parts[2]
-		default:
-			target, path, ok := strings.Cut(*file, ":")
-			parts := strings.SplitN(target, "/", 3)
-			if !ok || len(parts) != 3 {
-				return errors.New("--fileは、<context>/<名前空間>/<Pod>:<パス> の形で書いてください。Podはdeploy/<名前> でも書けます")
-			}
-			in["kind"], in["context"], in["namespace"], in["name"], in["path"] = wait.File, parts[0], parts[1], parts[2], path
-		}
-		return registerWait(in)
+		return runWaitAdd(args[1:])
 	case "list":
 		fs := commandFlags("wait list")
 		taskID := fs.String("task", "", "表示する待ちと申し送りを、このタスクに絞ります")
@@ -226,6 +222,76 @@ func runWait(args []string) error {
 	return errors.New(waitUsage)
 }
 
+// runWaitAdd registers a wait after checking that its target has not
+// ended, and reads where the progress notices stand.
+func runWaitAdd(args []string) error {
+	fs := commandFlags("wait add")
+	common := addWaitFlags(fs)
+	job := fs.String("job", "", "待つJob（<context>/<名前空間>/<Job名>）")
+	file := fs.String("file", "", "処理の終了を知らせるファイル（<context>/<名前空間>/<Pod>:<パス>）")
+	progress := fs.String("progress", "", "途中の知らせを置くディレクトリー（<context>/<名前空間>/<Pod>:<ディレクトリー>）。知らせは履歴に残すだけで、会話は起こしません")
+	wakeOn := fs.String("wake-on", "", "途中の知らせのうち、1行目がこの正規表現に当たるものでは、続きの会話を起こします（--progressのとき）")
+	after := fs.String("progress-after", "", "最後に読んだ途中の知らせの名前。これより後の知らせを履歴に残します（--progressのとき）")
+	kubectl := fs.String("kubectl", "kubectl", "登録の前に対象を確かめるkubectlのコマンド")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	then, err := readThen(fs.Args())
+	if err != nil {
+		return err
+	}
+	in := map[string]any{"task": *common.task, "by": *common.by, "next": *common.next, "then": then}
+	switch {
+	case (*job == "") == (*file == ""):
+		return errors.New("--jobと--fileのどちらか1つを指定してください")
+	case *job != "":
+		parts := strings.SplitN(*job, "/", 3)
+		if len(parts) != 3 {
+			return errors.New("--jobは、<context>/<名前空間>/<Job名> の形で書いてください")
+		}
+		in["kind"], in["context"], in["namespace"], in["name"] = wait.Job, parts[0], parts[1], parts[2]
+	default:
+		target, path, ok := strings.Cut(*file, ":")
+		parts := strings.SplitN(target, "/", 3)
+		if !ok || len(parts) != 3 {
+			return errors.New("--fileは、<context>/<名前空間>/<Pod>:<パス> の形で書いてください。Podはdeploy/<名前> でも書けます")
+		}
+		in["kind"], in["context"], in["namespace"], in["name"], in["path"] = wait.File, parts[0], parts[1], parts[2], path
+	}
+	if *progress == "" && (*wakeOn != "" || *after != "") {
+		return errors.New("--wake-onと--progress-afterは、--progressと一緒に使ってください")
+	}
+	watcher := &agent.Watcher{Kubectl: *kubectl, Exec: waitKubectl}
+	target := wait.Wait{Kind: in["kind"].(string), Context: in["context"].(string), Namespace: in["namespace"].(string), Name: in["name"].(string)}
+	if path, ok := in["path"].(string); ok {
+		target.Path = path
+	}
+	if err := refuseEnded(watcher, target); err != nil {
+		return err
+	}
+	if *progress != "" {
+		where, dir, ok := strings.Cut(*progress, ":")
+		parts := strings.SplitN(where, "/", 3)
+		if !ok || len(parts) != 3 {
+			return errors.New("--progressは、<context>/<名前空間>/<Pod>:<ディレクトリー> の形で書いてください。Podはdeploy/<名前> でも書けます")
+		}
+		p := wait.Progress{Context: parts[0], Namespace: parts[1], Name: parts[2], Dir: dir, WakeOn: *wakeOn, Last: *after}
+		if p.Last == "" {
+			// What is there already counts as read; the conversation
+			// registering the wait has just looked at it.
+			names, err := watcher.ListNotices(context.Background(), p)
+			if err != nil {
+				return fmt.Errorf("途中の知らせのディレクトリーを確かめられませんでした: %w\n最後に読んだ知らせの名前を--progress-afterで指定すれば、確かめずに登録できます", err)
+			}
+			for _, name := range p.New(names, 0) {
+				p.Last = name
+			}
+		}
+		in["progress"] = p
+	}
+	return registerWait(in)
+}
+
 func printWait(w wait.Wait, full bool) {
 	line := fmt.Sprintf("%s  %s  %s  ", w.ID, w.TaskID, w.Target())
 	if w.State == wait.Waiting {
@@ -241,6 +307,22 @@ func printWait(w wait.Wait, full bool) {
 	if full {
 		if w.Detail != "" {
 			fmt.Println("  見えたこと: " + w.Detail)
+		}
+		if p := w.Progress; p != nil {
+			line := "  途中の知らせ: " + p.Target() + "。"
+			if p.Count > 0 {
+				line += fmt.Sprintf("この待ちで%d件を履歴に残しました。", p.Count)
+			}
+			if p.Last != "" {
+				line += "最後に読んだのは" + p.Last + "です。"
+			}
+			if p.WakeOn != "" {
+				line += "続きを起こす条件は" + p.WakeOn + "です。"
+			}
+			fmt.Println(line)
+		}
+		if !w.Limited.IsZero() {
+			fmt.Println("  1時間に起こせる続きの数を超えたため、続きは起こさずに、タスクを確認待ちにしました。")
 		}
 		fmt.Printf("  登録した会話: %s（%s）　続きを届ける宛先: %s\n", w.From, w.Created.In(commandLocation()).Format("2006-01-02 15:04"), w.Next)
 		if w.Then != "" {
@@ -264,6 +346,13 @@ func printHandover(h handover.Handover, full bool) {
 	if h.Via != "" {
 		fmt.Println("  届け方の記録: " + h.Via)
 	}
+	if len(h.Tried) > 0 {
+		var tried []string
+		for _, t := range h.Tried {
+			tried = append(tried, t.Text())
+		}
+		fmt.Println("  先に届けた会話: " + strings.Join(tried, "、"))
+	}
 	if action := h.RequestedAction(); action != "" {
 		fmt.Println("  お願いすること: " + action)
 	}
@@ -278,12 +367,14 @@ const tellUsage = `使い方:
 
 --toにはlocal-claudeのように、宛先の場所と会話の種類を指定します。
 登録済みの端末のCodexに仕事を引き継ぐときは、専用の会話を始めます。
-Macの動いている会話を指名するときは、--to "local-codex 22"や--to "local-claude 7"のように指定します。
+この端末で動いている会話を指名するときは、--to "local-codex 22"や--to "local-claude 7"のように指定します。
 --noticeを付けると、調整の連絡を届け、タスクの担当と状態を保ちます。
 サーバーを宛先にすると、サーバーが指定した種類の会話を起動します。
 --toを省くか、番号のない名前や種類だけを書くと、タスクを受け持つ会話か、進めている会話に届けます。
 その会話がないときは、Claude CodeからはCodexに、CodexからはClaude Codeに送ります。
 相手はlacia wait ackで受け取りを知らせます。サーバーがその会話を特定できれば、タスクの担当が替わります。
+動いている会話へ届けて3分たっても知らせがなければ、受け持つ会話、担当、
+最近そのタスクを扱った会話の順に届け直し、候補がなくなったら新しい会話を始めます。
 20分たっても知らせがなければ、受け取りの遅れを記録します。
 受け取りが遅れたときに確認待ちに出す操作があれば、--owner-actionにその操作を書いてください。
 
@@ -440,11 +531,43 @@ func runJob(args []string) error {
 	}
 	job := jobs[0]
 	fmt.Printf("%sの%sに、Job %sを投入しました。\n", *kubeContext, job.Namespace, job.Name)
-	err = registerWait(map[string]string{"task": t.ID, "kind": wait.Job, "context": *kubeContext, "namespace": job.Namespace, "name": job.Name, "by": *common.by, "next": destination.Next, "then": then})
+	err = registerWait(map[string]any{"task": t.ID, "kind": wait.Job, "context": *kubeContext, "namespace": job.Namespace, "name": job.Name, "by": *common.by, "next": destination.Next, "then": then})
 	if err != nil {
 		return fmt.Errorf("Jobは投入しましたが、終了待ちを登録できませんでした: %w\nlacia wait add --task %s --job %s/%s/%s ...で登録し直してください", err, t.ID, *kubeContext, job.Namespace, job.Name)
 	}
 	return nil
+}
+
+// waitKubectl runs kubectl for wait add. Replaced in tests.
+var waitKubectl = func(ctx context.Context, p program.Program, args ...string) (string, string, int, error) {
+	cmd := p.Command(ctx, args...)
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	err := cmd.Run()
+	if code, ok := program.ExitCode(err); ok {
+		return out.String(), errOut.String(), code, nil
+	}
+	return out.String(), errOut.String(), 0, err
+}
+
+// refuseEnded refuses a wait whose target has already ended: the wait
+// would only start a conversation for what can be done now. When the
+// target cannot be seen, as without kubectl, the wait is registered.
+func refuseEnded(watcher *agent.Watcher, target wait.Wait) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	defer cancel()
+	seen, detail := watcher.Look(ctx, target)
+	if seen != wait.Succeeded && seen != wait.Failed {
+		return nil
+	}
+	what := "Jobは、もう終わっています"
+	if target.Kind == wait.File {
+		what = "終了の印のファイルが、もうあります"
+	}
+	if detail != "" {
+		what += "（" + detail + "）"
+	}
+	return errors.New(what + "。待ちは登録しませんでした。待たずに、いま続きを進めてください。次の段を待つときは、次の終了の印を指定してください")
 }
 
 type jobRef struct{ Name, Namespace string }

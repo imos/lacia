@@ -2,9 +2,9 @@ package main
 
 import (
 	"fmt"
+	"github.com/imos/lacia-system/internal/agentcli"
 
 	"github.com/imos/lacia-system/internal/caller"
-	"github.com/imos/lacia-system/internal/effect/program"
 )
 
 // agentsRecommended is the value of the agents setting for an owner who
@@ -44,11 +44,11 @@ func checkAgents(agents string) error {
 
 // installed reports whether the agent of the kind is on PATH.
 func installed(kind string) bool {
-	agent := program.Codex(kind)
-	if kind == caller.Claude {
-		agent = program.ClaudeCode(kind)
+	makeProgram := agentcli.Kind(kind).Info().Program
+	if makeProgram == nil {
+		return false
 	}
-	_, err := agent.Find()
+	_, err := makeProgram(kind).Find()
 	return err == nil
 }
 
@@ -97,28 +97,26 @@ func conversationKind(c *serveConfig) string {
 	return ""
 }
 
-var agentTitle = map[string]string{caller.Claude: "Claude Code", caller.Codex: "Codex"}
-
 // agentsSummary tells what the agents setting chose, and what the
 // conversations and the night run on with it, for lacia config and lacia
 // doctor.
 func agentsSummary(c *serveConfig) string {
-	agents, talk := *c.str("agents"), agentTitle[conversationKind(c)]
+	agents, talk := *c.str("agents"), agentcli.Kind(conversationKind(c)).Info().Title
 	if talk == "" {
 		talk = "なし（CodexもClaude Codeも見つかりません）"
 	}
 	night := "動きません"
 	if nightOff(c) == "" {
 		if kind, _, err := nightAgentOf(c).find(); err == nil {
-			night = agentTitle[kind]
+			night = agentcli.Kind(kind).Info().Title
 		}
 	}
 	chosen := "agentsの設定はなく、codex、claude、self-agentの設定のとおりに動かします。"
 	switch agents {
 	case agentsRecommended:
-		chosen = fmt.Sprintf("おすすめ（agents = recommended）です。このバージョンのおすすめは、会話を%s、夜の処理を%sで動かし、入っていないほうの分を、入っているほうで動かすことです。", agentTitle[recommendedAgents.conversation[0]], agentTitle[recommendedAgents.night[0]])
+		chosen = fmt.Sprintf("おすすめ（agents = recommended）です。このバージョンのおすすめは、会話を%s、夜の処理を%sで動かし、入っていないほうの分を、入っているほうで動かすことです。", agentcli.Kind(recommendedAgents.conversation[0]).Info().Title, agentcli.Kind(recommendedAgents.night[0]).Info().Title)
 	case caller.Claude, caller.Codex:
-		chosen = fmt.Sprintf("%[1]sに決めています（agents = %[2]s）。会話も夜の処理も、%[1]sで動かします。", agentTitle[agents], agents)
+		chosen = fmt.Sprintf("%[1]sに決めています（agents = %[2]s）。会話も夜の処理も、%[1]sで動かします。", agentcli.Kind(agents).Info().Title, agents)
 	}
 	return fmt.Sprintf("%sいまは、会話を%sで受け、夜の処理を%sで動かします。codex、claude、self-agentをはっきり書いた項目があれば、そちらを優先します。", chosen, talk, night)
 }

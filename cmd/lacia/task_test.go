@@ -13,6 +13,7 @@ import (
 
 	"github.com/imos/lacia-system/internal/effect/program"
 	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/testrecords"
 )
 
 func TestResumeReminderOnlyWhenNotBeingWorkedOn(t *testing.T) {
@@ -182,6 +183,7 @@ func TestTaskFieldAfterRunResolvesLegacyName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	got, err := store.Get("T1001")
 	if err != nil || got.AfterRun != "S1001" || got.AfterRunSince == "" {
 		t.Fatalf("stored after_run = %q, registration = %q, error = %v", got.AfterRun, got.AfterRunSince, err)

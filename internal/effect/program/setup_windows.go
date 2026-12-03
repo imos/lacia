@@ -18,7 +18,9 @@ func PowerShell() (Program, error) {
 	return Program{filepath.Join(system, "WindowsPowerShell", "v1.0", "powershell.exe")}, nil
 }
 
-func windowsBrowser(ctx context.Context, page string) error {
+// ShellOpen opens a web page in the default browser. The shell also opens
+// files and starts programs by name, so the caller passes only web pages.
+func ShellOpen(ctx context.Context, page string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}

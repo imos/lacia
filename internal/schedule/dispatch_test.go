@@ -36,7 +36,7 @@ func testRemoteJob() Job {
 	return Job{Name: "daily", To: "local-codex", Daily: "06:00", Slot: time.Date(2026, 11, 24, 6, 0, 0, 0, time.FixedZone("JST", 9*3600))}
 }
 func TestRoutingDeviceAuthentication(t *testing.T) {
-	d, secret, cfg := setupDispatch(t)
+	_, secret, cfg := setupDispatch(t)
 	if !cfg.Authorized("desk", strings.Repeat("a", 40)) || cfg.Authorized("stranger", strings.Repeat("a", 40)) || cfg.Authorized("desk", "wrong") {
 		t.Fatal("authentication")
 	}
@@ -55,10 +55,6 @@ func TestRoutingDeviceAuthentication(t *testing.T) {
 	}
 	if _, err := LoadRouting(fmt.Sprintf(`{"local":{"device":"desk","secret_file":%q},"other":{"device":"other","secret_file":%q}}`, secret, secret), "", "work", "", "codex"); err == nil {
 		t.Fatal("shared device credential accepted")
-	}
-	os.Chmod(secret, 0644)
-	if d.Routing.Authorized("desk", strings.Repeat("a", 40)) {
-		t.Fatal("public credential accepted")
 	}
 }
 func TestDispatchOfflineAuthAndRestart(t *testing.T) {

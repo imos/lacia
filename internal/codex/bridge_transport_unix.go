@@ -62,6 +62,12 @@ func socketDir(state *disk.Dir) *disk.Dir {
 	return dir
 }
 
+// connectDeadline leaves ctx as it is: waiting for the socket has a
+// deadline of its own.
+func connectDeadline(ctx context.Context) (context.Context, context.CancelFunc) {
+	return ctx, func() {}
+}
+
 // The detached app-server can be reused after the service restarts.
 func (b *Bridge) connectTransport(ctx context.Context) (*client, error) {
 	if !network.Listening(b.socket()) {
@@ -71,13 +77,12 @@ func (b *Bridge) connectTransport(ctx context.Context) (*client, error) {
 		cmd := program.Codex(b.cfg.Command[0]).Command(context.Background(), args...)
 		cmd.Dir = b.cfg.Workspace
 		cmd.Env = append(os.Environ(), b.cfg.Env...)
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 		logFile, err := b.cfg.State.OpenAppend("app-server.log", 0o600)
 		if err != nil {
 			return nil, err
 		}
 		cmd.Stdout, cmd.Stderr = logFile, logFile
-		if err := cmd.Start(); err != nil {
+		if err := program.StartDetached(cmd); err != nil {
 			logFile.Close()
 			return nil, fmt.Errorf("Codexを起動できませんでした: %w", err)
 		}
@@ -101,9 +106,13 @@ func (b *Bridge) connectTransport(ctx context.Context) (*client, error) {
 
 func (b *Bridge) stopProcess() {
 	if b.process != nil && b.process.Process != nil {
-		syscall.Kill(-b.process.Process.Pid, syscall.SIGTERM)
+		program.StopGroup(b.process.Process.Pid, stopGrace)
 	}
 }
+
+// stopGrace is how long an app-server has to end its sub-agents and itself
+// before they are killed.
+const stopGrace = 10 * time.Second
 
 // StopServer ends the app-server recorded in stateDir, along with its
 // sub-agents. It is for planned changes that the running Codex must pick up
@@ -119,19 +128,7 @@ func StopServer(stateDir string) error {
 		return errors.New("app-server.pidの中身が正しくありません")
 	}
 	// The app-server leads its own session, so the group is everything it started.
-	if err := syscall.Kill(-pid, syscall.SIGTERM); err != nil {
-		if errors.Is(err, syscall.ESRCH) {
-			return nil
-		}
-		return err
-	}
-	for i := 0; i < 50; i++ {
-		if syscall.Kill(pid, 0) != nil {
-			return nil
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
-	return syscall.Kill(-pid, syscall.SIGKILL)
+	return program.StopGroup(pid, stopGrace)
 }
 
 type socketTransport struct{ *websocket.Conn }

@@ -41,7 +41,7 @@ func TestRoutineLoaderAndAlias(t *testing.T) {
 	if j.Err != "" || j.Enabled || j.ID != "S1001" || j.Name != "S1001" || j.Area != "work" || j.LegacyName != "github" || j.Output != "matters" {
 		t.Fatalf("job: %+v", j)
 	}
-	if j.Path != filepath.Join("areas", "work", "routines", "S1001", "routine.md") {
+	if j.Path != "areas/work/routines/S1001/routine.md" {
 		t.Fatal(j.Path)
 	}
 	if got, ok := Resolve(root, "github"); !ok || got.ID != "S1001" {

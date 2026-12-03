@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/imos/lacia-system/internal/agentcli"
 	"strings"
 
 	"github.com/imos/lacia-system/internal/caller"
@@ -17,8 +18,6 @@ const agentsQuestion = `わたしが使うAIを選んでください。このパ
 
 var agentsAnswers = map[string]string{"1": agentsRecommended, "2": caller.Claude, "3": caller.Codex,
 	agentsRecommended: agentsRecommended, caller.Claude: caller.Claude, caller.Codex: caller.Codex}
-
-var agentMaker = map[string]string{caller.Claude: "Anthropic", caller.Codex: "OpenAI"}
 
 // chooseAgents decides the agents setting of a new machine. Only with both
 // agents installed is there a choice to ask. With one, that one is chosen
@@ -47,7 +46,7 @@ func chooseAgents(a *asker, given string) (string, error) {
 		if claude {
 			have = caller.Claude
 		}
-		fmt.Printf("このパソコンには%[1]s（%[2]sのAI）だけが入っているので、会話も夜の処理も%[1]sで動かします。送り先は%[2]sだけです。\n", agentTitle[have], agentMaker[have])
+		fmt.Printf("このパソコンには%[1]s（%[2]sのAI）だけが入っているので、会話も夜の処理も%[1]sで動かします。送り先は%[2]sだけです。\n", agentcli.Kind(have).Info().Title, agentcli.Kind(have).Info().Maker)
 		return have, nil
 	}
 	fmt.Println("CodexもClaude Codeも見つかりませんでした。わたしは、どちらかを通して動きます。どちらかを入れて、ターミナルで1度起動してログインを済ませたら、lacia restart --when-idleを実行してください。両方を入れると、ふだんの会話やタスクはCodexで、夜の処理はClaude Codeで動かします（おすすめの割り当て）。")
@@ -68,11 +67,11 @@ func setupAgentsText(c *serveConfig) string {
 	var b strings.Builder
 	switch night {
 	case talk:
-		fmt.Fprintf(&b, "会話も夜の処理も、%sで動かします。", agentTitle[talk])
+		fmt.Fprintf(&b, "会話も夜の処理も、%sで動かします。", agentcli.Kind(talk).Info().Title)
 	case "":
-		fmt.Fprintf(&b, "ふだんの会話やタスクは、%sで動かします。", agentTitle[talk])
+		fmt.Fprintf(&b, "ふだんの会話やタスクは、%sで動かします。", agentcli.Kind(talk).Info().Title)
 	default:
-		fmt.Fprintf(&b, "ふだんの会話やタスクは%sで、夜の処理は%sで動かします。", agentTitle[talk], agentTitle[night])
+		fmt.Fprintf(&b, "ふだんの会話やタスクは%sで、夜の処理は%sで動かします。", agentcli.Kind(talk).Info().Title, agentcli.Kind(night).Info().Title)
 	}
 	switch agents := *c.str("agents"); agents {
 	case agentsRecommended:
@@ -82,9 +81,9 @@ func setupAgentsText(c *serveConfig) string {
 		if agents == caller.Codex {
 			other = caller.Claude
 		}
-		fmt.Fprintf(&b, "%sだけを使うように決めています。", agentTitle[agents])
+		fmt.Fprintf(&b, "%sだけを使うように決めています。", agentcli.Kind(agents).Info().Title)
 		if !installed(other) {
-			fmt.Fprintf(&b, "あとで%sを入れても、変わりません。", agentTitle[other])
+			fmt.Fprintf(&b, "あとで%sを入れても、変わりません。", agentcli.Kind(other).Info().Title)
 		}
 	}
 	return b.String()

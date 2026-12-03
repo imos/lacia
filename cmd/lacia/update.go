@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
@@ -40,8 +39,8 @@ func runUpdate(args []string) error {
 		return err
 	}
 	defer tools.Close()
-	if runtime.GOOS == "windows" {
-		return updateWindowsTrial(ctx, tools)
+	if handled, err := updateTrial(ctx, tools); handled {
+		return err
 	}
 	src := filepath.Join(tools.Path(), "src")
 	if !pathExists(src) {
@@ -77,18 +76,38 @@ func runUpdate(args []string) error {
 			return err
 		}
 	}
-	return attached(program.Make().Command(ctx, "install"), src)
+	return installFromClone(ctx, src)
+}
+
+// installFromClone does what make install does, without make: it builds
+// lacia in the clone with the Go of this machine, and runs lacia setup of
+// the new binary, which puts it in place.
+func installFromClone(ctx context.Context, src string) error {
+	if _, err := program.Go().Find(); err != nil {
+		return fmt.Errorf("Goが見つかりません。https://go.dev/dl/ から入れてから、もう1度実行してください: %w", err)
+	}
+	build, err := disk.TempDir("lacia-build-")
+	if err != nil {
+		return err
+	}
+	defer disk.RemoveTempDir(build)
+	// With a directory as the output, go build names the binary for the
+	// OS, as lacia or lacia.exe.
+	if err := attached(program.Go().Command(ctx, "build", "-o", build+string(filepath.Separator), "./cmd/lacia"), src); err != nil {
+		return fmt.Errorf("%sでlaciaをビルドできませんでした: %w", src, err)
+	}
+	entries, err := os.ReadDir(build)
+	if err != nil || len(entries) != 1 {
+		return fmt.Errorf("%sに、ビルドした実行ファイルが見つかりません: %v", build, err)
+	}
+	return attached(program.Lacia(filepath.Join(build, entries[0].Name())).Command(ctx, "setup"), src)
 }
 
 // explainUpdate prints what a conversation needs to tell the owner about the
 // releases above this binary. It reads, and changes nothing.
 func explainUpdate(ctx context.Context, out io.Writer, since string) error {
 	if !update.Comparable(release) {
-		if runtime.GOOS == "windows" {
-			fmt.Fprintln(out, "この実行ファイルは、ソースから作ったWindowsの試験版です。更新したいコミットをソースで取り出してから、lacia updateを実行してください。")
-			return nil
-		}
-		fmt.Fprintln(out, "この実行ファイルは、リリースではないビルドです。新しいリリースとは比べられません。クローンから入れた端末では、lacia updateが、クローンの取得元の変更を取り込んでビルドし直します。")
+		fmt.Fprintln(out, unreleasedBuild)
 		return nil
 	}
 	if since != "" && !update.Comparable(since) {
@@ -128,10 +147,8 @@ func runUninstall(args []string) error {
 	}
 	ctx := context.Background()
 	dir := home.Dir(os.Getenv)
-	if runtime.GOOS == "windows" {
-		if err := checkWindowsUninstall(dir); err != nil {
-			return err
-		}
+	if err := checkUninstall(dir); err != nil {
+		return err
 	}
 	root, _ := machineRoot()
 	src := filepath.Join(dir, "src")
@@ -141,11 +158,11 @@ func runUninstall(args []string) error {
 		}
 	}
 	fmt.Printf("次のものを消します。記録（%s）と、GitHubのリポジトリーは残します。\n  ログインのときにサーバーを起動する登録\n  %s\n", orNone(root), dir)
-	if runtime.GOOS != "windows" {
-		fmt.Println("  ~/.local/bin/lacia のリンク")
+	if commandLink != "" {
+		fmt.Println("  " + commandLink)
 	}
 	if notifierInstalled() {
-		fmt.Println("  通知アプリと、その設定")
+		fmt.Println("  " + notifierParts)
 	}
 	if !*yes {
 		answer, err := newAsker().ask("消してよろしければ、yesと入力してください。", "", "--yes")
@@ -156,7 +173,7 @@ func runUninstall(args []string) error {
 			return fmt.Errorf("何も消さずに止めました")
 		}
 	}
-	if err := stopServing(ctx, serveLabel()); err != nil {
+	if err := stopServing(ctx, serveLabel(), nil); err != nil {
 		return err
 	}
 	if notifierInstalled() {
@@ -164,13 +181,13 @@ func runUninstall(args []string) error {
 		if err != nil {
 			return err
 		}
-		err = withNotifierSource(tools, func(src string) error { return manage(ctx, src, "uninstall", "--remove-state") })
+		err = uninstallNotifier(ctx, tools)
 		tools.Close()
 		if err != nil {
 			return err
 		}
 	}
-	if link, err := os.Readlink(filepath.Join(home.User(os.Getenv), ".local", "bin", "lacia")); err == nil && within(dir, link) {
+	if link, err := os.Readlink(filepath.Join(home.User(os.Getenv), ".local", "bin", "lacia")); err == nil && disk.Within(dir, link) {
 		if err := disk.UnlinkCommand(); err != nil {
 			return err
 		}

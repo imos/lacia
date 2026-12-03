@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 
@@ -68,12 +67,10 @@ type serveRun struct {
 	chatLog  *daylog.Log
 }
 
-// Task Scheduler prevents duplicate task runs, but it cannot stop an owner
-// from starting another copy by hand with the same request and schedule state.
+// lockServeState keeps a second server off the same request and schedule
+// state. launchd, systemd and Task Scheduler each run one copy, but none
+// of them stops an owner from starting another by hand.
 func lockServeState(c *serveConfig) (func(), error) {
-	if runtime.GOOS != "windows" {
-		return func() {}, nil
-	}
 	stateDir := *c.str("state")
 	state, err := disk.OpenTools(stateDir)
 	if err != nil {

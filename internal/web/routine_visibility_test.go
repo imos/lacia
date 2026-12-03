@@ -246,7 +246,8 @@ func TestHomeLimitsRunningRoutinesAndIgnoresDeviceRequests(t *testing.T) {
 	if err := os.WriteFile(deviceKey, []byte(strings.Repeat("a", 40)), 0600); err != nil {
 		t.Fatal(err)
 	}
-	routing, err := schedule.LoadRouting(`{"local":{"device":"desk","secret_file":"`+deviceKey+`"}}`, root, "work", "codex", "codex")
+	keyPath, _ := json.Marshal(deviceKey)
+	routing, err := schedule.LoadRouting(`{"local":{"device":"desk","secret_file":`+string(keyPath)+`}}`, root, "work", "codex", "codex")
 	if err != nil {
 		t.Fatal(err)
 	}

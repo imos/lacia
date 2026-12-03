@@ -2,9 +2,10 @@ package web
 
 import (
 	"context"
-	"github.com/imos/lacia-system/internal/testrecords"
 	"net/http"
 	"testing"
+
+	"github.com/imos/lacia-system/internal/testrecords"
 
 	"github.com/imos/lacia-system/internal/task"
 )
@@ -14,6 +15,7 @@ func TestTaskListAdvertisesPublishedRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	const revision = "0123456789012345678901234567890123456789"
 	server := &Server{Store: store, PublishedRevision: func(context.Context) string { return revision }}
 	handler, err := server.Handler()

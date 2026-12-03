@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -38,7 +39,9 @@ func fixture(t *testing.T) (root, server, clone string) {
 	run(t, server, "add", "a")
 	run(t, server, "commit", "-qm", "first")
 	config := filepath.Join(home, "gitconfig")
-	write(t, config, "[url \""+server+"\"]\n\tinsteadOf = https://git.example.com/a/b\n[user]\n\tname = t\n\temail = t@example.com\n")
+	// Git reads a backslash in its settings as an escape; C:/... reaches
+	// the same directory on Windows.
+	write(t, config, "[url \""+filepath.ToSlash(server)+"\"]\n\tinsteadOf = https://git.example.com/a/b\n[user]\n\tname = t\n\temail = t@example.com\n")
 	t.Setenv("GIT_CONFIG_GLOBAL", config)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	clone = filepath.Join(root, "local", "git", "b")
@@ -114,10 +117,14 @@ func TestFindLeavesOutOtherCheckouts(t *testing.T) {
 }
 
 func TestOnServer(t *testing.T) {
-	for url, want := range map[string]bool{
+	urls := map[string]bool{
 		"https://github.com/a/b.git": true, "git@github.com:a/b.git": true, "ssh://git@example.com/a/b": true,
 		"/home/me/b": false, "../b": false, "file:///home/me/b": false, "": false, "./x:y": false,
-	} {
+	}
+	if runtime.GOOS == "windows" {
+		urls[`C:\Users\me\b`], urls["C:/Users/me/b"] = false, false
+	}
+	for url, want := range urls {
 		if onServer(url) != want {
 			t.Errorf("%q: want %v", url, want)
 		}

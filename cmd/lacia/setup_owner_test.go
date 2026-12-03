@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -69,19 +68,15 @@ func TestAskName(t *testing.T) {
 }
 
 func TestReadAccountDomainOfClaude(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the fake agent is a shell script")
-	}
 	bin := t.TempDir()
 	t.Setenv("PATH", bin)
-	writeFile(t, filepath.Join(bin, "claude"), `#!/bin/sh
+	fakeScript(t, filepath.Join(bin, "claude"), `#!/bin/sh
 [ "$*" = "auth status --json" ] && echo '{"loggedIn":true,"email":"a@example.com","subscriptionType":"team"}'
 `)
-	os.Chmod(filepath.Join(bin, "claude"), 0o755)
 	if got := readAccountDomain(context.Background(), "claude"); got != "example.com" {
 		t.Errorf("readAccountDomain = %q", got)
 	}
-	writeFile(t, filepath.Join(bin, "claude"), "#!/bin/sh\nexit 1\n")
+	fakeScript(t, filepath.Join(bin, "claude"), "#!/bin/sh\nexit 1\n")
 	if got := readAccountDomain(context.Background(), "claude"); got != "" {
 		t.Errorf("readAccountDomain of a failing claude = %q", got)
 	}
@@ -89,13 +84,9 @@ func TestReadAccountDomainOfClaude(t *testing.T) {
 
 // The setup query uses the account domain as the entire user message.
 func TestSearchDomainUsageWithClaude(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the fake agent is a shell script")
-	}
 	bin := t.TempDir()
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	claude := filepath.Join(bin, "claude")
-	writeFile(t, claude, `#!/bin/sh
+	fakeScript(t, filepath.Join(bin, "claude"), `#!/bin/sh
 case " $* " in
   *" --no-session-persistence "*" --tools WebSearch "*) ;;
   *) exit 1 ;;
@@ -103,9 +94,6 @@ esac
 [ "$(cat)" = 'example.co.jp' ] || exit 1
 printf '%s\n' '{"type":"result","modelUsage":{"search-model":{"webSearchRequests":'"$LACIA_TEST_DOMAIN_SEARCH_COUNT"'}},"result":"{\"usage\":\"work\",\"company\":\"例示株式会社\",\"source\":\"https://example.co.jp\"}"}'
 `)
-	if err := os.Chmod(claude, 0o755); err != nil {
-		t.Fatal(err)
-	}
 	t.Setenv("LACIA_TEST_DOMAIN_SEARCH_COUNT", "1")
 	want := domainUsage{Usage: usageWork, Company: "例示株式会社"}
 	if got := searchDomainUsage(context.Background(), "claude", "example.co.jp"); got != want {

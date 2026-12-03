@@ -7,12 +7,11 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"runtime"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/imos/lacia-system/docs/builtin"
+	"github.com/imos/lacia-system/internal/agentcli"
 	"github.com/imos/lacia-system/internal/chat"
 	"github.com/imos/lacia-system/internal/effect/disk"
 	"github.com/imos/lacia-system/internal/rules"
@@ -30,7 +29,7 @@ const SideInstructions = `あなたはレイシアです。この会話では、
 
 - 今回のメッセージで依頼された仕事だけを進めます。
 - 予約の内容は、ふだんの暮らしや仕事をもとに決めています。始める前に、だれが何を必要としているか、ふだんの前提がきょうも成り立つかを確かめてください。依頼に添えられた「いまの状況」や、この仕事で読んでよい予定を参考にします。
-- 状況がふだんと違うときは、AGENTS.mdが案内する「目的に合わせる」に従って仕事の内容を調整し、変えた点と理由を報告に1行で添えます。作業の許可、送り先、読んでよい情報の範囲は変えません。予約そのものをやめるかどうかは、自分では決めません。
+- 状況がふだんと違うときは、AGENTS.mdが案内する「目の前の状況に合わせる」に従って仕事の内容を調整し、変えた点と理由を報告に1行で添えます。作業の許可、送り先、読んでよい情報の範囲は変えません。予約そのものをやめるかどうかは、自分では決めません。
 <!-- tasks -->
 - タスクの操作にはlaciaコマンドを使います。laciaが見つからないときは、環境変数LACIA_BINに入っているパスで実行してください。
 <!-- /tasks -->
@@ -171,12 +170,8 @@ func (b *Bridge) connectLocked(ctx context.Context) error {
 			return nil
 		}
 	}
-	if runtime.GOOS == "windows" {
-		// The stdio transport has no socket connection deadline.
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
-		defer cancel()
-	}
+	ctx, cancel := connectDeadline(ctx)
+	defer cancel()
 	c, err := b.connectTransport(ctx)
 	if err != nil {
 		return err
@@ -230,8 +225,8 @@ func (b *Bridge) connectLocked(ctx context.Context) error {
 	} else if b.cfg.Sandbox != "" {
 		params["sandbox"] = b.cfg.Sandbox
 	}
-	if !b.cfg.ReviewOnly && OpensNetwork(Home(b.codexHome(), os.Getenv), []string{b.cfg.Sandbox}) {
-		config[NetworkSetting] = true
+	if !b.cfg.ReviewOnly && agentcli.CodexOpensNetwork(agentcli.CodexHome(b.codexHome(), os.Getenv), []string{b.cfg.Sandbox}) {
+		config[agentcli.CodexNetworkSetting] = true
 	}
 	var started struct {
 		Thread struct {
@@ -462,7 +457,7 @@ func (b *Bridge) Stop() {
 }
 
 func (b *Bridge) launchArgs() []string {
-	args := WithMemoryDefaults(append(append([]string{}, b.cfg.Command[1:]...), "app-server"))
+	args := agentcli.CodexWithMemoryDefaults(append(append([]string{}, b.cfg.Command[1:]...), "app-server"))
 	if b.cfg.ReviewOnly {
 		for _, feature := range []string{"apps", "plugins", "image_generation", "multi_agent", "multi_agent_v2",
 			"goals", "browser_use", "browser_use_external", "computer_use", "tool_suggest", "hooks", "shell_tool", "shell_snapshot"} {

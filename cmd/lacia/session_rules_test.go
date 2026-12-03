@@ -30,16 +30,11 @@ func TestSessionRulesFollowExecutableAndFallback(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte("lacia rules"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	executable := filepath.Join(t.TempDir(), "lacia")
+	// Each replacement is a binary of its own, as after an update.
+	var executable string
 	replace := func(body string) {
 		t.Helper()
-		replacement := executable + ".next"
-		if err := os.WriteFile(replacement, []byte("#!/bin/sh\n"+body), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Rename(replacement, executable); err != nil {
-			t.Fatal(err)
-		}
+		executable = fakeScript(t, filepath.Join(t.TempDir(), "lacia"), "#!/bin/sh\n"+body)
 	}
 	ctx := context.Background()
 	// A trusted replacement is launched from the selected record root.
@@ -57,7 +52,7 @@ echo '{"core":"FIRST","behavior":"BEHAVIOR","revision":{"core":"one"}}'`)
 	}
 	replace("exit 1\n")
 	fallback := sessionRules(ctx, root, executable)
-	if !strings.Contains(fallback.Core, "レイシアの決まり") || fallback.Behavior == "" {
+	if !strings.Contains(fallback.Core, "わたしの決まりごと") || fallback.Behavior == "" {
 		t.Fatal("cannot read the embedded fallback")
 	}
 	got := resolveWindowInstructions("HEAD", root, fallback)

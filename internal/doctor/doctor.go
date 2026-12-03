@@ -87,6 +87,7 @@ func CheckWithState(root string, links bool, context task.StateContext) Report {
 	if err != nil {
 		r.errorf("タスクを読めません: %v", err)
 	} else {
+		defer store.Close()
 		for _, p := range store.Problems() {
 			r.errorf("%sを読めません: %s", p.Path, p.Err)
 		}
@@ -140,6 +141,7 @@ func checkTaskSetting(r *Report, root string, cfg task.Config) {
 	if err != nil {
 		return
 	}
+	defer store.Close()
 	for _, t := range store.List() {
 		if !t.Status.Closed() {
 			r.notef("%sは閉じていないタスクです。この記録はタスクを持たない使い方なので、状態を変えられません。続きがあるなら覚え書きへ移し、閉じるときは、いったん.lacia/config.jsonのtasksを外してください。", t.ID)
@@ -235,7 +237,7 @@ func checkAreaRoutines(r *Report, root string, cfg task.Config) {
 			continue
 		}
 		for _, entry := range routines {
-			dir := filepath.Join(base, entry.Name())
+			dir := path.Join(base, entry.Name())
 			file, err := task.RoutineDefinition(root, area, entry.Name())
 			night := area == task.SystemArea && entry.Name() == task.NightRoutineID
 			if err != nil || file == "" && !night {
@@ -243,7 +245,7 @@ func checkAreaRoutines(r *Report, root string, cfg task.Config) {
 				continue
 			}
 			if filepath.Base(file) == task.RoutineFile && isFile(filepath.Join(root, dir, task.RoutineLocalFile)) {
-				r.notef("%sは使われていません。%sに書いてください。", filepath.Join(dir, task.RoutineLocalFile), file)
+				r.notef("%sは使われていません。%sに書いてください。", path.Join(dir, task.RoutineLocalFile), file)
 			}
 			files, err := os.ReadDir(filepath.Join(root, dir))
 			if err != nil {
@@ -252,7 +254,7 @@ func checkAreaRoutines(r *Report, root string, cfg task.Config) {
 			}
 			for _, f := range files {
 				if !allowed[f.Name()] {
-					r.errorf("%sは定期タスクの直下に置くものではありません。", filepath.Join(dir, f.Name()))
+					r.errorf("%sは定期タスクの直下に置くものではありません。", path.Join(dir, f.Name()))
 				}
 			}
 		}

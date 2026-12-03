@@ -130,15 +130,11 @@ func (s *Store) locked(id string, fn func() error) error {
 	}
 	// The records directory itself is the lock, so that no lock file is
 	// written outside the records.
-	f, err := os.Open(s.Root)
+	unlock, err := disk.LockDir(s.Root)
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-	if err = disk.LockFile(f, true); err != nil {
-		return err
-	}
-	defer disk.UnlockFile(f)
+	defer unlock()
 	return fn()
 }
 

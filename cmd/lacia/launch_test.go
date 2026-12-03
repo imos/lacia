@@ -8,10 +8,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/imos/lacia-system/internal/agentcli"
 	"github.com/imos/lacia-system/internal/calendar"
 	"github.com/imos/lacia-system/internal/chat"
 	"github.com/imos/lacia-system/internal/codex"
@@ -81,15 +83,15 @@ func TestRulesWithoutARepository(t *testing.T) {
 
 func TestLaunchArgs(t *testing.T) {
 	root := filepath.Join(string(filepath.Separator), "records")
-	inside := launchArgs("claude", "指示", root, filepath.Join(root, "work"), []string{"--resume"}, false, "{}")
+	inside := agentcli.ClaudePromptArgs("指示", root, filepath.Join(root, "work"), []string{"--resume"}, "{}")
 	if got := strings.Join(inside, " "); got != "--append-system-prompt 指示 --settings {} --resume" {
 		t.Errorf("claude inside the repository: %s", got)
 	}
-	outside := launchArgs("claude", "指示", root, filepath.Join(string(filepath.Separator), "code"), nil, false, "{}")
+	outside := agentcli.ClaudePromptArgs("指示", root, filepath.Join(string(filepath.Separator), "code"), nil, "{}")
 	if got := strings.Join(outside, " "); got != "--append-system-prompt 指示 --settings {} --add-dir "+root {
 		t.Errorf("claude outside the repository: %s", got)
 	}
-	codex := launchArgs("codex", "1行目\n\"2行目\"", root, root, []string{"resume", "--last"}, false, "{}")
+	codex := agentcli.CodexPromptArgs("1行目\n\"2行目\"", []string{"resume", "--last"}, false)
 	if got := strings.Join(codex, " "); got != `-c features.memories=false -c memories.generate_memories=false -c developer_instructions="1行目\n\"2行目\"" resume --last` {
 		t.Errorf("codex: %s", got)
 	}
@@ -105,7 +107,10 @@ func TestLaunchMemoryProcess(t *testing.T) {
 		if err := run(os.Args[3:]); err != nil {
 			t.Fatal(err)
 		}
-		return
+		// On Unix, the agent has replaced this process. Windows returns
+		// once it has ended; the testing package must add nothing to
+		// what it printed.
+		os.Exit(0)
 	}
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, ".lacia"), 0o755); err != nil {
@@ -116,6 +121,7 @@ func TestLaunchMemoryProcess(t *testing.T) {
 	}
 	mock := filepath.Join(dir, "agent")
 	script := `#!/bin/sh
+case "$2 $3" in "debug models") echo '` + fakeCatalog + `'; exit 0 ;; esac
 printf '%s memory=%s\n' "$1" "${CLAUDE_CODE_DISABLE_AUTO_MEMORY-unset}"
 shift
 for arg do
@@ -124,9 +130,7 @@ for arg do
   esac
 done
 `
-	if err := os.WriteFile(mock, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mock = fakeScript(t, mock, script)
 	const config = `{"default":"work","logins":{
 	"work":{"codex":["./agent","codex-work"],"claude":["./agent","claude-work"]},
 	"personal":{"codex":["./agent","codex-personal"],"claude":["./agent","claude-personal"]}
@@ -250,7 +254,7 @@ func TestWindowInstructions(t *testing.T) {
 	os.WriteFile(filepath.Join(root, ".lacia", "config.json"), []byte(`{"user":"田中さん"}`), 0o644)
 	os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte("`lacia rules` を読んでください。\n"), 0o644)
 	got := windowInstructions(text, root)
-	if !strings.HasPrefix(got, "あなたはレイシアです。田中さんの秘書です。") || !strings.Contains(got, "# レイシアの決まり") || strings.Contains(got, rules.OwnerMark) {
+	if !strings.HasPrefix(got, "あなたはレイシアです。田中さんの秘書です。") || !strings.Contains(got, "# わたしの決まりごと") || strings.Contains(got, rules.OwnerMark) {
 		t.Errorf("unexpected instructions:\n%.300s", got)
 	}
 }
@@ -276,7 +280,7 @@ func TestWindowInstructionsWithoutTasks(t *testing.T) {
 			if makes := strings.Contains(got, "lacia task new --area"); makes != keeps {
 				t.Errorf("%s, tasks %v: the rules tell how to make a task: %v", name, keeps, makes)
 			}
-			if without := strings.Contains(got, "## タスクを持たない記録"); without == keeps {
+			if without := strings.Contains(got, "## タスクを作らない記録の扱い"); without == keeps {
 				t.Errorf("%s, tasks %v: the core for no tasks is there: %v", name, keeps, without)
 			}
 		}
@@ -368,8 +372,8 @@ func TestChooseLogin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if command, name, err := chooseLogin("codex", "", none); err != nil || name != "" || strings.Join(command, " ") != "codex" {
-		t.Errorf("no list: %v %q %v", command, name, err)
+	if p, err := none.Profile("codex", ""); err != nil || p.LoginName() != "" || strings.Join(p.Command, " ") != "codex" {
+		t.Errorf("no list: %+v %v", p, err)
 	}
 	os.WriteFile(path, []byte(`{"default":"work","logins":{
 		"work":{"label":"仕事用","codex":["codex-work"],"codex_home":"~/.codex-work"},
@@ -398,17 +402,17 @@ func TestChooseLogin(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		command, chosen, err := chooseLogin(c.kind, options.login, list)
-		if err != nil || strings.Join(command, " ") != c.command || chosen != c.chosen || strings.Join(options.args, " ") != c.remaining {
-			t.Errorf("%s %q %v: %v %q %v %v", c.kind, c.name, c.rest, command, chosen, options.args, err)
+		p, err := list.Profile(c.kind, options.login)
+		if err != nil || strings.Join(p.Command, " ") != c.command || p.LoginName() != c.chosen || strings.Join(options.args, " ") != c.remaining {
+			t.Errorf("%s %q %v: %+v %v %v", c.kind, c.name, c.rest, p, options.args, err)
 		}
 	}
 	// The default login has no command for Claude Code: it starts as it is installed.
-	if command, name, err := chooseLogin("claude", "", list); err != nil || name != "" || strings.Join(command, " ") != "claude" {
-		t.Errorf("claude without a login: %v %q %v", command, name, err)
+	if p, err := list.Profile("claude", ""); err != nil || !p.Installed || strings.Join(p.Command, " ") != "claude" {
+		t.Errorf("claude without a login: %+v %v", p, err)
 	}
 	for _, c := range [][]string{{"codex", "other"}, {"claude", "work"}} {
-		if _, _, err := chooseLogin(c[0], c[1], list); err == nil {
+		if _, err := list.Profile(c[0], c[1]); err == nil {
 			t.Errorf("%v was started", c)
 		}
 	}
@@ -430,11 +434,11 @@ func TestChooseLogin(t *testing.T) {
 		}
 	}
 	env := map[string]string{"HOME": "/home/u"}
-	if got := login.ListPath(func(k string) string { return env[k] }); got != "/home/u/.lacia/config/logins.json" {
+	if got := login.ListPath(func(k string) string { return env[k] }); got != filepath.Join("/home/u", ".lacia", "config", "logins.json") {
 		t.Errorf("path = %q", got)
 	}
 	env["LACIA_CONFIG_DIR"] = "/etc/lacia"
-	if got := login.ListPath(func(k string) string { return env[k] }); got != "/etc/lacia/logins.json" {
+	if got := login.ListPath(func(k string) string { return env[k] }); got != filepath.Join("/etc/lacia", "logins.json") {
 		t.Errorf("path = %q", got)
 	}
 }
@@ -448,7 +452,7 @@ func TestClaudeTakesMessagesAndRunsTheHook(t *testing.T) {
 		}
 		Sandbox *struct{ Enabled bool }
 	}
-	if err := json.Unmarshal([]byte(claudeSettings("/Applications/It's here/lacia", true)), &got); err != nil {
+	if err := json.Unmarshal([]byte(agentcli.ClaudeSettings("/Applications/It's here/lacia", true)), &got); err != nil {
 		t.Fatal(err)
 	}
 	if got.Inbound != "accept" || got.Sandbox == nil || got.Sandbox.Enabled || len(got.Hooks) != 3 || got.Hooks["PreToolUse"][0].Matcher != "Agent" {
@@ -458,7 +462,7 @@ func TestClaudeTakesMessagesAndRunsTheHook(t *testing.T) {
 	if err != nil || string(out) != "/Applications/It's here/lacia|hook|claude|" {
 		t.Fatalf("the hook command splits into %q, %v", out, err)
 	}
-	if strings.Contains(claudeSettings("", false), "hooks") || strings.Contains(claudeSettings("", false), "sandbox") {
+	if strings.Contains(agentcli.ClaudeSettings("", false), "hooks") || strings.Contains(agentcli.ClaudeSettings("", false), "sandbox") {
 		t.Fatal("hooks without a binary, or a sandbox setting without --yolo")
 	}
 }
@@ -479,7 +483,7 @@ func TestYoloMeansTheSameForBothAgents(t *testing.T) {
 		// Codex has the flag itself.
 		{"codex", []string{"--yolo", "exec", "-"}, "--yolo exec -", true},
 	} {
-		got, yolo := yoloArgs(c.kind, c.rest)
+		got, yolo := agentcli.YoloArgs(agentcli.Kind(c.kind).CLI(), c.rest)
 		if strings.Join(got, " ") != c.want || yolo != c.yolo {
 			t.Errorf("%s %v: %v %v", c.kind, c.rest, got, yolo)
 		}
@@ -541,7 +545,7 @@ func TestEveryEntryPointReceivesSharedChatBehavior(t *testing.T) {
 					strings.Contains(prompt, task.DefaultOwner) {
 					t.Errorf("%s has an unfilled policy mark", name)
 				}
-				if mode != "managed" && strings.Contains(prompt, "# レイシアの決まり") {
+				if mode != "managed" && strings.Contains(prompt, "# わたしの決まりごと") {
 					t.Errorf("%s imported unrelated core rules", name)
 				}
 				if chat.WithBehavior(prompt, owner) != prompt {
@@ -560,7 +564,10 @@ func TestLaunchStartsInTheRecords(t *testing.T) {
 		if err := run(os.Args[3:]); err != nil {
 			t.Fatal(err)
 		}
-		return
+		// On Unix, the agent has replaced this process. Windows returns
+		// once it has ended; the testing package must add nothing to
+		// what it printed.
+		os.Exit(0)
 	}
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -572,10 +579,15 @@ func TestLaunchStartsInTheRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	agent := filepath.Join(base, "agent")
-	if err := os.WriteFile(agent, []byte("#!/bin/sh\necho \"$(pwd -P) $PWD $LACIA_TASKS\"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	logins := `{"default":"work","logins":{"work":{"codex":["` + agent + `"]}}}`
+	// The shell of Git for Windows sees the paths in a form of its own,
+	// which cygpath turns back.
+	agent = fakeScript(t, agent, `#!/bin/sh
+case "$1 $2" in "debug models") echo '`+fakeCatalog+`'; exit 0 ;; esac
+real=$(pwd -P) dir=$PWD
+command -v cygpath >/dev/null && real=$(cygpath -w "$real") dir=$(cygpath -w "$dir")
+echo "$real $dir $LACIA_TASKS"
+`)
+	logins := `{"default":"work","logins":{"work":{"codex":[` + strconv.Quote(agent) + `]}}}`
 	if err := os.WriteFile(filepath.Join(base, "logins.json"), []byte(logins), 0o600); err != nil {
 		t.Fatal(err)
 	}

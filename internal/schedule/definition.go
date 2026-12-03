@@ -3,6 +3,7 @@ package schedule
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -43,7 +44,7 @@ func placed(root string, cfg task.Config) (used, shadowed []placedRoutine) {
 			id := filepath.Base(dir)
 			file, err := task.RoutineDefinition(root, area, id)
 			if err != nil {
-				file = filepath.Join(task.RoutineBase(area), id, task.RoutineFile)
+				file = path.Join(task.RoutineBase(area), id, task.RoutineFile)
 			}
 			if file == "" {
 				continue

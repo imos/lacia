@@ -122,6 +122,7 @@ func TestTaskListsShowAndSortByStatusTime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	now := time.Date(2026, 11, 26, 12, 0, 0, 0, task.JST)
 	makeTask := func(status task.Status, hours time.Duration, known bool) task.Task {
 		t.Helper()

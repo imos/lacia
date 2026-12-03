@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/imos/lacia-system/internal/agentcli"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -134,7 +135,7 @@ func searchDomainUsage(ctx context.Context, kind, domain string) domainUsage {
 	switch kind {
 	case caller.Claude:
 		runner := claudecode.New(claudecode.Config{
-			Workspace: workspace, Instructions: domainSearchInstructions, Env: claudecode.WithMemory(nil, false),
+			Workspace: workspace, Instructions: domainSearchInstructions, Env: agentcli.ClaudeWithMemory(nil, false),
 			Ephemeral: true, ReviewOnly: true, AllowWebSearch: true,
 		})
 		reply, _, err = runner.Run(ctx, domain)
@@ -167,7 +168,7 @@ func askUsage(ctx context.Context, o *setupOptions, a *asker) (string, error) {
 	}
 	def, note := "3", ""
 	if kind := conversationAgent(o.agents); kind != "" {
-		fmt.Fprintf(a.out, "%sにログインしているアカウントを確かめています。\n", agentTitle[kind])
+		fmt.Fprintf(a.out, "%sにログインしているアカウントを確かめています。\n", agentcli.Kind(kind).Info().Title)
 		if domain := readAccountDomain(ctx, kind); domain != "" {
 			fmt.Fprintln(a.out, "メールのドメインを公開ウェブで確認しています。")
 			suggestion := searchDomainUsage(ctx, kind, domain)

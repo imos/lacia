@@ -12,8 +12,9 @@ import (
 // These are the only places lacia writes outside the records and the tools
 // directory:
 //
-//   - the definition that keeps the server running, and the link that puts
-//     lacia in PATH, each at a path fixed here;
+//   - the definition that keeps the server running (a launchd agent, or a
+//     systemd unit of the user), and the link that puts lacia in PATH, each
+//     at a path fixed here;
 //   - a directory in the system's temporary directory for what lasts one
 //     conversation (TempDir), or for the socket of a Codex whose state
 //     directory belongs to another user (SocketDir);
@@ -43,11 +44,65 @@ func RemoveLaunchAgent(label string) error {
 }
 
 func launchAgent(label string) (*Dir, string, error) {
-	if label == "" || strings.ContainsAny(label, `/\`) || strings.HasPrefix(label, ".") {
-		return nil, "", fmt.Errorf("常駐の名前%qは、ファイルの名前に使えません", label)
+	if err := checkLabel(label); err != nil {
+		return nil, "", err
 	}
 	dir, err := homeDir("Library/LaunchAgents", 0o755)
 	return dir, label + ".plist", err
+}
+
+func checkLabel(label string) error {
+	if label == "" || strings.ContainsAny(label, `/\`) || strings.HasPrefix(label, ".") {
+		return fmt.Errorf("常駐の名前%qは、ファイルの名前に使えません", label)
+	}
+	return nil
+}
+
+// SystemdUnitPath is where systemd looks for the units of the user:
+// $XDG_CONFIG_HOME/systemd/user, or ~/.config/systemd/user.
+func SystemdUnitPath(label string) (string, error) {
+	if err := checkLabel(label); err != nil {
+		return "", err
+	}
+	config := os.Getenv("XDG_CONFIG_HOME")
+	if !filepath.IsAbs(config) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		config = filepath.Join(home, ".config")
+	}
+	return filepath.Join(config, "systemd", "user", label+".service"), nil
+}
+
+// InstallSystemdUnit writes the unit of the user at SystemdUnitPath.
+func InstallSystemdUnit(label string, unit []byte) error {
+	path, err := SystemdUnitPath(label)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	dir, err := open(filepath.Dir(path), 0o755)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return dir.WriteFile(filepath.Base(path), unit, 0o644)
+}
+
+func RemoveSystemdUnit(label string) error {
+	path, err := SystemdUnitPath(label)
+	if err != nil {
+		return err
+	}
+	dir, err := open(filepath.Dir(path), 0o755)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return dir.Remove(filepath.Base(path))
 }
 
 // LinkCommand makes ~/.local/bin/lacia a symbolic link to target, replacing

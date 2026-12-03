@@ -2,26 +2,68 @@ package claudecode
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/fakecmd"
 	"github.com/imos/lacia-system/internal/rules"
 )
 
-// fake writes a stand-in for the claude command. It records its arguments
-// and standard input, and answers as the script says.
-func fake(t *testing.T, body string) (command, dir string) {
+func TestMain(m *testing.M) {
+	if fakecmd.Name() == "claude" {
+		fakeClaude()
+		return
+	}
+	os.Exit(m.Run())
+}
+
+// answer is what the stand-in for claude does, kept beside it in
+// answer.json: it prints Stdout, or Resumed when asked to resume, writes
+// Stderr, and ends with Exit.
+type answer struct {
+	Stdout, Resumed, Stderr string
+	Exit                    int
+}
+
+// fakeClaude records its arguments, one run to a line, and its standard
+// input beside itself, and answers as answer.json says.
+func fakeClaude() {
+	dir := filepath.Dir(os.Args[0])
+	var a answer
+	data, _ := os.ReadFile(filepath.Join(dir, "answer.json"))
+	json.Unmarshal(data, &a)
+	args := strings.Join(os.Args[1:], " ")
+	appendTo := func(name, text string) {
+		f, _ := os.OpenFile(filepath.Join(dir, name), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+		f.WriteString(text)
+		f.Close()
+	}
+	appendTo("args", args+"\n")
+	input, _ := io.ReadAll(os.Stdin)
+	appendTo("stdin", string(input))
+	if a.Resumed != "" && strings.Contains(args, "--resume") {
+		a.Stdout = a.Resumed
+	}
+	fmt.Print(a.Stdout)
+	fmt.Fprint(os.Stderr, a.Stderr)
+	os.Exit(a.Exit)
+}
+
+// fake makes a stand-in for the claude command that answers with a.
+func fake(t *testing.T, a answer) (command, dir string) {
 	t.Helper()
 	dir = t.TempDir()
-	command = filepath.Join(dir, "claude")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + dir + "/args\ncat >> " + dir + "/stdin\n" + body + "\n"
-	if err := os.WriteFile(command, []byte(script), 0o755); err != nil {
+	data, _ := json.Marshal(a)
+	if err := os.WriteFile(filepath.Join(dir, "answer.json"), data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return command, dir
+	return fakecmd.Install(t, dir, "claude"), dir
 }
 
 func read(t *testing.T, path string) string {
@@ -31,7 +73,7 @@ func read(t *testing.T, path string) string {
 }
 
 func TestRunKeepsOneConversation(t *testing.T) {
-	command, dir := fake(t, `echo '{"type":"result","is_error":false,"result":"はい。","session_id":"s-1","uuid":"u-1"}'`)
+	command, dir := fake(t, answer{Stdout: `{"type":"result","is_error":false,"result":"はい。","session_id":"s-1","uuid":"u-1"}`})
 	state := filepath.Join(dir, "state")
 	r := New(Config{Command: []string{command}, Workspace: dir, State: testState(t, state), Instructions: "指示"})
 
@@ -45,7 +87,7 @@ func TestRunKeepsOneConversation(t *testing.T) {
 	if _, _, err := r.Run(context.Background(), "続きです"); err != nil {
 		t.Fatal(err)
 	}
-	args := strings.Split(strings.TrimSpace(read(t, dir+"/args")), "\n")
+	args := strings.Split(strings.TrimSpace(read(t, filepath.Join(dir, "args"))), "\n")
 	if strings.Contains(args[0], "--resume") || !strings.HasSuffix(args[1], "--resume s-1") {
 		t.Errorf("the second run must resume the first:\n%s", strings.Join(args, "\n"))
 	}
@@ -54,13 +96,13 @@ func TestRunKeepsOneConversation(t *testing.T) {
 			t.Errorf("arguments lack %q: %s", want, args[0])
 		}
 	}
-	if got := read(t, dir+"/stdin"); got != "こんにちは続きです" {
+	if got := read(t, filepath.Join(dir, "stdin")); got != "こんにちは続きです" {
 		t.Errorf("the messages must go in on standard input: %q", got)
 	}
 }
 
 func TestRunStartsAgainWhenTheSessionIsGone(t *testing.T) {
-	command, dir := fake(t, `case "$*" in *--resume*) echo "No conversation found with session ID: old";; *) echo '{"type":"result","result":"新しく始めました。","session_id":"s-2"}';; esac`)
+	command, dir := fake(t, answer{Stdout: `{"type":"result","result":"新しく始めました。","session_id":"s-2"}`, Resumed: "No conversation found with session ID: old"})
 	state := filepath.Join(dir, "state")
 	os.MkdirAll(state, 0o700)
 	os.WriteFile(filepath.Join(state, "session"), []byte("old\n"), 0o600)
@@ -72,12 +114,12 @@ func TestRunStartsAgainWhenTheSessionIsGone(t *testing.T) {
 }
 
 func TestRunReportsFailures(t *testing.T) {
-	command, dir := fake(t, `echo '{"type":"result","is_error":true,"result":"利用の上限に達しました"}'`)
+	command, dir := fake(t, answer{Stdout: `{"type":"result","is_error":true,"result":"利用の上限に達しました"}`})
 	r := New(Config{Command: []string{command}, Workspace: dir, Ephemeral: true})
 	if _, _, err := r.Run(context.Background(), "x"); err == nil || !strings.Contains(err.Error(), "利用の上限") {
 		t.Errorf("err = %v", err)
 	}
-	command, dir = fake(t, `echo "boom" >&2; exit 3`)
+	command, dir = fake(t, answer{Stderr: "boom", Exit: 3})
 	r = New(Config{Command: []string{command}, Workspace: dir, Ephemeral: true})
 	if _, _, err := r.Run(context.Background(), "x"); err == nil || !strings.Contains(err.Error(), "boom") {
 		t.Errorf("err = %v", err)
@@ -88,7 +130,7 @@ func TestRunReportsFailures(t *testing.T) {
 }
 
 func TestRunReloadsRulesBetweenRequests(t *testing.T) {
-	command, dir := fake(t, `echo '{"type":"result","result":"はい。","session_id":"s-1"}'`)
+	command, dir := fake(t, answer{Stdout: `{"type":"result","result":"はい。","session_id":"s-1"}`})
 	state := filepath.Join(dir, "state")
 	current := "版一"
 	config := Config{Command: []string{command}, Workspace: dir, State: testState(t, state), CurrentInstructions: func(context.Context) (string, rules.Revision) {

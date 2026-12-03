@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/testrecords"
 	"github.com/imos/lacia-system/internal/web"
 )
 
@@ -29,6 +30,7 @@ func TestRecheckCommands(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				testrecords.CloseLater(t, store)
 				handler, err := (&web.Server{Store: store}).Handler()
 				if err != nil {
 					t.Fatal(err)

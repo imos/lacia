@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/imos/lacia-system/internal/caller"
 	"github.com/imos/lacia-system/internal/handover"
@@ -206,7 +207,7 @@ func TestNamedMacNoticeKeepsOwnerAndShowsDelivery(t *testing.T) {
 		t.Fatal("a coordination message became a condition for waiting")
 	}
 	_, page, _ := get(t, h, "/tasks/T1001")
-	if !strings.Contains(page, "Macへの到着をまだ確認できていません") {
+	if !strings.Contains(page, "手元の端末への到着をまだ確認できていません") {
 		t.Fatal("page did not show pending Mac delivery")
 	}
 	for _, body := range []string{`{"start":"mac","place":"local","attempt":"one"}`, `{"via":"MacのCodexが受け付けました","attempt":"one"}`} {
@@ -257,10 +258,12 @@ func TestMacHandoverDispatchRetryAndNamedEnd(t *testing.T) {
 	if code := dispatchMacHandover(h, named, `{"target_ended":true}`); code != http.StatusOK {
 		t.Fatalf("target ended = %d", code)
 	}
+	// With no other conversation for the task, a new one takes it.
 	item, _ := s.Handovers.Get(named)
 	_, page, _ := get(t, h, "/tasks/T1001")
-	if item.State != handover.Skipped || item.TargetEnded.IsZero() || !strings.Contains(page, "指定した会話は、受け取る前に終了しました") {
-		t.Fatalf("named termination not displayed: %+v", item)
+	if item.State != handover.Queued || item.Conversation != "" || len(item.Tried) != 1 || item.Tried[0].Result != handover.TryEnded ||
+		!strings.Contains(page, "受け取る前に終わっていました）。ほかに届ける会話がないので、新しい会話を始めます。") {
+		t.Fatalf("named termination not handled: %+v", item)
 	}
 }
 
@@ -285,5 +288,50 @@ func TestMessagesGoToTheMainConversationThatHasTheTask(t *testing.T) {
 		if item.Next != c.next || item.Conversation != c.pinned {
 			t.Errorf("from %s to %q: next %q, conversation %q", c.from.Name(), c.to, item.Next, item.Conversation)
 		}
+	}
+}
+
+func TestAnUnansweredMessageGoesToTheNextConversation(t *testing.T) {
+	store, s, h, now := setupWaits(t)
+	setDestinationTestServer(s)
+	// local-claude keeps the task, local-codex works on it, and another
+	// Codex wrote in its history.
+	as(t, h, otherMacCodex, "POST", "/api/tasks/T1001", `{"log":"調べました。"}`)
+	as(t, h, macClaude, "POST", "/api/tasks/T1001", `{"keep":true}`)
+	store.SetStatus("T1001", task.Waiting, "local-claude", "")
+	window := caller.Caller{Place: "work", Host: "pod", Agents: []caller.Agent{{Kind: caller.Codex, PID: 1, Session: "window"}}}
+	id := addMacHandover(t, h, window, "", handover.KindNotice)
+	deliver := func(attempt string) {
+		t.Helper()
+		for _, body := range []string{`{"start":"mac","place":"local","attempt":"` + attempt + `"}`, `{"via":"届けました","attempt":"` + attempt + `"}`} {
+			if code := dispatchMacHandover(h, id, body); code != http.StatusOK {
+				t.Fatalf("%s = %d", body, code)
+			}
+		}
+	}
+	deliver("one")
+	if item, _ := s.Handovers.Get(id); item.Conversation != macClaude.Key() {
+		t.Fatalf("first = %+v", item)
+	}
+	*now = now.Add(handover.AckWithin - time.Second)
+	s.tickHandovers(*now)
+	if item, _ := s.Handovers.Get(id); item.Conversation != macClaude.Key() || len(item.Tried) != 0 {
+		t.Fatalf("moved before three minutes: %+v", item)
+	}
+	*now = now.Add(time.Second)
+	s.tickHandovers(*now)
+	item, _ := s.Handovers.Get(id)
+	if item.Conversation != otherMacCodex.Key() || item.Next != "local-codex" || item.State != handover.Queued || len(item.Tried) != 1 {
+		t.Fatalf("second = %+v", item)
+	}
+	deliver("two")
+	// The first one reads it late: it may still take it, being the first.
+	// The second one is then refused.
+	as(t, h, macClaude, "POST", "/api/handovers/"+id, `{"ack":true}`)
+	if code := status(h, otherMacCodex, "/api/handovers/"+id, `{"ack":true}`); code != http.StatusConflict {
+		t.Fatalf("a second receipt = %d", code)
+	}
+	if log := logOf(t, store, "T1001"); !strings.Contains(log, "local-claude（3分以内に受け取りがありませんでした）。local-codexへ届け直します。") {
+		t.Errorf("log = %s", log)
 	}
 }

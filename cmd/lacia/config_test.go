@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/imos/lacia-system/internal/permtest"
 )
 
 func TestApplyConfig(t *testing.T) {
@@ -94,8 +96,8 @@ func TestWriteShims(t *testing.T) {
 		if !strings.Contains(string(data), want) || strings.Contains(string(data), "@LACIA@") {
 			t.Errorf("%s lacks %q", name, want)
 		}
-		if info, _ := os.Stat(path); info.Mode().Perm() != 0o755 {
-			t.Errorf("%s is not executable: %v", name, info.Mode())
+		if err := permtest.Check(path, 0o755); err != nil {
+			t.Errorf("%s is not executable: %v", name, err)
 		}
 	}
 	// A second start with another binary points the commands at it, and

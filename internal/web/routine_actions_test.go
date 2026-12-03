@@ -16,6 +16,7 @@ import (
 	"github.com/imos/lacia-system/internal/routine"
 	"github.com/imos/lacia-system/internal/schedule"
 	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/testrecords"
 )
 
 func TestRoutineActionHomeShowsTasksOnly(t *testing.T) {
@@ -235,6 +236,7 @@ func TestRoutineActionRecordsWithoutTasks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	s.Store = store
 	s.RoutineActions = true
 	jobs := s.routineJobs()

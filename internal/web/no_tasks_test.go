@@ -13,6 +13,7 @@ import (
 
 	"github.com/imos/lacia-system/internal/request"
 	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/testrecords"
 )
 
 // A repository that keeps no tasks takes requests without making a task for
@@ -26,6 +27,7 @@ func TestRepositoryWithoutTasks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	q, err := request.Open(testDir(t, t.TempDir()))
 	if err != nil {
 		t.Fatal(err)
@@ -95,6 +97,7 @@ func TestStoreWithoutTasksRefusesChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	old, err := store.Create(task.NewTask{Area: "family", Title: "以前のタスク", Status: task.Done})
 	if err != nil {
 		t.Fatal(err)
@@ -104,6 +107,7 @@ func TestStoreWithoutTasksRefusesChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	if store.KeepsTasks() {
 		t.Fatal("the setting was not read")
 	}

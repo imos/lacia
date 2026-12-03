@@ -1,3 +1,5 @@
+//go:build darwin
+
 package main
 
 import (
@@ -5,13 +7,15 @@ import (
 	"crypto/rand"
 	"fmt"
 	"os"
-	"runtime"
 	"strconv"
 	"strings"
 
 	"github.com/imos/lacia-system/internal/effect/disk"
-	"github.com/imos/lacia-system/internal/effect/program"
 )
+
+// The lock of the kubeconfig that client-go and the recovery of the login
+// to the work cluster share. It stays on macOS with the recovery
+// (agent_work_auth_darwin.go).
 
 const workKubeLockName = "config.lock"
 const workKubeLockOwner = "lacia-work-auth-v1"
@@ -56,16 +60,4 @@ func clearStaleWorkKubeLock(dir *disk.Dir, gone func(int) bool) {
 	if err == nil && pid > 1 && gone(pid) {
 		removeOwnedWorkLock(dir, data)
 	}
-}
-
-func recoverWorkKubeLock() {
-	if runtime.GOOS != "darwin" {
-		return
-	}
-	dir, err := disk.OpenWorkKubeConfig()
-	if err != nil {
-		return
-	}
-	defer dir.Close()
-	clearStaleWorkKubeLock(dir, func(pid int) bool { return !program.ProcessAlive(pid) })
 }

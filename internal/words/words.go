@@ -65,21 +65,24 @@ func parse(text string) ([]Term, error) {
 		if (heading != replaceHeading && heading != considerHeading) || !strings.HasPrefix(line, "|") {
 			continue
 		}
-		cells := strings.Split(strings.Trim(line, "|"), "|")
-		for j := range cells {
-			cells[j] = strings.TrimSpace(cells[j])
-		}
-		if len(cells) < 2 || !strings.HasPrefix(cells[1], "`") {
+		word, rest, ok := strings.Cut(strings.Trim(line, "|"), "|")
+		rest = strings.TrimSpace(rest)
+		if !ok || !strings.HasPrefix(rest, "`") {
 			continue
 		}
-		if len(cells) != 4 {
+		// The pattern is inline code and can contain a pipe for alternation.
+		patternCell := strings.TrimLeft(rest, "`")
+		delimiter := rest[:len(rest)-len(patternCell)]
+		expression, rest, closed := strings.Cut(patternCell, delimiter)
+		tail := strings.Split(rest, "|")
+		if !closed || len(tail) != 3 || strings.TrimSpace(tail[0]) != "" {
 			return nil, fmt.Errorf("言葉の一覧の%d行目は、列が4つではありません", i+1)
 		}
-		pattern, err := regexp.Compile(strings.Trim(cells[1], "`"))
+		pattern, err := regexp.Compile(expression)
 		if err != nil {
 			return nil, fmt.Errorf("言葉の一覧の%d行目の「探す形」を読めません: %w", i+1, err)
 		}
-		terms = append(terms, Term{Word: cells[0], Replace: heading == replaceHeading, First: cells[2], Second: cells[3], pattern: pattern})
+		terms = append(terms, Term{Word: strings.TrimSpace(word), Replace: heading == replaceHeading, First: strings.TrimSpace(tail[1]), Second: strings.TrimSpace(tail[2]), pattern: pattern})
 	}
 	return terms, nil
 }

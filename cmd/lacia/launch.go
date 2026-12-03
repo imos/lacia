@@ -1,20 +1,16 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
-	"github.com/imos/lacia-system/internal/caller"
+	"github.com/imos/lacia-system/internal/agentcli"
 	"github.com/imos/lacia-system/internal/chat"
-	"github.com/imos/lacia-system/internal/claudecode"
-	"github.com/imos/lacia-system/internal/codex"
-	"github.com/imos/lacia-system/internal/effect/program"
+	"github.com/imos/lacia-system/internal/effect/disk"
 	"github.com/imos/lacia-system/internal/login"
 	"github.com/imos/lacia-system/internal/rules"
 	"github.com/imos/lacia-system/internal/schedule"
@@ -71,6 +67,8 @@ func launchPrompt(root string, now time.Time) (string, error) {
 type launchOptions struct {
 	login  string
 	memory string
+	// model and effort override the profile's for this start.
+	model, effort string
 	// here starts the conversation where it is run, even outside the
 	// records.
 	here bool
@@ -82,15 +80,28 @@ func parseLaunchOptions(name string, args []string) (launchOptions, error) {
 	options := launchOptions{login: name}
 	for len(args) > 0 {
 		arg := args[0]
-		switch {
-		case options.login == "" && arg == "--login":
-			if len(args) < 2 || args[1] == "--" {
-				return launchOptions{}, fmt.Errorf("--loginのあとに、ログインの名前を書いてください")
+		if value, ok, err := optionValue(args, "--login"); options.login == "" && (ok || err != nil) {
+			if err != nil {
+				return launchOptions{}, fmt.Errorf("--loginのあとに、プロファイルの名前を書いてください")
 			}
-			options.login = args[1]
-			args = args[1:]
-		case options.login == "" && strings.HasPrefix(arg, "--login="):
-			options.login = strings.TrimPrefix(arg, "--login=")
+			options.login, args = value, skipOption(args)
+			continue
+		}
+		if value, ok, err := optionValue(args, "--model"); ok || err != nil {
+			if err != nil {
+				return launchOptions{}, fmt.Errorf("--modelのあとに、モデルかシリーズの名前を書いてください")
+			}
+			options.model, args = value, skipOption(args)
+			continue
+		}
+		if value, ok, err := optionValue(args, "--effort"); ok || err != nil {
+			if err != nil {
+				return launchOptions{}, fmt.Errorf("--effortのあとに、エフォートを書いてください")
+			}
+			options.effort, args = value, skipOption(args)
+			continue
+		}
+		switch {
 		case arg == "--memory", arg == "--memory=true":
 			options.memory = "true"
 		case arg == "--memory=false":
@@ -110,98 +121,26 @@ func parseLaunchOptions(name string, args []string) (launchOptions, error) {
 	return options, nil
 }
 
-// chooseLogin uses the named login, the default of the list, or the agent as
-// installed if the list has no default for this kind of agent.
-func chooseLogin(kind, name string, list *login.List) (command []string, chosen string, err error) {
-	if name == "" {
-		if command, err := list.Command(list.Default, kind); list.Default != "" && err == nil {
-			return command, list.Default, nil
-		}
-		return []string{kind}, "", nil
+// optionValue reads "--name value" or "--name=value" at the start of args.
+func optionValue(args []string, name string) (value string, ok bool, err error) {
+	if v, found := strings.CutPrefix(args[0], name+"="); found {
+		return v, true, nil
 	}
-	command, err = list.Command(name, kind)
-	return command, name, err
+	if args[0] != name {
+		return "", false, nil
+	}
+	if len(args) < 2 || args[1] == "--" || args[1] == "" {
+		return "", false, fmt.Errorf("%s needs a value", name)
+	}
+	return args[1], true, nil
 }
 
-// claudeYolo is what --yolo means to Claude Code: no permission prompts,
-// and no sandbox around its commands. Skipping the permissions alone leaves
-// the sandbox of the user's settings in place, so claudeSettings turns the
-// sandbox off as well.
-var claudeYolo = []string{"--dangerously-skip-permissions"}
-
-// claudeSettings is what `lacia claude` gives Claude Code with --settings,
-// which takes effect where a project's settings file does not. Messages from
-// other conversations come in even when the sender runs in another
-// permission mode; without that, they wait for an approval nobody sees. The
-// hook (lacia hook claude) records their receipt, follows the conversation
-// across /clear, and keeps the main conversation from waiting for a
-// subagent. Claude Code takes one --settings, so --yolo's is put here too.
-func claudeSettings(self string, yolo bool) string {
-	settings := map[string]any{"crossSessionInbound": "accept"}
-	if self != "" {
-		hook := []map[string]string{{"type": "command", "command": "'" + strings.ReplaceAll(self, "'", `'\''`) + "' hook claude"}}
-		settings["hooks"] = map[string]any{
-			"UserPromptSubmit": []map[string]any{{"hooks": hook}},
-			"SessionStart":     []map[string]any{{"hooks": hook}},
-			"PreToolUse":       []map[string]any{{"matcher": "Agent", "hooks": hook}},
-		}
+// skipOption drops the option optionValue read.
+func skipOption(args []string) []string {
+	if strings.Contains(args[0], "=") {
+		return args[1:]
 	}
-	if yolo {
-		settings["sandbox"] = map[string]bool{"enabled": false}
-	}
-	data, _ := json.Marshal(settings)
-	return string(data)
-}
-
-// yoloArgs gives --yolo the same meaning for both agents: start without
-// approvals and without a sandbox. Codex has the flag itself; for Claude
-// Code it is replaced with the options that do the same. What follows "--"
-// is not an option and is left alone.
-func yoloArgs(kind string, rest []string) ([]string, bool) {
-	var out []string
-	found := false
-	for i, arg := range rest {
-		if arg == "--" {
-			return append(out, rest[i:]...), found
-		}
-		if arg != "--yolo" {
-			out = append(out, arg)
-			continue
-		}
-		found = true
-		if kind == caller.Claude {
-			out = append(out, claudeYolo...)
-		} else {
-			out = append(out, arg)
-		}
-	}
-	return out, found
-}
-
-// launchArgs puts the prompt where each agent takes one. Both take it as
-// an addition to their own instructions, not as the first message, so it
-// survives when the conversation is compacted. settings is Claude Code's.
-func launchArgs(kind, prompt, root, dir string, rest []string, memory bool, settings string) []string {
-	var args []string
-	switch kind {
-	case caller.Claude:
-		args = append(args, "--append-system-prompt", prompt, "--settings", settings)
-		if !within(root, dir) {
-			// Started elsewhere, such as in a code repository: the records
-			// must still be readable.
-			args = append(args, "--add-dir", root)
-		}
-	case caller.Codex:
-		// A TOML basic string; Go's quoting of valid UTF-8 text is one.
-		args = append(codex.WithMemory(args, memory), "-c", "developer_instructions="+strconv.Quote(prompt))
-	}
-	return append(args, rest...)
-}
-
-// within reports whether dir is root or lies under it.
-func within(root, dir string) bool {
-	rel, err := filepath.Rel(root, dir)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	return args[2:]
 }
 
 // runLaunch starts Codex or Claude Code as Lacia: with the rules, the day's
@@ -209,10 +148,11 @@ func within(root, dir string) bool {
 // repository. The process becomes the agent, so `lacia who` and the task
 // records see the conversation as they see one started by hand.
 //
-// name is the login to start it with, from `lacia codex-<name>`; a leading
-// `--login <name>` says the same. Without either, the default
-// login of this machine's list is used, and without a list the agent is
-// started as it is installed.
+// name is the profile to start it with, from `lacia codex-<name>`; a
+// leading `--login <name>` says the same. Without either, the default
+// profile of this machine's list is used, and without a list the agent is
+// started as it is installed. login, logout and status after the name
+// prepare the profile's login instead.
 //
 // Run outside the records, it starts in them, unless --here says to start
 // where it is.
@@ -221,6 +161,17 @@ func runLaunch(kind, name string, rest []string) error {
 	if err != nil {
 		return err
 	}
+	list, err := login.LoadList(login.ListPath(os.Getenv))
+	if err != nil {
+		return err
+	}
+	profile, err := list.Profile(kind, options.login)
+	if err != nil {
+		return fmt.Errorf("%w。%sの\"profiles\"に定義を書いてください。書き方は、lacia docs loginsにあります", err, login.ListPath(os.Getenv))
+	}
+	if len(options.args) > 0 && setupWords[options.args[0]] {
+		return runProfileSetup(profile, options.args[0], options.args[1:])
+	}
 	root, err := findRoot("")
 	if err != nil {
 		return err
@@ -228,29 +179,32 @@ func runLaunch(kind, name string, rest []string) error {
 	if err := requireCurrentRecords(root); err != nil {
 		return err
 	}
-	list, err := login.LoadList(login.ListPath(os.Getenv))
+	if _, err := agentProgram(profile).Find(); err != nil {
+		return fmt.Errorf("%sが見つかりません。別の名前でインストールしているときは、%sのプロファイルに起動用のコマンドを書いてください", profile.Command[0], login.ListPath(os.Getenv))
+	}
+	// Each of the two asks the agent's own command, which may take seconds
+	// to start; they run side by side.
+	catalog := prefetchCatalog(profile)
+	if started, err := startable(list, profile); err != nil {
+		return err
+	} else if started.Name != profile.Name {
+		profile, catalog = started, codexCatalog
+	}
+	agent := agentProgram(profile)
+	choice, err := chooseModel(list, profile, options.model, options.effort, options.args, catalog)
 	if err != nil {
 		return err
 	}
-	command, name, err := chooseLogin(kind, options.login, list)
-	if err != nil {
-		return err
+	// Said every time: with more than one profile, which one this is, how
+	// it is paid for, and what it runs must not be a guess.
+	fmt.Fprintln(os.Stderr, launchLine(profile, choice))
+	for _, note := range choice.notes {
+		fmt.Fprintln(os.Stderr, note)
 	}
-	if name != "" {
-		// Said every time: with more than one login, which one this is
-		// must not be a guess.
-		fmt.Fprintf(os.Stderr, "「%s」のログインで起動します。\n", list.Title(name))
-	}
-	rest, yolo := yoloArgs(kind, options.args)
+	cli := agentcli.Kind(kind).CLI()
+	rest, yolo := agentcli.YoloArgs(cli, options.args)
 	if yolo {
 		fmt.Fprintln(os.Stderr, "承認とサンドボックスを外して起動します。")
-	}
-	agent := program.Codex(command[0])
-	if kind == caller.Claude {
-		agent = program.ClaudeCode(command[0])
-	}
-	if _, err := agent.Find(); err != nil {
-		return fmt.Errorf("%sが見つかりません。別の名前でインストールしているときは、%sにログイン名と起動用のコマンドを指定してください", command[0], login.ListPath(os.Getenv))
 	}
 	prompt, err := launchPrompt(root, time.Now())
 	if err != nil {
@@ -258,7 +212,7 @@ func runLaunch(kind, name string, rest []string) error {
 	}
 	dir, _ := os.Getwd()
 	env := os.Environ()
-	if !within(root, dir) && !options.here {
+	if !disk.Within(root, dir) && !options.here {
 		if err := os.Chdir(root); err != nil {
 			return err
 		}
@@ -266,18 +220,13 @@ func runLaunch(kind, name string, rest []string) error {
 		dir = root
 		env = append(env, "PWD="+root)
 	}
-	args := append([]string{}, command[1:]...)
-	if kind == caller.Codex {
-		args = append(args, codex.NetworkArgs(codex.Home(list.Logins[name].CodexHome, os.Getenv), slices.Concat(args, rest))...)
-	}
 	self, err := os.Executable()
 	if err != nil {
 		self = ""
 	}
-	args = append(args, launchArgs(kind, prompt, root, dir, rest, options.memory == "true", claudeSettings(self, yolo))...)
 	env = append(env, "LACIA_TASKS="+root, "LACIA_LAUNCH="+kind)
 	env = append(env, rulesNoticeEnvironment(root)...)
-	if name != "" {
+	if name := profile.LoginName(); name != "" {
 		env = append(env, "LACIA_LOGIN="+name)
 	}
 	if self != "" {
@@ -285,14 +234,12 @@ func runLaunch(kind, name string, rest []string) error {
 		// installed under the same name.
 		env = append(env, "LACIA_BIN="+self, "PATH="+filepath.Dir(self)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	}
-	if kind == caller.Claude {
-		if options.memory == "" {
-			env = claudecode.WithMemoryDefault(env)
-		} else {
-			env = claudecode.WithMemory(env, options.memory == "true")
-		}
-	}
-	return agent.Replace(args, lastWins(env))
+	args, env := cli.Launch(agentcli.LaunchSpec{
+		Prefix: slices.Concat(profile.Command[1:], modelArgs(kind, choice)), Args: rest, Env: env, Prompt: prompt,
+		Root: root, Dir: dir, Self: self, Home: profile.ConfigDir,
+		Memory: options.memory, Yolo: yolo,
+	})
+	return agent.Replace(args, profileEnv(profile, env))
 }
 
 // lastWins keeps the last value of each variable. The list is handed to

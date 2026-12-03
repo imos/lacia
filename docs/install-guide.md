@@ -17,11 +17,11 @@ Windowsで試験に参加する場合は、[Windows試験版の導入](windows-t
 
 要るものは、次の3つです。
 
-- Mac。導入のスクリプトが使えるのは、Appleシリコン（M1以降）のMacです。IntelのMacとLinuxでは、[クローンして入れる](#クローンして入れる)を使います。Linuxでは、ログインのときにサーバーを起動する登録は行わず、起動のしかたを表示します。
+- MacかLinux。導入のスクリプトが使えるのは、Appleシリコン（M1以降）のMacと、x86_64かArm64のLinuxです。IntelのMacでは、[クローンして入れる](#クローンして入れる)を使います。Linuxでは、systemdのユーザー単位の登録で、ログインのときにサーバーを起動します。systemdのない環境では、登録せずに、起動のしかたを表示します。WSLは、Linuxとして扱います。Windowsは、[Windows試験版](windows-trial.md)を使います。
 - GitHubのアカウント
 - ターミナル。コマンドは、ターミナルに貼り付けて実行します。
 
-管理者の権限は使いません。導入で置くファイルは、ホームの下だけです。実行ファイルや設定は`~/.lacia`にまとまり、ほかに`~/.local/bin/lacia`のリンク、ログインのときにサーバーを起動する登録（`~/Library/LaunchAgents/jp.imoz.lacia.serve.plist`）、記録のフォルダーを置きます。通知アプリを入れたときは、`~/Applications`にアプリが加わります。
+管理者の権限は使いません。導入で置くファイルは、ホームの下だけです。実行ファイルや設定は`~/.lacia`にまとまり、ほかに`~/.local/bin/lacia`のリンク、ログインのときにサーバーを起動する登録（Macは`~/Library/LaunchAgents/jp.imoz.lacia.serve.plist`、Linuxは`~/.config/systemd/user/jp.imoz.lacia.serve.service`）、記録のフォルダーを置きます。通知アプリを入れたときは、`~/Applications`にアプリが加わります。
 
 ## CodexかClaude Codeを入れる
 
@@ -114,7 +114,7 @@ curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/imos/lac
 
 ## クローンして入れる
 
-本体のソースを手元に置き、手元のGoでビルドして入れる方法です。IntelのMacとLinuxでは、こちらを使います。
+本体のソースを手元に置き、手元のGoでビルドして入れる方法です。IntelのMacでは、こちらを使います。
 
 要るものは、Goと`git`です。Goは<https://go.dev/dl/>から入れます。`git`がないMacでは、`xcode-select --install`でXcodeのコマンドラインツールを入れると、`git`と`make`が入ります。
 
@@ -155,7 +155,7 @@ curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/imos/lac
 - 会話を始めるときは、`lacia setup`で選んだ道具に合わせて、`lacia codex`か`lacia claude`を実行します。記録の外で実行しても、記録のフォルダーへ移って始まります。
 - `lacia`のコマンドは、`~/.local/bin/lacia`にあります。見つからないときは、[laciaが見つからない](#lacia-が見つからない)を読んでください。
 - T1000の最後に、わたしから「おすすめのセットアップのためのタスクを追加しますか？」とうかがいます。追加すると、Macの通知アプリ、ブラウザーとの連携、メールやSlackとのつなぎ込み、`gh`、PDFを作る道具などから、オーナーさんの環境とお仕事に合うものだけを並べたタスクを、1つ作ります。外部のサービスへつなぐ操作は、そのタスクの中で、1つずつうかがってから進めます。あとから追加したいときは、会話で「おすすめのセットアップを」と伝えてください。
-- 通知アプリだけを先に入れたいときは、`lacia setup --notifier`を実行します。確認待ちになったタスクと、会議の開始を、Macの通知で知らせます。ビルドに、Xcodeのコマンドラインツールが要ります。
+- 通知だけを先に使いたいときは、`lacia setup --notifier`を実行します。確認待ちになったタスクと、会議の開始を、この端末の通知で知らせます。Macでは通知アプリを入れます。ビルドに、Xcodeのコマンドラインツールが要ります。LinuxとWindowsでは、通知を出す`lacia agent`を常駐として登録します。Linuxでは、画面のある端末で、`notify-send`（多くのディストリビューションでは`libnotify-bin`か`libnotify`）が要ります。
 - Googleカレンダーをお使いなら、[予定の連携](#予定の連携)で、わたしが予定を読めるようにできます。
 
 ## 予定の連携
@@ -345,7 +345,7 @@ lacia uninstall
 <!-- ja-spacing: keep-next-line -->
 ### lacia が見つからない
 
-`lacia`は`~/.local/bin`にあります。この場所がシェルの`PATH`に入っていないと、コマンドが見つかりません。次の行を`~/.zshrc`に足して、ターミナルを開き直します。`lacia setup`も、この場所が`PATH`にないときは、終わりの表示で同じ1行を案内します。
+`lacia`は`~/.local/bin`にあります。この場所がシェルの`PATH`に入っていないと、コマンドが見つかりません。zshでは、次の行を`~/.zshrc`に足して、ターミナルを開き直します。`lacia setup`も、この場所が`PATH`にないときは、終わりの表示で、使っているシェル（zsh、bash、fish）に合わせた1行を案内します。
 
 ```sh
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc

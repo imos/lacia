@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"github.com/imos/lacia-system/internal/request"
 	"github.com/imos/lacia-system/internal/schedule"
 	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/testrecords"
 	"github.com/imos/lacia-system/internal/web"
 )
 
@@ -29,7 +31,9 @@ func TestRoutineCommandOnlyRunsWhenTheMachineBindsItsIDAndDestination(t *testing
 	if got[0].Enabled || !got[1].Enabled {
 		t.Fatalf("unexpected enablement: %+v", got)
 	}
-	sc.commands, err = parseRoutineCommands(`{"S1003":{"path":"/opt/lacia/bin/check"}}`)
+	// An absolute path on this OS: C:\ on Windows.
+	check := strconv.Quote(filepath.Join(t.TempDir(), "check"))
+	sc.commands, err = parseRoutineCommands(`{"S1003":{"path":` + check + `}}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,12 +48,12 @@ func TestRoutineCommandOnlyRunsWhenTheMachineBindsItsIDAndDestination(t *testing
 	}
 	for _, raw := range []string{
 		`{"S1003":{"path":"./check"}}`,
-		`{"S1003":{"path":"/opt/check","arguments":["untrusted"]}}`,
-		`{"S1003":{"path":"/opt/check","calendar":{"id":"primary","account":"reader@example.invalid"}}}`,
-		`{"S1003":{"path":"/opt/check","calendar":{"id":"reader@example.invalid","account":"reader@example.invalid"}}}`,
-		`{"S1003":{"path":"/opt/check","calendar":{"id":"other@example.invalid","account":"reader@example.invalid"}}}`,
-		`{"S1003":{"path":"/opt/check","reply":"chat"}}`,
-		`{"S1003":{"path":"/opt/check","delivery_receipts":true}}`,
+		`{"S1003":{"path":` + check + `,"arguments":["untrusted"]}}`,
+		`{"S1003":{"path":` + check + `,"calendar":{"id":"primary","account":"reader@example.invalid"}}}`,
+		`{"S1003":{"path":` + check + `,"calendar":{"id":"reader@example.invalid","account":"reader@example.invalid"}}}`,
+		`{"S1003":{"path":` + check + `,"calendar":{"id":"other@example.invalid","account":"reader@example.invalid"}}}`,
+		`{"S1003":{"path":` + check + `,"reply":"chat"}}`,
+		`{"S1003":{"path":` + check + `,"delivery_receipts":true}}`,
 	} {
 		if _, err := parseRoutineCommands(raw); err == nil {
 			t.Errorf("accepted unsafe configuration: %s", raw)
@@ -59,12 +63,11 @@ func TestRoutineCommandOnlyRunsWhenTheMachineBindsItsIDAndDestination(t *testing
 
 func TestRoutineCommandReceivesOnlyStructuredInput(t *testing.T) {
 	records := t.TempDir()
-	path := filepath.Join(t.TempDir(), "check")
+	base := filepath.Join(t.TempDir(), "check")
+	var path string
 	write := func(script string) {
 		t.Helper()
-		if err := os.WriteFile(path, []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		path = fakeScript(t, base, "#!/bin/sh\n"+script+"\n")
 	}
 	t.Setenv("LACIA_FIXTURE_PRIVATE_ENV", "secret fixture")
 	write(`test -z "${LACIA_FIXTURE_PRIVATE_ENV:-}" && test "$#" = 0 && /bin/cat`)
@@ -110,9 +113,7 @@ func TestRoutineCommandReceivesOnlyStructuredInput(t *testing.T) {
 func TestRoutineCommandCannotRunAFileFromRecords(t *testing.T) {
 	records := t.TempDir()
 	script := filepath.Join(records, "untrusted")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	script = fakeScript(t, script, "#!/bin/sh\nexit 0\n")
 	link := filepath.Join(t.TempDir(), "check")
 	if err := os.Symlink(script, link); err != nil {
 		t.Fatal(err)
@@ -175,6 +176,7 @@ func TestRoutineCommandBindingIsRecheckedBeforeAQueuedRunStarts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	state := testDir(t, filepath.Join(root, "test-state"))
 	s := serveRun{dir: root, routing: routing, store: store, state: state, restart: &idleRestart{}, server: &web.Server{}}
 	dispatch, err := s.openDispatch(routineCommands{id: {Path: "/opt/lacia/check"}})

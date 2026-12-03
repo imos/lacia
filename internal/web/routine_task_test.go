@@ -12,6 +12,7 @@ import (
 	"github.com/imos/lacia-system/internal/caller"
 	"github.com/imos/lacia-system/internal/routine"
 	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/testrecords"
 )
 
 // setupAreaRoutine makes a repository of format 2 with two routines in the
@@ -39,6 +40,7 @@ func setupAreaRoutine(t *testing.T) (*Server, http.Handler) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	s := &Server{Store: store, Routines: routine.NewStore(root)}
 	h, err := s.Handler()
 	if err != nil {

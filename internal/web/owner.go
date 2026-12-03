@@ -76,7 +76,7 @@ func (s *Server) sessionRows() []SessionRow {
 	rows := []SessionRow{}
 	for _, sess := range s.Sessions.List() {
 		active := now.Sub(sess.Last) < caller.Active
-		if !active && len(owned[sess.Key]) == 0 {
+		if sess.Subagent || !active && len(owned[sess.Key]) == 0 {
 			continue
 		}
 		rows = append(rows, SessionRow{Label: sess.Label(), Key: sess.Key, Caller: sess.Caller, First: sess.First, Last: sess.Last,

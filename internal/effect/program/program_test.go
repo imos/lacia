@@ -1,31 +1,11 @@
 package program
 
 import (
-	"context"
+	"os"
 	"path/filepath"
-	"strings"
+	"runtime"
 	"testing"
 )
-
-func TestOutput(t *testing.T) {
-	dir := t.TempDir()
-	out, err := Sh().Output(context.Background(), dir, "-c", "pwd")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The temporary directory may be reached through a symbolic link.
-	if filepath.Base(strings.TrimSpace(string(out))) != filepath.Base(dir) {
-		t.Errorf("ran in %q, want %q", out, dir)
-	}
-
-	_, err = Sh().Output(context.Background(), "", "-c", "echo broken >&2; exit 3")
-	if code, ok := ExitCode(err); !ok || code != 3 {
-		t.Errorf("exit code = %d, %v; want 3", code, ok)
-	}
-	if err == nil || !strings.Contains(err.Error(), "/bin/sh -c") || !strings.HasSuffix(err.Error(), ": broken") {
-		t.Errorf("error = %v; want the command and its stderr", err)
-	}
-}
 
 func TestFind(t *testing.T) {
 	if _, err := Lacia("/nonexistent/lacia").Find(); err == nil {
@@ -33,5 +13,27 @@ func TestFind(t *testing.T) {
 	}
 	if err := Lacia("/nonexistent/lacia").Replace(nil, nil); err == nil {
 		t.Error("replaced this process with a program that does not exist")
+	}
+}
+
+// FindIn looks only in the PATH it is given, as the server would.
+func TestFindIn(t *testing.T) {
+	dir := t.TempDir()
+	name := "lacia-find-test"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	found, err := Codex("lacia-find-test").FindIn(string(os.PathListSeparator) + dir)
+	if err != nil || found != filepath.Join(dir, name) {
+		t.Errorf("FindIn = %q, %v; want %q", found, err, filepath.Join(dir, name))
+	}
+	if _, err := Codex("lacia-find-test").FindIn(t.TempDir()); err == nil {
+		t.Error("found a program outside the PATH given")
+	}
+	if found, err := Codex(filepath.Join(dir, "lacia-find-test")).FindIn(""); err != nil || found != filepath.Join(dir, name) {
+		t.Errorf("FindIn with a path = %q, %v", found, err)
 	}
 }

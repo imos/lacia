@@ -66,6 +66,10 @@ func commandTable() []command {
 			{"[--task ID] [--keep-status] [--wait] <文章>", "わたしの窓口に依頼を送ります。"},
 			{"--resume <依頼ID> [--wait]", "窓口が持ち主から直接受け付けたタスクの依頼は、状態が「結果不明」か「失敗」なら続きを頼めます。\n元の依頼に--keep-statusを付けた場合や、タスクが完了か取りやめになったあとは再開できません。"},
 		}},
+		{name: "consult", group: groupAsk, run: runConsult, uses: []use{
+			{"--need 能力 [--task ID] <質問|->", "質問に要る能力（slackなど）を読めるログインのプロファイルを、定額、設定のautoで許した従量課金の順に選び、その会話に1回だけ問い合わせて、答えを表示します。\nログインしていないプロファイルと、問い合わせが失敗したプロファイルは、fallbackの順に替えます。--taskを付けると、使ったプロファイルを履歴に残します。"},
+			{"--profile 名前 [--task ID] <質問|->", "プロファイルを名前で指定して問い合わせます。オーナーさんの指示があるときだけ使います。"},
+		}},
 		{name: "chat", group: groupAsk, run: runChat, uses: []use{{"[--before 日時] [--limit 件数]", "Webのチャットのやり取りを、古い順に読みます。"}}},
 		{name: "tell", group: groupAsk, run: runTell, uses: []use{
 			{"--task ID [--to 宛先] [--notice | --owner-action 操作] <文章>", "指定した会話に申し送りを届けます。同じ端末でも、別の端末でも受け取れます。\n相手が受け取ったかはlacia wait show <ID> で確かめられます。"},
@@ -106,7 +110,7 @@ func commandTable() []command {
 			{"resume <名前かID>", "止めていた発言の受け付けを再開します。"},
 		}},
 
-		{name: "setup", group: groupStart, run: runSetup, uses: []use{{"[--repo URL] [--dir 場所] [--name 呼び名] [--github-org 組織] [--notifier] [--no-autostart]", "この端末を、レイシアを使える状態にそろえます。何度実行してもかまいません。\nはじめは、記録のリポジトリーのURL、記録を置く場所、呼び名を尋ね、空のリポジトリーに記録の初期の中身を置いてプッシュします。\n--repoを省くと、記録のリポジトリーを作る手助けをします。ghでログインしていれば非公開のリポジトリーを作り、なければGitHubの作成の画面を開きます。--github-orgか環境変数LACIA_GITHUB_ORGで組織を指定すると、<組織>/<ユーザー名>-lacia-recordsをすすめます。\n実行ファイルを ~/.lacia/binに置き、ログインのときにサーバーが起動するよう登録します（macOS）。--notifierで通知アプリも入れます。\n予定の連携に使うOAuthクライアントは、--google-client-idと--google-client-secretか、環境変数LACIA_GOOGLE_CLIENT_IDとLACIA_GOOGLE_CLIENT_SECRETで渡します。"}}},
+		{name: "setup", group: groupStart, run: runSetup, uses: []use{{"[--repo URL] [--dir 場所] [--name 呼び名] [--github-org 組織] [--notifier] [--no-autostart]", "この端末を、レイシアを使える状態にそろえます。何度実行してもかまいません。\nはじめは、記録のリポジトリーのURL、記録を置く場所、呼び名を尋ね、空のリポジトリーに記録の初期の中身を置いてプッシュします。\n--repoを省くと、記録のリポジトリーを作る手助けをします。ghでログインしていれば非公開のリポジトリーを作り、なければGitHubの作成の画面を開きます。--github-orgか環境変数LACIA_GITHUB_ORGで組織を指定すると、<組織>/<ユーザー名>-lacia-recordsをすすめます。\n実行ファイルを ~/.lacia/binに置き、ログインのときにサーバーが起動するよう登録します（macOS）。--notifierで、この端末の通知で知らせを受け取れるようにします（macOSでは通知アプリを入れ、LinuxとWindowsではlacia agentを常駐として登録します）。\n予定の連携に使うOAuthクライアントは、--google-client-idと--google-client-secretか、環境変数LACIA_GOOGLE_CLIENT_IDとLACIA_GOOGLE_CLIENT_SECRETで渡します。"}}},
 		{name: "update", group: groupStart, run: runUpdate, uses: []use{
 			{"", "導入のときと同じ手順をもう1度実行して、更新します。~/.lacia/srcにクローンがあればそこでビルドし、なければ導入のスクリプトを使います。"},
 			{"--check [--since バージョン]", "更新せずに、新しいリリースがあるかと、セキュリティに関わる変更、更新が記録に及ぼす変化を表示します。--sinceを付けると、そのバージョンからあとに入れたリリースの説明と、記録の直しを表示します。"},
@@ -119,8 +123,14 @@ func commandTable() []command {
 		{name: "rules", group: groupStart, run: runRules, uses: []use{{"[名前 | list]", "会話が従う決まりを表示します。名前を省くと、いつも守る決まり（core）を表示します。\n記録にrules/<名前>.mdがあれば、その文書を使います。"}}},
 		{name: "words", group: groupStart, run: runWords, uses: []use{{"check <ファイル>...", "聞きなじみのない言葉とたとえの言葉がある箇所を、言い換えの候補と一緒に表示します。言葉の一覧はlacia rules wordsで読めます。"}}},
 		{name: "docs", group: groupStart, run: runDesignDocs, uses: []use{{"[名前]", "実行ファイルに入っている設計文書を読みます。名前を省くと一覧を出します。"}}},
-		{name: "codex", group: groupStart, run: func(args []string) error { return runLaunch("codex", "", args) }, uses: []use{{"[--here] [--login 名前] [--memory] [引数]", "Codexでわたしとの会話を始めます。決まりと、きょうの状況を渡します。\n記録の外で実行すると、記録の場所へ移って始めます。--hereを付けると、その場で始めます。\n--login <名前> かcodex-<名前> でログインを選べます。--yoloは承認とサンドボックスを外します。\n自動メモリーは、指定しなければ無効です。--memoryを付けると、この起動で有効になります。--memory=falseで無効を指定できます。\n残りの引数は、起動するコマンドに渡します。"}}},
-		{name: "claude", group: groupStart, run: func(args []string) error { return runLaunch("claude", "", args) }, uses: []use{{"[--here] [--login 名前] [--memory] [引数]", "Claude Codeでわたしとの会話を始めます。引数はcodexと同じです。ログインはclaude-<名前> でも選べます。"}}},
+		{name: "codex", group: groupStart, run: func(args []string) error { return runLaunch("codex", "", args) }, uses: []use{
+			{"[--here] [--login 名前] [--model モデル] [--effort エフォート] [--memory] [引数]", "Codexでわたしとの会話を始めます。決まりと、きょうの状況を渡します。\n記録の外で実行すると、記録の場所へ移って始めます。--hereを付けると、その場で始めます。\n--login <名前> かcodex-<名前> で、ログインのプロファイルを選べます。--yoloは承認とサンドボックスを外します。\nモデルとエフォートは、--modelと--effort、プロファイルの設定、課金の種類によるおすすめの順に決めて、毎回渡します。solのようなシリーズの名前は、そのプロファイルで使える最新のバージョンにします。\n自動メモリーは、指定しなければ無効です。--memoryを付けると、この起動で有効になります。--memory=falseで無効を指定できます。\n残りの引数は、起動するコマンドに渡します。"},
+			{"[--login 名前] <login|status|logout> [引数]", "プロファイルの設定の置き場所（CODEX_HOME）で、ログイン、ログインの状態の確認、ログアウトをします。lacia codex-<名前> loginのようにも書けます。"},
+		}},
+		{name: "claude", group: groupStart, run: func(args []string) error { return runLaunch("claude", "", args) }, uses: []use{
+			{"[--here] [--login 名前] [--model モデル] [--effort エフォート] [--memory] [引数]", "Claude Codeでわたしとの会話を始めます。引数はcodexと同じです。プロファイルはclaude-<名前> でも選べます。"},
+			{"[--login 名前] <login|status|logout> [引数]", "プロファイルの設定の置き場所（CLAUDE_CONFIG_DIR）で、ログイン、ログインの状態の確認、ログアウトをします。lacia claude-<名前> loginのようにも書けます。"},
+		}},
 		{name: "codex-login", group: groupStart, run: runCodexLogin, uses: []use{{"<名前> [--yolo] [引数]", "LACIA_LOGINSのファイルから指定したログインを選び、Codexを起動します。"}}},
 		{name: "open", group: groupStart, run: runOpen, uses: []use{{"[タスクのID]", "ブラウザーで、Webのホームの画面を開きます。タスクのIDを付けると、そのタスクのページを開きます。"}}},
 		{name: "root", group: groupStart, run: runRoot, uses: []use{{"", `記録の場所を表示します。cd "$(lacia root)" のように使えます。`}}},

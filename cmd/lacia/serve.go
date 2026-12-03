@@ -4,14 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -26,36 +24,46 @@ import (
 	"github.com/imos/lacia-system/internal/self"
 )
 
-func runServe(args []string) error {
-	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
-	if runtime.GOOS == "windows" {
-		var err error
-		args, err = prepareWindowsServe(args)
-		if err != nil {
-			return err
-		}
-		if log, err := openWindowsServeLog(); err != nil {
-			slog.Warn("log: could not open the server log", "error", err)
-		} else {
-			defer log.Close()
-			slog.SetDefault(slog.New(slog.NewTextHandler(io.MultiWriter(log, os.Stderr), nil)))
-		}
-	}
-	c, err := loadServeConfig(args)
+// beginServe reads the settings and takes the state for this server alone.
+// done releases what it took.
+func beginServe(args []string) (c *serveConfig, done func(), err error) {
+	args, closeLog, err := prepareServe(args)
 	if err != nil {
-		return err
+		return nil, nil, err
+	}
+	defer func() {
+		if err != nil {
+			closeLog()
+		}
+	}()
+	if c, err = loadServeConfig(args); err != nil {
+		return nil, nil, err
+	}
+	// The lock makes the state directory; records of an older layout stop
+	// the server before it writes anything.
+	if err := requireCurrentRecords(c.root); err != nil {
+		return nil, nil, err
 	}
 	unlock, err := lockServeState(c)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	defer unlock()
 	if tools, err := disk.OpenTools(home.Dir(os.Getenv)); err == nil {
 		if err := rotateServeLog(tools, maxServeLog, os.Stdout, os.Stderr); err != nil {
 			slog.Warn("log: could not set the log aside", "error", err)
 		}
 		tools.Close()
 	}
+	return c, func() { unlock(); closeLog() }, nil
+}
+
+func runServe(args []string) error {
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	c, done, err := beginServe(args)
+	if err != nil {
+		return err
+	}
+	defer done()
 	if c.stale {
 		slog.Warn("config: read from the old place", "detail", oldPlacesText(home.Moves(os.Getenv)), "file", *c.str("config"))
 	}
@@ -78,7 +86,8 @@ func runServe(args []string) error {
 	restart := &idleRestart{last: time.Now()}
 	restart.state = s.state
 	s.restart = restart
-	if runtime.GOOS != "windows" {
+	// Where nothing starts the server again, it is not asked to end.
+	if osPlatform.Service.RestartAfterExit(s.ctx, serveLabel()) == nil {
 		s.server.RestartWhenIdle = func() error { return requestIdleRestart(s.state) }
 	}
 	s.restartBusy = func() bool { return fileExists(filepath.Join(s.stateDir, "drain")) }
@@ -177,7 +186,7 @@ const calendarOverridesDefault = ".lacia/calendar-overrides.json"
 // in AGENTS.md. The instructions leave to the rules what the rules of the
 // binary say about these matters, and such a repository may say nothing of
 // them.
-const ownRulesNote = "この会話では、記録の`AGENTS.md`を決まりの本文として使います。「目的に合わせる」「わたしのこと」「ブラウザーで公開ページを読む」について、そこに決まりがなければ、`lacia rules`の該当する節を読んでください。別のプロファイルとのやり取りについても、決まりがなければ`lacia rules peers`を読んでください。内容が食い違うときは`AGENTS.md`に従ってください。\n"
+const ownRulesNote = "この会話では、記録の`AGENTS.md`を決まりの本文として使います。「目の前の状況に合わせる」「わたしのこと」「ブラウザーで公開ページを調べるとき」について、そこに決まりがなければ、`lacia rules`の該当する節を読んでください。別のプロファイルとのやり取りについても、決まりがなければ`lacia rules peers`を読んでください。内容が食い違うときは`AGENTS.md`に従ってください。\n"
 
 // windowInstructions fits the instructions of a conversation the server
 // starts to the repository it works in. The text marks where the owner's

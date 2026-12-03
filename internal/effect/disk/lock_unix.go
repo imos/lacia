@@ -27,3 +27,17 @@ func LockFile(f *os.File, wait bool) error {
 
 // UnlockFile releases a lock before the caller closes the file.
 func UnlockFile(f *os.File) error { return unix.Flock(int(f.Fd()), unix.LOCK_UN) }
+
+// LockDir waits for an exclusive lock on the directory, shared with the
+// other processes, and returns its release.
+func LockDir(path string) (unlock func(), err error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := LockFile(f, true); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return func() { UnlockFile(f); f.Close() }, nil
+}

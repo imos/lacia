@@ -39,6 +39,7 @@ func TestAttachmentAPIUsesOriginalRouteAndSeparateResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	os.Mkdir(filepath.Join(root, "local"), 0700)
 	os.WriteFile(filepath.Join(root, "local", "out.pdf"), []byte("%PDF-1.7\nexample"), 0600)
 	q, err := request.Open(testDir(t, t.TempDir()))

@@ -112,7 +112,7 @@ func makeRecords(t *testing.T, dir string) string {
 
 func TestRootOutsideTheRecords(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	setHome(t, home)
 	for _, name := range []string{"LACIA_HOME", "LACIA_TASKS", "XDG_CONFIG_HOME"} {
 		t.Setenv(name, "")
 	}

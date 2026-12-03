@@ -20,10 +20,11 @@ type Session struct {
 	Name string `json:"name"` // "local-claude"
 	// Number tells conversations with the same name apart. The first one
 	// has number 1, which is not shown.
-	Number int       `json:"number"`
-	Caller Caller    `json:"caller"`
-	First  time.Time `json:"first"`
-	Last   time.Time `json:"last"`
+	Number   int       `json:"number"`
+	Caller   Caller    `json:"caller"`
+	First    time.Time `json:"first"`
+	Last     time.Time `json:"last"`
+	Subagent bool      `json:"subagent,omitempty"`
 }
 
 // Label is the name shown to people: "local-claude", or "local-claude 2"
@@ -87,7 +88,16 @@ func OpenRegistry(dir *disk.Dir, name string) (*Registry, error) {
 	for _, s := range list {
 		r.sessions[s.Key] = s
 	}
+	for _, s := range r.sessions {
+		r.markSubagent(s.Caller)
+	}
 	return r, nil
+}
+
+func (r *Registry) markSubagent(c Caller) {
+	if child := r.sessions[c.subagentKey()]; child != nil {
+		child.Subagent = true
+	}
 }
 
 // Seen records that the caller ran a command just now and returns its
@@ -111,9 +121,16 @@ func (r *Registry) Seen(c Caller) (Session, bool) {
 		}
 		for s.Number = 1; used[s.Number]; s.Number++ {
 		}
+		for _, other := range r.sessions {
+			if other.Caller.subagentKey() == key {
+				s.Subagent = true
+				break
+			}
+		}
 		r.sessions[key] = s
 	}
 	s.Caller, s.Last = c, now
+	r.markSubagent(c)
 	for k, other := range r.sessions {
 		if now.Sub(other.Last) > kept {
 			delete(r.sessions, k)

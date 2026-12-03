@@ -1,6 +1,6 @@
-# Macの通知
+# 通知
 
-macOS専用の通知アプリがメニューバーに常駐し、確認待ちや完了確認待ちになったタスクと、会議の開始を知らせます。アプリの裏では`lacia agent`が動いていて、サーバーから情報を読み、通知の予定を作ります。この文書では、2つの役割、インストール、対象と除外の設定を説明します。
+確認待ちや完了確認待ちになったタスクと、会議の開始を、端末の通知で知らせます。macOSでは、専用の通知アプリがメニューバーに常駐して通知を出し、アプリの裏で動く`lacia agent`が、サーバーから情報を読んで通知の予定を作ります。LinuxとWindowsでは、`lacia agent`が2つ目の常駐として動き、自分で通知を出します（[LinuxとWindowsの通知](#linuxとwindowsの通知)）。この文書では、2つの役割、インストール、対象と除外の設定を説明します。
 
 macOSの端末で通知アプリとサーバーを一緒に動かすときは、アプリを同じ環境の`lacia serve`につなぎます。別の環境でサーバーを動かすときは、そのアドレスを指定します。読み取り専用のコピーを指定すると`lacia agent`が最新に保ち、Macを受け取り先として登録すると、申し送りと予約も受け取れます。
 
@@ -249,7 +249,52 @@ macOSが通知の予約を落とすことがあるので、アプリは、出す
 
 [終了を待つ仕事](waits.md)の見張りも、`tasks_repo`を指定したときだけ動きます。
 
+## LinuxとWindowsの通知
+
+LinuxとWindowsには、通知アプリがありません。`lacia agent --notify`が、`manifest.json`を書いたあとに、時刻が来た通知を、その端末の通知で出します。macOSでは、通知の許可がアプリに付くので、これまでどおり通知アプリが出します。
+
+### 入れ方
+
+`lacia setup --notifier`が、次のことをします。`lacia uninstall`は、この登録を外し、`~/.lacia`と一緒に設定と状態を消します。
+
+- `~/.lacia/agent/config.json`に、通知アプリと同じ形の設定を書きます。つなぐ先（`transport.url`）と、通知から開くページ（`site`）は、この端末のサーバー（`http://<addr>`）です。設定がすでにあれば、オーナーさんが書き換えたものとして残します。
+- サーバーと同じ`internal/platform`の`Service`で、`lacia agent --notify --config ~/.lacia/agent/config.json --state ~/.lacia/agent/state`を、2つ目の常駐（`jp.imoz.lacia.agent`）として登録し、起動します。Linuxではsystemdのユーザー単位の登録で、出力は`~/.lacia/logs/agent.log`に書きます。Windowsではタスクスケジューラのタスクで、サーバーと同じく、`~/.lacia`の場所を引数で渡します。
+- すでに動いていれば、止めてから登録し直します。実行ファイルを置き換えた`lacia setup`も、同じようにします。タスクスケジューラは、動いているタスクの定義を変えられず、動いている`lacia agent`をすぐに止めることもできません。そこで、状態のディレクトリーに止める頼みのファイル（`stop-request`）を置きます。`lacia agent`は、次に起きたとき（30秒以内）に、それを見て終わります。
+- 常駐を登録する仕組みがない端末（systemdのないLinuxなど）では、登録せずに、動かすコマンドを表示します。
+
+### どの通知を、いつ出すか
+
+出す通知と時刻は、通知アプリと同じ判断で決めます。Goの`internal/notify`の`Delivery`が、アプリの`manifestNotices`、`meetingDeliveryPlan`、`dueManifestMeetings`、`notificationDestination`を写しています。
+
+- タスクと予約の問題の通知は、時刻（`fire`）が来たら出します。アプリはmacOSに時刻を予約しますが、`lacia agent`は自分で時刻を待ちます。次の通知の時刻までしか眠りません。
+- 会議の通知は、開始1分前の予定の再取得が済んだら出します。済まなければ、35秒遅れで出します。10秒以上遅れたときは、「会議がまもなく始まります」と出します。
+- サーバーとつながらないときや、予定を読めなかったときは、前に作った会議の計画を保ち、その計画で知らせます。
+- 同じ通知は、1度しか出しません。出した通知の識別子を、出す前に`delivery.json`に書きます。アプリの`accepted.json`と同じく、書いたあと出す前に止まると、その通知は出ません。2度出すよりよいとしています。30日より前の記録は消します。
+- 通知を出せなかったときは、記録せず、次に起きたときにまた試します。画面がないなどの、続く失敗は、`worker.log`に1度だけ書きます。
+- 押したときに開くのは、アプリと同じく、`site`のページと、会議の通知ではGoogle Calendarの予定のページだけです。そのほかのアドレスの通知は、押しても何も開きません。
+
+状態のディレクトリー（`~/.lacia/agent/state`）には、macOSと同じ`agent-state.json`、`manifest.json`、`worker.log`のほかに、`delivery.json`（出した通知の記録と、会議の計画）ができます。
+
+### OSごとの出し方
+
+`internal/platform`の`Notifier`が、1件の通知を、すぐに出します。どの通知をいつ出すかはOSによらないので、OSごとの部分は、出すことだけにしています。
+
+| OS | 出し方 | 押したとき | 出せないとき |
+| --- | --- | --- | --- |
+| Linux | `notify-send`（`PATH`から探します）。`--wait`と`--action=default=開く`で、押されるのを24時間まで待ちます | `notify-send`が押されたことを返したら、`xdg-open`でページを開きます。`--wait`のない古い`notify-send`（libnotify 0.7.9まで）では、本文にURLを添えます | `DISPLAY`も`WAYLAND_DISPLAY`もないとき、`notify-send`がないときは、未対応と返します |
+| Windows | Windows PowerShellから、WinRTのトースト通知（`Windows.UI.Notifications`）を出します。通知の文面はGoで作り、環境変数で渡します | 通知に`activationType="protocol"`と`launch="<URL>"`を書くので、Windowsがデフォルトのブラウザーでページを開きます。`lacia agent`が動いている必要はありません | PowerShellの失敗を、そのまま返します |
+| macOS | 通知アプリが出します | — | `lacia agent --notify`には、未対応と返します |
+
+Windowsは、アプリの識別子（AppUserModelID）で、通知を出すアプリを見分けます。Microsoftの案内は、パッケージになっていないデスクトップアプリについて、識別子を書いたショートカットをスタートメニューに置かないと通知を出せない、としています（[How to enable desktop toast notifications through an AppUserModelID](https://learn.microsoft.com/en-us/windows/win32/shell/enable-desktop-toast-with-appusermodelid)、2026-12-03に確かめました）。署名のない`lacia.exe`には、そのショートカットがありません。そこで、Windowsがスタートメニューに置くWindows PowerShellの識別子（`{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe`）を借ります。ショートカットやレジストリーを書かずに済み、取り除くものも残りません。通知の差出人は「Windows PowerShell」と出るので、本文の下に「レイシア」と添えます。ほかに考えた方法は、次の2つです。
+
+- スタートメニューに、識別子を書いたショートカットを置く方法。差出人を「レイシア」にできますが、`~/.lacia`の外に書く場所が増え、ショートカットに識別子を書くにはCOMの操作が要ります。
+- `HKCU\Software\Classes\AppUserModelId\<識別子>`に、表示名とアイコンを書く方法。パッケージでないアプリに通知を許す仕組みとして使われていますが、どのバージョンのWindowsで通知が出るのかを確かめられませんでした。
+
 ## まだ整っていないこと
+
+- LinuxとWindowsの実機で、通知が出て、押すとページが開くことは、まだ確かめていません。CIで確かめたのは、Linuxで画面と`notify-send`がないときに未対応と返すこと、偽の`notify-send`で押されたときにページを開くこと、WindowsでトーストのPowerShellがエラーなく動くことです。
+- systemdのユーザー単位の登録は、ログインの直後、デスクトップが`DISPLAY`や`WAYLAND_DISPLAY`をsystemdに渡す前に起動することがあります。そのときは、画面がないものとして通知を出しません。多くのデスクトップは環境変数を渡しますが、確かめていません。
+- Windowsのタスクスケジューラで起動した`lacia agent`は、コンソールの窓を持つことがあります。サーバーと同じで、まだ確かめていません。
 
 - 何も入っていないMacでの、インストールから通知が出るまでの通しの確認は、まだ行っていません。
 - アプリの識別子（`jp.imoz.lacia.notifications`）は、開発者の識別子です。変えると、通知の許可を取り直すことになるので、このままにしています。

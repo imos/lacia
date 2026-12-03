@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/imos/lacia-system/internal/testrecords"
 )
 
 func TestRoutineActionsMergeAndRecover(t *testing.T) {
@@ -62,6 +64,7 @@ func TestRoutineActionsMergeAndRecover(t *testing.T) {
 		t.Fatalf("late run reopened cleared actions: %+v", got)
 	}
 	s, _ = Open(s.Root())
+	testrecords.CloseLater(t, s)
 	got = apply(3*time.Minute, []RoutineAction{network}, nil, nil)
 	if len(got.RoutineActions()) != 1 || got.RoutineActions()[0].Count != 1 {
 		t.Fatalf("a new episode should start at one: %+v", got.RoutineActions())

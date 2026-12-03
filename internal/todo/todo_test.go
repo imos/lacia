@@ -1,12 +1,13 @@
 package todo
 
 import (
-	"github.com/imos/lacia-system/internal/testrecords"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/imos/lacia-system/internal/testrecords"
 
 	"github.com/imos/lacia-system/internal/task"
 )
@@ -19,6 +20,7 @@ func TestRender(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	a, _ := store.Create(task.NewTask{Area: "work", Title: "確認してほしいこと", Status: task.Review})
 	// A record from before a waiting task needed a condition.
 	old, _ := store.Create(task.NewTask{Area: "personal", Title: "外の返事を待つこと（再開条件が未登録）"})

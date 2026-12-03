@@ -27,6 +27,7 @@ func setup(t *testing.T) (*task.Store, http.Handler) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	parent, _ := store.Create(task.NewTask{Area: "work", Title: "親のタスク", Status: task.Doing})
 	child, _ := store.Create(task.NewTask{Area: "work", Title: "確認してほしいタスク", Status: task.Review, Parent: parent.ID})
 	dir := filepath.Join(root, child.Dir)
@@ -273,6 +274,7 @@ func TestMarkdownSourceView(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	h, err := (&Server{Store: store}).Handler()
 	if err != nil {
 		t.Fatal(err)
@@ -365,6 +367,7 @@ func TestProjects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	var ids []string
 	for _, title := range []string{"定義を決める", "データを作る", "学習する", "単発の用事"} {
 		created, _ := store.Create(task.NewTask{Area: "work", Title: title})
@@ -440,6 +443,7 @@ func TestTaskThatBecameReadyCanStillBeRequested(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	first, _ := store.Create(task.NewTask{Area: "work", Title: "先のタスク"})
 	second, _ := store.Create(task.NewTask{Area: "work", Title: "あとのタスク"})
 	queue, err := request.Open(testDir(t, filepath.Join(root, "requests")))
@@ -491,6 +495,7 @@ func TestTaskStartsByItselfWhenReady(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	queue, err := request.Open(testDir(t, filepath.Join(root, "requests")))
 	if err != nil {
 		t.Fatal(err)
@@ -561,6 +566,7 @@ func TestStoredFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	created, _ := store.Create(task.NewTask{Area: "work", Title: "グラフのあるタスク"})
 	h, err := (&Server{Store: store}).Handler()
 	if err != nil {
@@ -614,6 +620,7 @@ func TestHandoffFromTheHomeMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	store.Create(task.NewTask{Area: "work", Title: "仕事のタスク"})
 	queue, err := request.Open(testDir(t, t.TempDir()))
 	if err != nil {

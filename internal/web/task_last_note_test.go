@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/testrecords"
 )
 
 func TestTaskPageShowsTheLastNoteUnderTheState(t *testing.T) {
@@ -18,6 +19,7 @@ func TestTaskPageShowsTheLastNoteUnderTheState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	item, err := store.Create(task.NewTask{Area: "work", Title: "最後の履歴", Status: task.Doing})
 	if err != nil {
 		t.Fatal(err)

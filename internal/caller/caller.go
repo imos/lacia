@@ -15,8 +15,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
+
+	"github.com/imos/lacia-system/internal/agentcli"
+	"github.com/imos/lacia-system/internal/platform"
 )
 
 // Header carries the caller to the server on every request.
@@ -24,8 +26,8 @@ const Header = "X-Lacia-Caller"
 
 // Kinds of agent the command recognises.
 const (
-	Claude = "claude"
-	Codex  = "codex"
+	Claude = agentcli.Claude
+	Codex  = agentcli.Codex
 )
 
 // Agent is one agent process among the ancestors of the command.
@@ -43,9 +45,9 @@ type Agent struct {
 	// Thread is the Codex subagent that ran the command, when it was not
 	// the main conversation itself.
 	Thread string `json:"thread,omitempty"`
-	// Home is the directory a Codex keeps its settings in (CODEX_HOME),
-	// which tells its login from another's. Empty for Claude, and for a
-	// Codex that uses the standard place.
+	// Home is where the agent keeps its settings: CODEX_HOME or Claude's
+	// configuration directory. Keep the original JSON name for old clients
+	// and records. Empty on older Claude callers and default Codex callers.
 	Home string `json:"codex_home,omitempty"`
 	// Login is the name of the login the agent was started with, where it
 	// was started with one (lacia codex --login, lacia codex-login).
@@ -115,8 +117,24 @@ func (c Caller) Key() string {
 	if a.Session == "" {
 		id = fmt.Sprintf("process:%d:%d", a.PID, a.Started)
 	}
-	sum := sha256.Sum256([]byte(c.Host + "\n" + a.Kind + "\n" + id))
+	return conversationKey(c.Host, a.Kind, id)
+}
+
+func conversationKey(host, kind, id string) string {
+	sum := sha256.Sum256([]byte(host + "\n" + kind + "\n" + id))
 	return hex.EncodeToString(sum[:4])
+}
+
+// subagentKey is the key an older client would give this child thread.
+func (c Caller) subagentKey() string {
+	if !c.Known() {
+		return ""
+	}
+	a := c.Agents[0]
+	if a.Kind != Codex || a.Session == "" || a.Thread == "" || a.Thread == a.Session {
+		return ""
+	}
+	return conversationKey(c.Host, a.Kind, "session:"+a.Thread)
 }
 
 func (c Caller) Encode() string {
@@ -140,7 +158,7 @@ func Decode(value string) Caller {
 	}
 	kept := c.Agents[:0]
 	for _, a := range c.Agents {
-		if a.Kind == Claude || a.Kind == Codex {
+		if agentcli.Kind(a.Kind).Known() {
 			kept = append(kept, a)
 		}
 	}
@@ -196,23 +214,17 @@ func detect(parent int, lookup func(int) (process, error), getenv func(string) s
 	// agent of its kind. A Codex subagent has its own thread and the ID of
 	// its main conversation in CODEX_SESSION_ID; an older Codex may have
 	// only the thread. Neither is documented by Codex (caller_test.go).
-	thread := getenv("CODEX_THREAD_ID")
-	sessions := map[string]string{Claude: getenv("CLAUDE_CODE_SESSION_ID"), Codex: getenv("CODEX_SESSION_ID")}
-	if sessions[Codex] == "" {
-		sessions[Codex] = thread
+	identities := make(map[string]agentcli.Identity, 2)
+	for _, kind := range []agentcli.Kind{Claude, Codex} {
+		identities[string(kind)] = kind.CLI().Identify(getenv)
 	}
 	if len(c.Agents) == 0 {
-		// The processes could not be read. The variables still say which
-		// agents are involved, though not in which order.
+		// The variables do not say which process is nearest.
 		for _, kind := range []string{Claude, Codex} {
-			if sessions[kind] != "" {
+			if identities[kind].Session != "" {
 				c.Agents = append(c.Agents, Agent{Kind: kind})
 			}
 		}
-	}
-	home := getenv("CODEX_HOME")
-	if home != "" {
-		home = filepath.Clean(home)
 	}
 	// The login belongs to the agent it was chosen for: the kind lacia
 	// started (LACIA_LAUNCH), or Codex.
@@ -222,15 +234,9 @@ func detect(parent int, lookup func(int) (process, error), getenv func(string) s
 	}
 	for i := range c.Agents {
 		kind := c.Agents[i].Kind
-		c.Agents[i].Session, sessions[kind] = sessions[kind], ""
-		if kind == Codex {
-			// Inherited like the session, so it belongs to the nearest Codex.
-			c.Agents[i].Home, home = home, ""
-			if thread != c.Agents[i].Session {
-				c.Agents[i].Thread = thread
-			}
-			thread = ""
-		}
+		identity := identities[kind]
+		delete(identities, kind)
+		c.Agents[i].Session, c.Agents[i].Thread, c.Agents[i].Home = identity.Session, identity.Thread, identity.Home
 		if kind == launched {
 			c.Agents[i].Login, login = login, ""
 		}
@@ -257,11 +263,11 @@ func classify(p process) string {
 		}
 	}
 	for _, name := range names {
-		switch b := base(name); {
-		case b == "claude", strings.Contains(filepath.ToSlash(name), "/claude/versions/"):
-			return Claude
-		case b == "codex", strings.HasPrefix(b, "codex-"):
-			return Codex
+		b := base(name)
+		for _, kind := range []agentcli.Kind{Claude, Codex} {
+			if cli := kind.CLI(); cli.Matches(name, b) {
+				return string(cli.Kind())
+			}
 		}
 	}
 	return ""
@@ -287,7 +293,7 @@ func ShortThread(id string) string {
 // Describe writes the chain for people: "local-claude（プロセス 51647）".
 func (c Caller) Describe() string {
 	if !c.Known() {
-		return "エージェントからの呼び出しではありません（" + runtime.GOOS + "）"
+		return "エージェントからの呼び出しではありません（" + platform.Current().OS + "）"
 	}
 	var parts []string
 	for _, a := range c.Agents {

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/imos/lacia-system/internal/testrecords"
 )
 
 func newLayoutStore(t *testing.T) *Store {
@@ -19,6 +21,7 @@ func newLayoutStore(t *testing.T) *Store {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, s)
 	s.now = func() time.Time { return time.Date(2026, 11, 24, 0, 15, 2, 0, time.UTC) } // 09:15:02 JST
 	return s
 }

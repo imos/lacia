@@ -44,7 +44,8 @@ func NightDefinition(root string, loc *time.Location, options NightOptions) Defi
 	if info, err := os.Lstat(filepath.Join(root, local)); err == nil && !info.Mode().IsRegular() {
 		d.Err = fmt.Sprintf("%sは通常のファイルではありません", local)
 	} else if !errors.Is(err, os.ErrNotExist) {
-		d.Local, d.Path = local, local
+		// Local is shown with slashes on every OS, as Definition shows it.
+		d.Local, d.Path = filepath.ToSlash(local), local
 		d.Err = errorText(d.readNightLocal(root, local))
 	}
 	if d.Daily != "" && d.Daily != "off" && !clockPattern.MatchString(d.Daily) && d.Err == "" {

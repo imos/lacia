@@ -19,7 +19,7 @@ func TestSavingAdvisesWords(t *testing.T) {
 	}
 	out, _, err := captureMirrorTask(t, "write", "--root", root, "T1001", "task.md", file)
 	if err != nil || strings.Count(out, "「既定」") != 1 || strings.Count(out, "7行目 入口（候補：") != 1 || strings.Contains(out, "経路（") || strings.Count(out, "8行目 点検（候補：確かめる、確認する") != 3 ||
-		!strings.Contains(out, "残してよい場合：消防設備点検や法定点検のような正式な作業名") {
+		!strings.Contains(out, "残してよい場合：消防設備点検や法定点検のような正式な名前") {
 		t.Errorf("write: %q, %v", out, err)
 	}
 	if saved, _ := os.ReadFile(filepath.Join(dir, "task.md")); !strings.HasSuffix(string(saved), body) {

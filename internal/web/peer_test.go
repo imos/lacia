@@ -30,6 +30,7 @@ func TestTalkingToTheHomeMode(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		testrecords.CloseLater(t, store)
 		return store
 	}
 	queue := func() *request.Queue {
@@ -220,6 +221,7 @@ func TestInboxTakesAChannelAndAFile(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		testrecords.CloseLater(t, store)
 		return store
 	}
 	queue := func() *request.Queue {

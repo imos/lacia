@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/imos/lacia-system/internal/platform"
 	"github.com/imos/lacia-system/internal/web"
 )
 
@@ -87,6 +89,11 @@ func TestRestartWaitsForNightlyRun(t *testing.T) {
 // state directory. A server from before the route says so, instead of
 // leaving a request nobody watches for.
 func TestRestartCommandAsksTheRunningServer(t *testing.T) {
+	// The server is asked where the OS starts it again by itself, as
+	// launchd and systemd do. Windows restarts it by hand instead.
+	saved := osPlatform
+	t.Cleanup(func() { osPlatform = saved })
+	osPlatform.Service = restartsByItself{}
 	dir := t.TempDir()
 	path := filepath.Join(dir, restartRequestFile)
 	mux := http.NewServeMux()
@@ -120,3 +127,8 @@ func TestRestartCommandAsksTheRunningServer(t *testing.T) {
 		t.Fatalf("an older server = %v", err)
 	}
 }
+
+// restartsByItself is a service that starts the server again when it ends.
+type restartsByItself struct{ platform.Service }
+
+func (restartsByItself) RestartAfterExit(context.Context, string) error { return nil }

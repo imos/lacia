@@ -45,3 +45,11 @@ func rotateServeLog(tools *disk.Dir, max int64, outputs ...*os.File) error {
 	}
 	return nil
 }
+
+// prepareServe leaves the arguments as they are: launchd and systemd send
+// the server's output to the log.
+func prepareServe(args []string) ([]string, func(), error) { return args, func() {}, nil }
+
+// prepareAgent leaves the arguments as they are: systemd gives the agent
+// the environment of the owner.
+func prepareAgent(args []string) ([]string, error) { return args, nil }

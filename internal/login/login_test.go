@@ -72,9 +72,19 @@ func with(env map[string]string, pairs ...string) map[string]string {
 	return out
 }
 
+// separateLogins skips a test of what follows Load, where Windows refuses
+// separate logins at Load itself (TestWindowsRefusesSeparateLogins).
+func separateLogins(t *testing.T) {
+	t.Helper()
+	if err := separateIdentitySupported(); err != nil {
+		t.Skip(err)
+	}
+}
+
 func contains(list []string, want string) bool { return indexOf(list, want) >= 0 }
 
 func TestManagerKeepsDirectoryGitAndExistingConfig(t *testing.T) {
+	separateLogins(t)
 	root, env := fixture(t)
 	config := filepath.Join(root, "work-codex", "config.toml")
 	if err := os.Mkdir(filepath.Dir(config), 0o700); err != nil {
@@ -105,6 +115,7 @@ func TestManagerKeepsDirectoryGitAndExistingConfig(t *testing.T) {
 }
 
 func TestAlternateLoginIsScrubbed(t *testing.T) {
+	separateLogins(t)
 	root, env := fixture(t)
 	args, child, dir, err := Invocation(cfg, Personal, []string{"login", "status"}, env, false)
 	if err != nil {
@@ -130,6 +141,7 @@ func TestAlternateLoginIsScrubbed(t *testing.T) {
 }
 
 func TestConversationCommandsAreWorkers(t *testing.T) {
+	separateLogins(t)
 	for _, profile := range []string{Personal, Work} {
 		for _, command := range []string{"exec", "e", "resume", "review", "fork"} {
 			root, env := fixture(t)
@@ -150,7 +162,7 @@ func TestConversationCommandsAreWorkers(t *testing.T) {
 					t.Errorf("%s %s: %s was passed on", profile, command, key)
 				}
 			}
-			if child["GIT_CONFIG_GLOBAL"] != "/dev/null" || child["GIT_CONFIG_VALUE_0"] != env["LACIA_WORKER_GIT_HOOKS"] {
+			if child["GIT_CONFIG_GLOBAL"] != os.DevNull || child["GIT_CONFIG_VALUE_0"] != env["LACIA_WORKER_GIT_HOOKS"] {
 				t.Errorf("%s %s: git settings %v", profile, command, child)
 			}
 			if !strings.Contains(strings.Join(args, " "), "GitHub AppやAPIを通した書き込み") || !contains(args, `model="some-model"`) || !contains(args, `model_reasoning_effort="medium"`) || !contains(args, "--no-daemon") {
@@ -167,6 +179,7 @@ func TestConversationCommandsAreWorkers(t *testing.T) {
 }
 
 func TestSkipIsAddedOnceAfterTheCommand(t *testing.T) {
+	separateLogins(t)
 	_, env := fixture(t)
 	args, _, _, err := Invocation(cfg, Work, []string{"-c", "exec", "e", "-"}, env, false)
 	if err != nil || !reflect.DeepEqual(args[len(args)-3:], []string{"e", "--skip-git-repo-check", "-"}) {
@@ -206,6 +219,7 @@ func TestGitDirectoryConflictIsRefused(t *testing.T) {
 }
 
 func TestResumeNeedsAnExplicitWorkerConversation(t *testing.T) {
+	separateLogins(t)
 	root, env := fixture(t)
 	for _, args := range [][]string{{"resume", "--last"}, {"exec", "resume", "--last"}, {"resume"}, {"exec", "resume", "name"}} {
 		if _, _, _, err := Invocation(cfg, Work, args, env, false); err == nil {
@@ -245,6 +259,7 @@ func TestResumeNeedsAnExplicitWorkerConversation(t *testing.T) {
 }
 
 func TestYoloIsNeverImplied(t *testing.T) {
+	separateLogins(t)
 	_, env := fixture(t)
 	args, _, _, err := Invocation(cfg, Personal, []string{"exec", "-"}, env, true)
 	if err != nil || !contains(args, `sandbox_mode="danger-full-access"`) || !contains(args, `approval_policy="never"`) {
@@ -287,6 +302,7 @@ func TestOverlapLinkAndMissingHookFailClosed(t *testing.T) {
 }
 
 func TestWorkerCannotPush(t *testing.T) {
+	separateLogins(t)
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not installed")
 	}
@@ -442,6 +458,7 @@ func TestFailedOrIncompleteDropIsRefused(t *testing.T) {
 }
 
 func TestExistingDirectoryRefusesLinksModesAndOwners(t *testing.T) {
+	separateLogins(t)
 	root, _ := fixture(t)
 	target := filepath.Join(root, "target")
 	if err := os.Mkdir(target, 0o700); err != nil {
@@ -491,6 +508,7 @@ func TestWorkerInstructionsForbidTheRecordRepositories(t *testing.T) {
 	if strings.Contains(named, "無視") || strings.Contains(named, "noslash") {
 		t.Errorf("an entry that is not a repository name was passed on: %s", named)
 	}
+	separateLogins(t)
 	_, env := fixture(t)
 	env["LACIA_DATA_REPOS"] = "owner/records"
 	args, child, _, err := Invocation(cfg, Work, []string{"exec", "x"}, env, false)
@@ -509,6 +527,7 @@ func TestWorkerInstructionsForbidTheRecordRepositories(t *testing.T) {
 // The file names the logins; the package accepts any names, and trusts the
 // file of a start by root only when nobody else can change it.
 func TestLoadReadsTheLoginsOfTheFile(t *testing.T) {
+	separateLogins(t)
 	root, _ := fixture(t)
 	path := filepath.Join(root, "logins.json")
 	write := func(text string) {
@@ -548,6 +567,7 @@ func TestLoadReadsTheLoginsOfTheFile(t *testing.T) {
 }
 
 func TestRootTrustsOnlyAFileNobodyElseCanChange(t *testing.T) {
+	separateLogins(t)
 	root, _ := fixture(t)
 	dir := filepath.Join(root, "etc")
 	if err := os.Mkdir(dir, 0o755); err != nil {

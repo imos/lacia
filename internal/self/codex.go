@@ -132,6 +132,9 @@ type rpcMessage struct {
 }
 
 func (n CodexNight) start(ctx context.Context) (*codexSession, error) {
+	if err := guardSupported(); err != nil {
+		return nil, err
+	}
 	// Codex reads the settings, instructions and skills of the project it
 	// starts in; inside the records, the conversations could write them.
 	if rel, err := filepath.Rel(n.Root, n.Scratch.Path()); err == nil && filepath.IsLocal(rel) {

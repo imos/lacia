@@ -11,6 +11,7 @@ import (
 	"github.com/imos/lacia-system/internal/routine"
 	"github.com/imos/lacia-system/internal/schedule"
 	"github.com/imos/lacia-system/internal/task"
+	"github.com/imos/lacia-system/internal/testrecords"
 )
 
 func newRoutineActionRuntime(t *testing.T, keepsTasks bool) routineActionRuntime {
@@ -38,6 +39,7 @@ func newRoutineActionRuntime(t *testing.T, keepsTasks bool) routineActionRuntime
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	return routineActionRuntime{state: testDir(t, state), tasks: store, receipts: routine.NewStore(root)}
 }
 

@@ -16,6 +16,7 @@ import (
 
 	"github.com/imos/lacia-system/internal/calendar"
 	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/permtest"
 )
 
 func TestCalendarSourceNeedsAllPagesAndDistinguishesPermissions(t *testing.T) {
@@ -192,8 +193,8 @@ func TestFetchWritesAReadableSnapshot(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if info, _ := os.Stat(filepath.Join(dir, "secrets", "gcal.json")); info.Mode().Perm() != 0o600 {
-		t.Errorf("credentials file mode = %v", info.Mode().Perm())
+	if err := permtest.Check(filepath.Join(dir, "secrets", "gcal.json"), 0o600); err != nil {
+		t.Errorf("credentials file: %v", err)
 	}
 	os.WriteFile(f.Overrides, []byte(`{"events":[{"id":"school","display_basis":"user_confirmed_day","display_markers":[{"time":"13:30","title":"下校","basis":"lacia_interpretation"}]}]}`), 0o644)
 

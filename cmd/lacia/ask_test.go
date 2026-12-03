@@ -18,6 +18,7 @@ func TestAskKeepStatusEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	record, err := store.Create(task.NewTask{Area: "work", Title: "記録", Status: task.Review})
 	if err != nil {
 		t.Fatal(err)
@@ -70,6 +71,7 @@ func TestAskResumeEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testrecords.CloseLater(t, store)
 	record, _ := store.Create(task.NewTask{Area: "work", Title: "再開", Status: task.Review})
 	q, _ := request.Open(testDir(t, t.TempDir()))
 	q.Add(request.Request{ID: "original-request", TaskID: record.ID, Text: "private-original"})

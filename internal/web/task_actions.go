@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"strings"
 
 	"github.com/imos/lacia-system/internal/handover"
@@ -99,42 +98,6 @@ func (s *Server) unkeep(w http.ResponseWriter, r *http.Request) {
 		message = t.ID + "の受け持ちを外しました。"
 	}
 	http.Redirect(w, r, "/tasks/"+t.ID+"?flash="+url.QueryEscape(message), http.StatusSeeOther)
-}
-
-// upload saves files chosen in the browser into the task's files/ or
-// artifacts/ directory.
-func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	r.Body = http.MaxBytesReader(w, r.Body, task.MaxFileSize*4)
-	if err := r.ParseMultipartForm(8 << 20); err != nil {
-		s.fail(w, http.StatusBadRequest, "ファイルを受け取れませんでした。それぞれのファイルが50 MiB以内か確かめて、件数が多いときは分けて送ってください。")
-		return
-	}
-	kind := r.FormValue("to")
-	if kind == "" {
-		kind = task.FilesDir
-	}
-	var names []string
-	for _, header := range r.MultipartForm.File["file"] {
-		f, err := header.Open()
-		if err == nil {
-			_, err = s.Store.PutFile(id, kind, filepath.Base(header.Filename), f, "Web")
-			f.Close()
-		}
-		if err != nil {
-			s.fail(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		names = append(names, filepath.Base(header.Filename))
-	}
-	if len(names) == 0 {
-		s.fail(w, http.StatusBadRequest, "ファイルを選んでください。")
-		return
-	}
-	if kind == task.ArtifactsDir {
-		s.changed()
-	}
-	http.Redirect(w, r, "/tasks/"+strings.ToUpper(id)+"?flash="+url.QueryEscape(strings.Join(names, "、")+" を "+kind+"/に置きました。"), http.StatusSeeOther)
 }
 
 // changeStored removes one stored file, or changes whether the task's

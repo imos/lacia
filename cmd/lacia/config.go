@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/imos/lacia-system/internal/home"
+	"github.com/imos/lacia-system/internal/login"
 )
 
 // resolvePath reads a path written in a settings file: "~/" is the home
@@ -58,6 +59,8 @@ type serveConfig struct {
 	origin   map[string]string
 	profiles map[string]map[string]string
 	root     string
+	// Conversation settings can have an independent subagent default.
+	agentSettings map[string]login.AgentSetting
 	// stale is the machine's file read from the place of older versions.
 	stale bool
 }
@@ -71,12 +74,13 @@ func loadServeConfig(args []string) (*serveConfig, error) {
 	}
 	c.fs.Visit(func(f *flag.Flag) { c.origin[f.Name] = "コマンドライン" })
 	path, profile := c.str("config"), c.str("profile")
+	fileAgentSettings := map[string]fileAgentSetting{}
 	if machine := home.Settings(os.Getenv); *path == "" && fileExists(machine.Path()) {
 		*path, c.stale = machine.Path(), machine.Stale()
 		c.origin["config"] = "デフォルトの場所"
 	}
 	if *path != "" {
-		profiles, err := configSource{path: *path, profile: *profile, origin: c.origin}.apply(c.fs)
+		profiles, err := configSource{path: *path, profile: *profile, origin: c.origin, agentSettings: fileAgentSettings}.apply(c.fs)
 		if err != nil {
 			return nil, err
 		}
@@ -101,6 +105,9 @@ func loadServeConfig(args []string) (*serveConfig, error) {
 	if err := c.applyAgents(); err != nil {
 		return nil, err
 	}
+	if err := c.readAgentSettings(fileAgentSettings); err != nil {
+		return nil, err
+	}
 	if state := c.str("state"); *state == "" {
 		*state = home.State(os.Getenv)
 	}
@@ -111,6 +118,45 @@ func loadServeConfig(args []string) (*serveConfig, error) {
 		}
 	}
 	return c, nil
+}
+
+var serveAgentOptions = []struct {
+	name, kind string
+	parse      func(string, string) (login.AgentSetting, error)
+}{
+	{"codex-model", "codex", login.ParseAgentModel},
+	{"codex-effort", "codex", login.ParseAgentEffort},
+	{"claude-model", "claude", login.ParseAgentModel},
+	{"claude-effort", "claude", login.ParseAgentEffort},
+}
+
+type fileAgentSetting struct{ value, origin string }
+
+func (c *serveConfig) readAgentSettings(fileValues map[string]fileAgentSetting) error {
+	c.agentSettings = make(map[string]login.AgentSetting, len(serveAgentOptions))
+	for _, option := range serveAgentOptions {
+		value := *c.str(option.name)
+		setting, err := option.parse(option.kind, value)
+		if err != nil {
+			return fmt.Errorf("%s（%s）: %w", option.name, c.origin[option.name], err)
+		}
+		if file, ok := fileValues[option.name]; ok && c.origin[option.name] == "コマンドライン" && value != "" && setting.Child == "" {
+			base, err := option.parse(option.kind, file.value)
+			if err != nil {
+				return fmt.Errorf("%s（%s）: %w", option.name, file.origin, err)
+			}
+			setting = base.Overlay(setting)
+		}
+		c.agentSettings[option.name] = setting
+	}
+	return nil
+}
+
+func (c *serveConfig) agentSetting(name string) login.AgentSetting {
+	if setting, ok := c.agentSettings[name]; ok {
+		return setting
+	}
+	return login.AgentSetting{Parent: *c.str(name)}
 }
 
 // recordsConfig is the settings file a task repository carries, relative to
@@ -129,6 +175,8 @@ type configSource struct {
 	only string
 	// origin, when set, takes the file and line each option was set from.
 	origin map[string]string
+	// agentSettings remembers effective file values even when a flag wins.
+	agentSettings map[string]fileAgentSetting
 }
 
 func (c configSource) apply(fs *flag.FlagSet) (map[string]map[string]string, error) {
@@ -187,6 +235,14 @@ func (c configSource) apply(fs *flag.FlagSet) (map[string]map[string]string, err
 		if c.only != "" && s.name != c.only {
 			continue
 		}
+		from := fmt.Sprintf("%sの%d行目", path, s.line)
+		if c.agentSettings != nil {
+			for _, option := range serveAgentOptions {
+				if s.name == option.name {
+					c.agentSettings[s.name] = fileAgentSetting{value: s.value, origin: from}
+				}
+			}
+		}
 		switch {
 		case fs.Lookup(s.name) == nil:
 			slog.Warn("config: unknown setting skipped", "detail", "このバージョンでは使えない設定項目を読み飛ばしました。項目名を確かめてください。", "file", path, "line", s.line, "name", s.name)
@@ -200,7 +256,7 @@ func (c configSource) apply(fs *flag.FlagSet) (map[string]map[string]string, err
 				return nil, fmt.Errorf("%sの%d行目（%s）: %w", path, s.line, s.name, err)
 			}
 			if c.origin != nil {
-				c.origin[s.name] = fmt.Sprintf("%sの%d行目", path, s.line)
+				c.origin[s.name] = from
 			}
 		}
 	}

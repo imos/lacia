@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,7 +52,7 @@ func TestSelf(t *testing.T) {
 		h.ServeHTTP(rec, req)
 		return rec
 	}
-	const pod, local, form, js = "10.1.2.3:40000", "127.0.0.1:40000", "application/x-www-form-urlencoded", "application/json"
+	const pod, local, js = "10.1.2.3:40000", "127.0.0.1:40000", "application/json"
 
 	// Lacia jots things down from inside the Pod; other Pods cannot.
 	if rec := call(work, "POST", "/api/self/notes", `{"text":"表より先に、おすすめを求められました。"}`, local, "127.0.0.1:8080", js); rec.Code != http.StatusCreated {
@@ -66,14 +65,12 @@ func TestSelf(t *testing.T) {
 		t.Errorf("a note from another Pod = %d", rec.Code)
 	}
 
-	// What the user writes on the page is kept as the user's words, and only
-	// the public address may speak as the user.
-	typed := url.Values{"text": {"もう少し率直でよいです。"}}.Encode()
-	if rec := call(work, "POST", "/self/comments", typed, local, "127.0.0.1:8080", form); rec.Code != http.StatusForbidden {
-		t.Errorf("a comment from inside the Pod = %d", rec.Code)
+	// Notes saved before the form was removed remain visible.
+	if _, err := workKeeper.AddNote(self.Note{From: "オーナーさん", Text: "もう少し率直でよいです。"}); err != nil {
+		t.Fatal(err)
 	}
-	if rec := call(work, "POST", "/self/comments", typed, pod, "lacia.example.test", form); rec.Code != http.StatusSeeOther {
-		t.Errorf("a comment from the page = %d", rec.Code)
+	if rec := call(work, "POST", "/self/comments", "text=retired", pod, "lacia.example.test", "application/x-www-form-urlencoded"); rec.Code != http.StatusNotFound {
+		t.Errorf("retired comment form = %d", rec.Code)
 	}
 	notes := workKeeper.Notes()
 	if len(notes) != 2 || notes[0].From != "" || notes[1].From != "オーナーさん" {
@@ -84,6 +81,9 @@ func TestSelf(t *testing.T) {
 		if !strings.Contains(page.Body.String(), want) {
 			t.Errorf("the page lacks %q", want)
 		}
+	}
+	if strings.Contains(page.Body.String(), "/self/comments") {
+		t.Error("the retired comment form is still on the page")
 	}
 	// HTML uses reader-facing labels; the API and file keep first-person headings.
 	doc := "# わたしのこと\n\n## わたし自身\n\n- 本文です。\n\n## 仕事モードで\n"

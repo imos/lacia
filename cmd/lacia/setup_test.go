@@ -14,9 +14,87 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/orgpack"
 	"github.com/imos/lacia-system/internal/permtest"
 	"github.com/imos/lacia-system/internal/platform"
 )
+
+func TestSetupPackGoogleClientPreservesLocalSettings(t *testing.T) {
+	for _, test := range []struct {
+		name, site, explicit, existing string
+		fetchFails                     bool
+	}{
+		{name: "new client"},
+		{name: "existing client", existing: "existing settings"},
+		{name: "explicit client", explicit: "chosen-client.json"},
+		{name: "web server", site: "https://example.com"},
+		{name: "read failure", fetchFails: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("LACIA_HOME", dir)
+			tools, err := disk.OpenTools(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tools.Close()
+			if test.explicit != "" || test.site != "" {
+				prepared := "google-client = " + test.explicit + "\nsite = " + test.site + "\n[other]\nroot = /other\n"
+				if err := tools.WriteFile("config/lacia.conf", []byte(prepared), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := writeMachineSettings(tools, dir, "", "codex"); err != nil {
+				t.Fatal(err)
+			}
+			const path = "config/google-client.json"
+			if test.existing != "" {
+				if err := tools.WriteFile(path, []byte(test.existing), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			config := &serveConfig{options: serveOptions()}
+			configPath := filepath.Join(dir, "config", "lacia.conf")
+			if _, err := (configSource{path: configPath}).apply(config.fs); err != nil {
+				t.Fatal(err)
+			}
+			if config.value("root") != dir || config.value("site") != test.site || config.value("google-client") != test.explicit {
+				t.Fatal("setup did not preserve the common settings")
+			}
+			var fetched bool
+			applied, err := setupPackGoogleClient(t.Context(), tools, config, &orgpack.Snapshot{}, func(context.Context, *orgpack.Snapshot) (string, string, error) {
+				fetched = true
+				if test.fetchFails {
+					return "", "", errors.New("read failure")
+				}
+				return "test-client.apps.example", "test-value", nil
+			})
+			wantFetch := test.site == "" && test.explicit == "" && test.existing == ""
+			if fetched != wantFetch || applied != (wantFetch && !test.fetchFails) || (err != nil) != test.fetchFails {
+				t.Fatalf("fetched=%v, applied=%v, error=%v", fetched, applied, err)
+			}
+			written, err := tools.ReadFile(path)
+			switch {
+			case applied:
+				if err != nil || !bytes.Contains(written, []byte(`"client_id":"test-client.apps.example"`)) {
+					t.Error("client was not installed", err)
+				}
+				if err := permtest.Check(filepath.Join(dir, filepath.FromSlash(path)), 0o600); err != nil {
+					t.Error("installed client permissions", err)
+				}
+			case test.existing != "":
+				if string(written) != test.existing {
+					t.Error("existing client was overwritten")
+				}
+			default:
+				if !errors.Is(err, os.ErrNotExist) {
+					t.Error("unexpected client file", err)
+				}
+			}
+		})
+	}
+}
 
 // runChild runs `lacia <args>` in a process of its own, with env, and
 // returns what it printed and whether it failed.

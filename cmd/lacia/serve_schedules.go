@@ -35,6 +35,11 @@ func (s *serveRun) startSchedules(agents requestRunners, commands routineCommand
 	sc := &serveSchedules{serveRun: s, dispatch: dispatch, reviews: reviews, commands: commands,
 		actions: routineActionRuntime{state: s.state, tasks: store, receipts: reviews, queue: s.queue}}
 	server.RoutineActionsEnabled = sc.actions.enabled
+	dispatch.BuiltinReported = func(e schedule.Execution) {
+		if err := sc.closeResolvedReceipts(e.Job.ID, e.ID, e.Report.Resolved); err != nil {
+			slog.Error("routine receipts", "detail", "端末で確かめた定期タスクの、片づいた用件の受付を閉じられませんでした。", "id", e.ID, "error", err)
+		}
+	}
 	sc.runs = sc.newRunLog()
 	sc.runner = &schedule.Runner{Root: s.dir, Location: store.Location(), State: schedule.StateFile{Dir: s.state, Name: "schedules.json"}, Check: sc.checkJobs, TaskClosed: func(id string) bool {
 		t, err := store.Get(id)

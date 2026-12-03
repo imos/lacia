@@ -30,6 +30,7 @@ func (s *Server) accept(req request.Request, area string) (request.Request, bool
 	if req.StatusPolicy != "" && req.StatusPolicy != request.KeepStatus {
 		return request.Request{}, false, errors.New("status_policyは空欄にするか、keepを指定してください")
 	}
+	req.TaskID = strings.TrimSpace(req.TaskID)
 	if req.StatusPolicy == request.KeepStatus && req.TaskID == "" {
 		return request.Request{}, false, errors.New("タスクの状態を変えずに依頼するときは、既存のタスクを指定してください")
 	}
@@ -56,6 +57,9 @@ func (s *Server) accept(req request.Request, area string) (request.Request, bool
 			}
 		}
 	} else {
+		if req.Sender != "" {
+			return request.Request{}, false, errors.New("会話から依頼するときは、--taskでタスクを指定してください。タスクがなければ、先にlacia task newで作ります")
+		}
 		if area == "" {
 			area = s.Store.Areas()[0]
 		}
@@ -64,7 +68,7 @@ func (s *Server) accept(req request.Request, area string) (request.Request, bool
 		if err != nil {
 			return request.Request{}, false, err
 		}
-		req.TaskID = t.ID
+		req.TaskID, req.ProvisionalTask = t.ID, true
 	}
 	saved, created, err := s.Requests.Add(req)
 	if err == nil && created {

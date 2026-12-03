@@ -103,6 +103,31 @@ created: 2026-11-18
 	}
 }
 
+func TestTaskWriteAndLintAdviseMaterialSpacing(t *testing.T) {
+	t.Setenv("LACIA_API", "")
+	t.Setenv("LACIA_TASKS", "")
+	root := t.TempDir()
+	dir := taskMirrorFixture(t, root, false)
+	draft := filepath.Join(root, "draft.md")
+	body := "## ひとことで\n\n資料をまとめました。\n\n## 次にすること\n\n案内を読みます。\n\n" +
+		"## いまの資料\n\n- [資料A](artifacts/a.md)\n\n- [資料B](artifacts/b.md)\n"
+	if err := os.WriteFile(draft, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const advice = "「いまの資料」の資料リンクのあいだに空行があります。"
+	out, _, err := captureMirrorTask(t, "write", "--root", root, "T1001", "task.md", draft)
+	if err != nil || strings.Count(out, advice) != 1 {
+		t.Fatalf("write: %q, %v", out, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, task.TaskFile)); err != nil || !strings.HasSuffix(string(data), body) {
+		t.Fatalf("write changed the body: %s, %v", data, err)
+	}
+	out, _, err = captureMirrorTask(t, "lint", "--root", root, "T1001")
+	if err != nil || strings.Count(out, advice) != 1 {
+		t.Fatalf("lint: %q, %v", out, err)
+	}
+}
+
 func TestTaskMirrorReadsServerAndFallsBackOnlyForUnavailableReads(t *testing.T) {
 	t.Setenv("LACIA_TASKS", "")
 	mirror := t.TempDir()

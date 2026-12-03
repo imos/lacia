@@ -121,7 +121,16 @@ func installFromClone(ctx context.Context, src string) error {
 // releases above this binary. It reads, and changes nothing.
 func explainUpdate(ctx context.Context, out io.Writer, since string) error {
 	if !update.Comparable(release) {
-		fmt.Fprintln(out, unreleasedBuild)
+		if since != "" || cloneSource() == "" {
+			fmt.Fprintln(out, unreleasedBuild)
+			return nil
+		}
+		now := time.Now()
+		notice, err := findDevelopment(ctx, now)
+		if err != nil {
+			return err
+		}
+		fmt.Fprint(out, notice.Explain(now))
 		return nil
 	}
 	if since != "" && !update.Comparable(since) {

@@ -1,16 +1,8 @@
 {{define "content"}}
 {{with .Data}}
-{{if .Flash}}<p class="flash">{{.Flash}}</p>{{end}}
 <section>
 <h1>レイシアのこと</h1>
 <p class="hint">日々のやり取りのなかで、わたしがどんなふうに考えるようになったかを書いています。心に残ったことはその日のうちに書き留めます。{{if .At}}毎日{{.At}}に書き留めを読み返し、必要に応じてこの記録を書き直します。{{else}}いまは、この記録を自動で書き直す設定になっていません。{{end}}</p>
-</section>
-<section class="ask">
-  <form method="post" action="/self/comments">
-    <textarea name="text" rows="3" placeholder="わたしについて感じたことや、直してほしいところを書いてください" required></textarea>
-    <div><button class="primary">レイシアへ伝える</button></div>
-  </form>
-  <p class="hint">入力した文は{{owner}}の言葉として保存し、次に自分についての記録を書き直すときに読みます。</p>
 </section>
 <section>
 <h2>いまの記録</h2>

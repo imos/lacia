@@ -370,10 +370,10 @@ func parse(src string, job *Job) error {
 		}
 		job.Command = true
 	case "builtin":
-		// The work is this server's own: it cannot be sent to a device or
-		// run under a profile.
-		if !task.SystemRoutineID(job.ID) || !job.Side || job.To != "" || job.Profile != "" {
-			return fmt.Errorf("execution: builtinは、付属の定期タスクで使います。conversation: sideを指定してください。toとprofileは使えません")
+		// The work is lacia's own: it runs here or on the device of to, and
+		// under no profile.
+		if !task.SystemRoutineID(job.ID) || !job.Side || job.Profile != "" {
+			return fmt.Errorf("execution: builtinは、付属の定期タスクで使います。conversation: sideを指定してください。profileは使えません")
 		}
 		job.Builtin = true
 	default:

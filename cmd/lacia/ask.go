@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -23,6 +25,7 @@ func runAsk(args []string) error {
 	source := fs.String("source", "コマンド", "どこからの依頼か")
 	id := fs.String("id", "", "依頼のID（送り直すときに同じものを指定します）")
 	wait := fs.Bool("wait", false, "返事が届くまで待ちます")
+	limit := fs.Duration("timeout", 0, "--waitで待つ長さの上限（30mなど）。過ぎると、依頼はそのまま残して待つのをやめます。省くと上限なしです")
 	keepStatus := fs.Bool("keep-status", false, "記録だけを直すときに、指定したタスクの状態を保ちます")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -55,6 +58,10 @@ func runAsk(args []string) error {
 	}
 	var saved request.Request
 	if err := apiCall("POST", "/api/requests", map[string]string{"id": *id, "text": text, "task": *taskID, "area": *area, "source": *source, "status_policy": policy, "resume": *resume}, &saved); err != nil {
+		var status *apiStatusError
+		if errors.As(err, &status) && status.code == http.StatusBadRequest {
+			return err
+		}
 		return fmt.Errorf("%w\n届いたかどうか分からないときは、--id %sを付けて同じ内容を送り直してください。同じIDの依頼は1件として受け付けます", err, *id)
 	}
 	receipt := fmt.Sprintf("依頼%sを受け付けました。", saved.ID)
@@ -65,17 +72,43 @@ func runAsk(args []string) error {
 	if !*wait {
 		return nil
 	}
-	for saved.Status == request.Queued || saved.Status == request.Running {
-		time.Sleep(2 * time.Second)
-		if err := apiCall("GET", "/api/requests/"+saved.ID, nil, &saved); err != nil {
-			return err
-		}
+	if err := waitForReply(&saved, *limit, os.Stderr); err != nil {
+		return err
 	}
 	if saved.Reply != "" {
 		fmt.Println(saved.Reply)
 	}
 	if saved.Status != request.Done {
 		return fmt.Errorf("依頼は「%s」で終わりました。%s", saved.StatusLabel(), saved.Error)
+	}
+	return nil
+}
+
+// waitForReply polls until the request leaves the queue. It reports each
+// change of status and, every few minutes, that it is still waiting, so a
+// caller watching the output can tell waiting from being stuck.
+func waitForReply(saved *request.Request, limit time.Duration, progress io.Writer) error {
+	const poll, every = 2 * time.Second, 5 * time.Minute
+	// Wall-clock time, so a Mac that slept counts the sleep toward the limit.
+	start := time.Now().Round(0)
+	last, told := saved.Status, start
+	for saved.Status == request.Queued || saved.Status == request.Running {
+		waited := time.Since(start)
+		if limit > 0 && waited >= limit {
+			return fmt.Errorf("依頼%sは、%s待っても「%s」のままなので、待つのをやめました。依頼は取り消していません。続けて待つときは、同じ文章と--id %s --waitを付けて、もう1度実行します", saved.ID, limit, saved.StatusLabel(), saved.ID)
+		}
+		step := poll
+		if limit > 0 && limit-waited < step {
+			step = limit - waited
+		}
+		time.Sleep(step)
+		if err := apiCall("GET", "/api/requests/"+saved.ID, nil, saved); err != nil {
+			return fmt.Errorf("依頼%sの状態を読めませんでした。%w", saved.ID, err)
+		}
+		if saved.Status != last || time.Since(told) >= every {
+			fmt.Fprintf(progress, "依頼%sは「%s」です（%d分たちました）。\n", saved.ID, saved.StatusLabel(), int(time.Since(start).Minutes()))
+			last, told = saved.Status, time.Now().Round(0)
+		}
 	}
 	return nil
 }

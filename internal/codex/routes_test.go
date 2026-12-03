@@ -43,9 +43,18 @@ func TestChildRoutesRaceInterruptionRestartAndReuse(t *testing.T) {
 	if got[3].RequestID != "request-a" || got[3].OriginTurnID != "turn-a" {
 		t.Fatalf("restart lost route: %+v", got[3])
 	}
+	if id, ok := restarted.ChildNotice("request-a", "child-a"); !ok || id != got[1].NoticeID() {
+		t.Fatalf("stored child notice = %q, %t", id, ok)
+	}
+	if _, ok := restarted.ChildNotice("request-b", "child-a"); ok {
+		t.Fatal("an unrelated request found a child")
+	}
 	// An explicit new execution of the same child has its own completion key.
 	restarted.routeChild(Child{ThreadID: "child-a", TurnID: "turn-b", Kind: "started"})
 	restarted.routeChild(Child{ThreadID: "child-a", TurnID: "turn-b", Kind: "completed"})
+	if id, ok := restarted.ChildNotice("request-b", "child-a"); !ok || id != got[5].NoticeID() || id == got[1].NoticeID() {
+		t.Fatalf("notice for a reused child = %q, %t", id, ok)
+	}
 	if got[5].RequestID != "request-b" || got[5].OriginTurnID != "turn-b" {
 		t.Fatalf("reused child: %+v", got[5])
 	}

@@ -23,13 +23,14 @@ import (
 
 // deviceFixture is a server with one registered device and its chat.
 type deviceFixture struct {
+	store    *task.Store
 	queue    *request.Queue
 	dispatch *schedule.Dispatch
 	http     *httptest.Server
 	secret   string
 }
 
-func newDeviceFixture(t *testing.T) *deviceFixture {
+func newDeviceFixture(t *testing.T, configure ...func(*web.Server)) *deviceFixture {
 	t.Helper()
 	root := testrecords.Init(t, t.TempDir())
 	store, err := task.Open(root)
@@ -37,7 +38,7 @@ func newDeviceFixture(t *testing.T) *deviceFixture {
 		t.Fatal(err)
 	}
 	testrecords.CloseLater(t, store)
-	f := &deviceFixture{secret: filepath.Join(t.TempDir(), "secret")}
+	f := &deviceFixture{store: store, secret: filepath.Join(t.TempDir(), "secret")}
 	if err := os.WriteFile(f.secret, []byte(strings.Repeat("s", 40)), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +52,11 @@ func newDeviceFixture(t *testing.T) *deviceFixture {
 	if f.dispatch, err = schedule.OpenDispatch(schedule.StateFile{Dir: testDir(t, t.TempDir()), Name: "dispatch.json"}, routing); err != nil {
 		t.Fatal(err)
 	}
-	h, err := (&web.Server{Store: store, Requests: f.queue, ScheduleDispatch: f.dispatch, Place: "work"}).Handler()
+	server := &web.Server{Store: store, Requests: f.queue, ScheduleDispatch: f.dispatch, Place: "work"}
+	for _, setup := range configure {
+		setup(server)
+	}
+	h, err := server.Handler()
 	if err != nil {
 		t.Fatal(err)
 	}

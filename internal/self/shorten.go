@@ -103,7 +103,7 @@ func (k *Keeper) longItems(doc string) []string {
 		shared := from <= at && at < to
 		at += len(line) + 1
 		_, _, body, _ := splitItem(line)
-		if n := utf8.RuneCountInString(body); n > shortenOver && !(shared && k.ChatSide) {
+		if n := utf8.RuneCountInString(untallied(body)); n > shortenOver && !(shared && k.ChatSide) {
 			items = append(items, item{body, n - shortenTo, shared})
 		}
 	}
@@ -131,8 +131,11 @@ func (k *Keeper) sumUp(ctx context.Context, think Think, doc string) []Shortened
 		return nil
 	}
 	var items strings.Builder
+	// The count at the end is the server's: the model sees the text alone,
+	// and the count goes back on what it returns.
 	for i, body := range picked {
-		fmt.Fprintf(&items, "<項目 番号=\"%d\">（いまは%d字です）\n%s\n</項目>\n\n", i+1, utf8.RuneCountInString(body), body)
+		text := untallied(body)
+		fmt.Fprintf(&items, "<項目 番号=\"%d\">（いまは%d字です）\n%s\n</項目>\n\n", i+1, utf8.RuneCountInString(text), text)
 	}
 	out, err := think(ctx, strings.NewReplacer("{{LENGTH}}", strconv.Itoa(shortenTo), "{{ITEMS}}", strings.TrimSpace(items.String())).Replace(builtin.NightShorten))
 	if err != nil {
@@ -145,9 +148,9 @@ func (k *Keeper) sumUp(ctx context.Context, think Think, doc string) []Shortened
 	}
 	var done []Shortened
 	for i, before := range picked {
-		after := answers[strconv.Itoa(i+1)]
-		if after != "" && !strings.Contains(after, "\n") && utf8.RuneCountInString(after) < utf8.RuneCountInString(before) {
-			done = append(done, Shortened{Before: []string{before}, After: after})
+		after := untallied(answers[strconv.Itoa(i+1)])
+		if after != "" && !strings.Contains(after, "\n") && utf8.RuneCountInString(after) < utf8.RuneCountInString(untallied(before)) {
+			done = append(done, Shortened{Before: []string{before}, After: keepTally(after, before)})
 		}
 	}
 	slog.Info("self shorten", "asked", len(picked), "replaced", len(done))
@@ -257,14 +260,16 @@ func fewerChanges(out string, items []numbered, drops int) []Shortened {
 		slices.Sort(nums) // the order of the document
 		for _, n := range nums {
 			change.Before = append(change.Before, items[n-1].body)
-			total += utf8.RuneCountInString(items[n-1].body)
+			total += utf8.RuneCountInString(untallied(items[n-1].body))
 			ok = ok && items[n-1].under == items[nums[0]-1].under
 		}
 		if m[1] == "省く" {
 			ok = ok && len(nums) == 1 && items[nums[0]-1].old && drops > 0
 			change.After, change.Reason = "", oneLine(text)
 		} else {
-			ok = ok && len(nums) > 1 && !strings.Contains(text, "\n") && utf8.RuneCountInString(text)*10 <= total*mergedTenths
+			text = untallied(text)
+			ok = ok && text != "" && len(nums) > 1 && !strings.Contains(text, "\n") && utf8.RuneCountInString(text)*10 <= total*mergedTenths
+			change.After = keepTally(text, change.Before...)
 		}
 		if !ok {
 			continue

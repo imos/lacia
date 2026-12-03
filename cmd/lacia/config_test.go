@@ -79,6 +79,82 @@ func TestApplyConfig(t *testing.T) {
 	}
 }
 
+func TestServeAgentSettings(t *testing.T) {
+	dir, root := homeEnv(t)
+	path := writeFile(t, filepath.Join(dir, "serve.conf"), ""+
+		"codex-model = gpt-6-luna/gpt-6.2-sol\n"+
+		"codex-effort = low/medium\n"+
+		"claude-model = haiku/sonnet\n"+
+		"claude-effort = low/high\n"+
+		"[work]\nclaude-effort = medium\n")
+	base := []string{"--root", root, "--config", path, "--profile", "work"}
+	c, err := loadServeConfig(append(base,
+		"--codex-model", "literal:provider/main", "--codex-effort", "high", "--claude-model", "sonnet/opus"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][2]string{
+		"codex-model": {"provider/main", "gpt-6.2-sol"}, "codex-effort": {"high", "medium"},
+		"claude-model": {"sonnet", "opus"}, "claude-effort": {"medium", ""},
+	}
+	for name, expected := range want {
+		s := c.agentSetting(name)
+		if got := [2]string{s.Parent, s.Child}; got != expected {
+			t.Errorf("%s = %q, want %q", name, got, expected)
+		}
+	}
+	night := nightAgentOf(c)
+	if night.codexModel != "provider/main" || night.codexEffort != "high" {
+		t.Errorf("night must use just the parent settings: %+v", night)
+	}
+	c, err = loadServeConfig(append(base, "--codex-effort="))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c.agentSetting("codex-effort"); got.Parent != "" || got.Child != "" {
+		t.Errorf("an explicit empty flag left an effort: %+v", got)
+	}
+	if _, err := loadServeConfig(append(base, "--claude-effort", "low/ultra")); err == nil || !strings.Contains(err.Error(), "claude-effort") {
+		t.Errorf("invalid Claude subagent effort: %v", err)
+	}
+}
+
+func TestServeResolvesPairedCodexSeries(t *testing.T) {
+	dir, root := homeEnv(t)
+	codex := fakeScript(t, filepath.Join(dir, "codex"), `#!/bin/sh
+printf '%s' '{"models":[{"slug":"gpt-6-luna","visibility":"list"},{"slug":"gpt-6.2-sol","visibility":"list"}]}'
+`)
+	path := writeFile(t, filepath.Join(dir, "serve.conf"), "codex = "+codex+"\ncodex-model = luna/sol\n")
+	cfg, err := loadServeConfig([]string{"--root", root, "--config", path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &serveRun{c: cfg, dir: root}
+	if err := s.resolveCodexAgentModels(); err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.agentSetting("codex-model"); got.Parent != "gpt-6-luna" || got.Child != "gpt-6.2-sol" {
+		t.Errorf("resolved models: %+v", got)
+	}
+	if night := nightAgentOf(cfg); night.codexModel != "gpt-6-luna" {
+		t.Errorf("night did not get the resolved parent: %+v", night)
+	}
+	cfg, err = loadServeConfig([]string{"--root", root, "--config", path,
+		"--codex", codex + " -c agents.default_subagent_model=literal -c agents.default_subagent_reasoning_effort=high",
+		"--codex-effort", "low/medium"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.c = cfg
+	if err := s.resolveCodexAgentModels(); err != nil {
+		t.Fatal(err)
+	}
+	if model, effort := cfg.agentSetting("codex-model"), cfg.agentSetting("codex-effort"); model.Parent != "gpt-6-luna" ||
+		model.Child != "" || effort.Parent != "low" || effort.Child != "" {
+		t.Errorf("native child arguments were not kept: model=%+v effort=%+v", model, effort)
+	}
+}
+
 func TestWriteShims(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "bin")
 	if err := writeShims(testDir(t, dir), "/opt/a place/lacia"); err != nil {

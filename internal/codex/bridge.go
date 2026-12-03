@@ -40,17 +40,19 @@ const SideInstructions = `あなたはレイシアです。この会話では、
 - 最後のメッセージが、結果の報告になります。伝えることがなければ、「報告はありません。」とだけ答えてください。伝えることがあるときは、結論から、自然な日本語で書いてください。`
 
 type Config struct {
-	Command     []string  // how to start Codex, e.g. ["codex"]
-	Workspace   string    // the task repository; Codex works here
-	State       *disk.Dir // where the conversation ID and the socket live
-	Model       string    // empty keeps the model of Codex's own settings
-	Effort      string    // reasoning effort; empty keeps Codex's own
-	Env         []string  // extra environment for Codex, as KEY=value
-	Sandbox     string    // Codex sandbox mode; empty keeps Codex's default
-	Threads     int       // main conversation plus sub-agents
-	DisabledApp string    // an app reserved for a server-side tool
-	Ephemeral   bool      // do not keep the conversation
-	ReviewOnly  bool      // classify a message without operation tools
+	Command        []string  // how to start Codex, e.g. ["codex"]
+	Workspace      string    // the task repository; Codex works here
+	State          *disk.Dir // where the conversation ID and the socket live
+	Model          string    // empty keeps the model of Codex's own settings
+	Effort         string    // reasoning effort; empty keeps Codex's own
+	SubagentModel  string
+	SubagentEffort string
+	Env            []string // extra environment for Codex, as KEY=value
+	Sandbox        string   // Codex sandbox mode; empty keeps Codex's default
+	Threads        int      // main conversation plus sub-agents
+	DisabledApp    string   // an app reserved for a server-side tool
+	Ephemeral      bool     // do not keep the conversation
+	ReviewOnly     bool     // classify a message without operation tools
 
 	// AllowWebSearch keeps the configured web search available in ReviewOnly
 	// and requires the turn to attempt a search before its reply can be used.
@@ -234,6 +236,14 @@ func (b *Bridge) connectLocked(ctx context.Context) error {
 	}
 	if b.cfg.Effort != "" {
 		config["model_reasoning_effort"] = b.cfg.Effort
+	}
+	if !b.cfg.ReviewOnly {
+		if b.cfg.SubagentModel != "" {
+			config["agents.default_subagent_model"] = b.cfg.SubagentModel
+		}
+		if b.cfg.SubagentEffort != "" {
+			config["agents.default_subagent_reasoning_effort"] = b.cfg.SubagentEffort
+		}
 	}
 	if b.cfg.ReviewOnly {
 		params["sandbox"] = "read-only"

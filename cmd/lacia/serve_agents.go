@@ -13,6 +13,8 @@ import (
 	"github.com/imos/lacia-system/internal/claudecode"
 	"github.com/imos/lacia-system/internal/codex"
 	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/effect/program"
+	"github.com/imos/lacia-system/internal/login"
 	"github.com/imos/lacia-system/internal/request"
 	"github.com/imos/lacia-system/internal/rules"
 )
@@ -34,6 +36,9 @@ type instructionsLoader func(text string) func(context.Context) (string, rules.R
 // startAgents prepares the conversations that answer requests. A Codex
 // conversation starts keeping its connection at once.
 func (s *serveRun) startAgents() (requestRunners, error) {
+	if err := s.resolveCodexAgentModels(); err != nil {
+		return requestRunners{}, err
+	}
 	executable, env, err := s.agentEnv()
 	if err != nil {
 		return requestRunners{}, err
@@ -72,6 +77,51 @@ func (s *serveRun) startAgents() (requestRunners, error) {
 	}, nil
 }
 
+// Resolve paired series once, using the same executable and workspace as the
+// parent. Native config arguments can already supply a child default.
+func (s *serveRun) resolveCodexAgentModels() error {
+	command := strings.Fields(*s.c.str("codex"))
+	model, effort := s.c.agentSetting("codex-model"), s.c.agentSetting("codex-effort")
+	if len(command) == 0 || (model.Child == "" && effort.Child == "") {
+		return nil
+	}
+	paired := model.Child != ""
+	model.Child, effort.Child = codexChildDefaults(model.Child, effort.Child, command[1:])
+	parentSeries := paired && !model.ParentLiteral && login.KnownCodexSeries(model.Parent)
+	childSeries := login.KnownCodexSeries(model.Child)
+	if parentSeries || childSeries {
+		var err error
+		model, err = s.resolveServerCodexSeries(command, model, parentSeries, childSeries)
+		if err != nil {
+			return err
+		}
+	}
+	s.c.agentSettings["codex-model"], s.c.agentSettings["codex-effort"] = model, effort
+	return nil
+}
+
+func (s *serveRun) resolveServerCodexSeries(command []string, model login.AgentSetting, parent, child bool) (login.AgentSetting, error) {
+	catalog, err := readCodexCatalog(program.Codex(command[0]), command, os.Environ(), s.dir)
+	if err != nil {
+		return model, fmt.Errorf("親子のCodexモデルを決められませんでした。codex-modelにはバージョンまで書くこともできます: %w", err)
+	}
+	for _, entry := range []struct {
+		label  string
+		value  *string
+		series bool
+	}{{"親", &model.Parent, parent}, {"子", &model.Child, child}} {
+		if !entry.series {
+			continue
+		}
+		chosen, _, err := login.PickCodex(*entry.value, "", catalog)
+		if err != nil {
+			return model, fmt.Errorf("codex-modelの%sを決められませんでした: %w", entry.label, err)
+		}
+		*entry.value = chosen.Slug
+	}
+	return model, nil
+}
+
 // agentEnv is what the conversations run with. Codex and its sub-agents run
 // the lacia command; the environment points it at this server so their
 // changes go through one place.
@@ -85,10 +135,10 @@ func (s *serveRun) agentEnv() (executable string, env []string, err error) {
 	}
 	// A Codex started under another login (codex-work, codex-personal)
 	// runs on the same model.
-	if model := *c.str("codex-model"); model != "" {
+	if model := c.agentSetting("codex-model").Parent; model != "" {
 		env = append(env, "LACIA_CODEX_MODEL="+model)
 	}
-	if effort := *c.str("codex-effort"); effort != "" {
+	if effort := c.agentSetting("codex-effort").Parent; effort != "" {
 		env = append(env, "LACIA_CODEX_EFFORT="+effort)
 	}
 	executable, selfErr := os.Executable()
@@ -142,6 +192,13 @@ func (s *serveRun) agentInstructions() (string, error) {
 
 func (s *serveRun) addClaude(mainRunners, sideRunners map[string]request.Runner, env []string, instructions string, currentInstructions instructionsLoader) error {
 	c := s.c
+	model, effort := c.agentSetting("claude-model"), c.agentSetting("claude-effort")
+	command := strings.Fields(*c.str("claude"))
+	if len(command) > 1 {
+		if _, given := modelInArgs(caller.Claude, command[1:]); given {
+			effort.Parent = ""
+		}
+	}
 	// Only the main conversation keeps its session; the side one, being
 	// ephemeral, writes nothing.
 	state, err := s.state.MakeSub("claude", 0o700)
@@ -150,11 +207,12 @@ func (s *serveRun) addClaude(mainRunners, sideRunners map[string]request.Runner,
 	}
 	claude := func(state *disk.Dir, text string, ephemeral bool) *claudecode.Runner {
 		load := currentInstructions(text)
-		return claudecode.New(claudecode.Config{Command: strings.Fields(*c.str("claude")), Workspace: s.dir, State: state,
+		return claudecode.New(claudecode.Config{Command: command, Workspace: s.dir, State: state,
 			Env: env, CurrentInstructions: func(ctx context.Context) (string, rules.Revision) {
 				instructions, rev := load(ctx)
 				return strings.TrimRight(instructions, "\n") + "\n" + claudecode.Note, rev
-			}, Permission: *c.str("claude-permission"), Model: *c.str("claude-model"), Ephemeral: ephemeral})
+			}, Permission: *c.str("claude-permission"), Model: model.Parent, Effort: effort.Parent,
+			SubagentModel: model.Child, SubagentEffort: effort.Child, Ephemeral: ephemeral})
 	}
 	withDiscordContext := func(run request.Runner) request.Runner {
 		return func(ctx context.Context, text string) (string, string, error) {
@@ -172,8 +230,8 @@ func (s *serveRun) addClaude(mainRunners, sideRunners map[string]request.Runner,
 	mainRunners[caller.Claude] = withDiscordContext(claude(state, instructions, false).Run)
 	side := withDiscordContext(claude(nil, codex.SideInstructions, true).Run)
 	if *c.on("discord") {
-		review := claudecode.New(claudecode.Config{Command: strings.Fields(*c.str("claude")), Workspace: s.dir,
-			Model: *c.str("claude-model"), Instructions: discordReviewRole, Ephemeral: true, ReviewOnly: true})
+		review := claudecode.New(claudecode.Config{Command: command, Workspace: s.dir,
+			Model: model.Parent, Effort: effort.Parent, Instructions: discordReviewRole, Ephemeral: true, ReviewOnly: true})
 		side = withDiscordReview(side, withDiscordContext(review.Run))
 	}
 	sideRunners[caller.Claude] = side
@@ -192,19 +250,24 @@ func (s *serveRun) addCodex(mainRunners, sideRunners map[string]request.Runner, 
 	if err != nil {
 		return nil, nil, err
 	}
-	model, effort, sandbox := *c.str("codex-model"), *c.str("codex-effort"), *c.str("codex-sandbox")
+	model, effort := c.agentSetting("codex-model"), c.agentSetting("codex-effort")
+	sandbox := *c.str("codex-sandbox")
 	codexEnv := append(append([]string(nil), env...), rulesNoticeEnvironment(s.dir)...)
 	disabledApp := ""
 	if s.family.Mail != nil {
 		disabledApp = s.family.Mail.Connector
 	}
-	bridge := codex.New(codex.Config{Command: strings.Fields(*c.str("codex")), Workspace: s.dir, State: mainState, Model: model, Effort: effort, Sandbox: sandbox, Env: codexEnv, DisabledApp: disabledApp, CurrentInstructions: currentInstructions(instructions)})
+	bridge := codex.New(codex.Config{Command: strings.Fields(*c.str("codex")), Workspace: s.dir, State: mainState,
+		Model: model.Parent, Effort: effort.Parent, SubagentModel: model.Child, SubagentEffort: effort.Child, Sandbox: sandbox,
+		Env: codexEnv, DisabledApp: disabledApp, CurrentInstructions: currentInstructions(instructions)})
 	// A sub-agent finishing is told to the main conversation as a
 	// notice, queued behind anything the user is waiting for.
 	bridge.OnChild = func(c codex.Child) { enqueueChild(queue, c) }
+	s.server.ChildNotice = bridge.ChildNotice
 	go bridge.Maintain(s.ctx)
 	sideBridge := codex.New(codex.Config{Command: strings.Fields(*c.str("codex")), Workspace: s.dir, State: sideState,
-		Model: model, Effort: effort, Sandbox: sandbox, Env: codexEnv, Ephemeral: true, Threads: 2, DisabledApp: disabledApp, CurrentInstructions: currentInstructions(codex.SideInstructions)})
+		Model: model.Parent, Effort: effort.Parent, SubagentModel: model.Child, SubagentEffort: effort.Child, Sandbox: sandbox,
+		Env: codexEnv, Ephemeral: true, Threads: 2, DisabledApp: disabledApp, CurrentInstructions: currentInstructions(codex.SideInstructions)})
 	runner := func(b *codex.Bridge, fresh bool) request.Runner {
 		return func(ctx context.Context, text string) (string, string, error) {
 			res, err := runDiscordTurn(ctx, s.imageBot, request.Current(ctx), text, b.RunForImages)
@@ -227,7 +290,7 @@ func (s *serveRun) addCodex(mainRunners, sideRunners map[string]request.Runner, 
 			return nil, nil, err
 		}
 		review := codex.New(codex.Config{Command: strings.Fields(*c.str("codex")), Workspace: s.dir, State: reviewState,
-			Model: model, Effort: effort, Instructions: discordReviewRole, Ephemeral: true, Threads: 1, ReviewOnly: true})
+			Model: model.Parent, Effort: effort.Parent, Instructions: discordReviewRole, Ephemeral: true, Threads: 1, ReviewOnly: true})
 		side = withDiscordReview(side, runner(review, true))
 		closeReview = review.Close
 	}

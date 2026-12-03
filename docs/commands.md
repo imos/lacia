@@ -18,6 +18,8 @@
 | `lacia rules` | 会話が従う決まりを出します |
 | `lacia words check` | 聞きなじみのない言葉とたとえの言葉がある箇所を、言い換えの候補と一緒に表示します |
 | `lacia setup` | この端末を、レイシアを使える状態にそろえます。はじめは、足りないソフト（WindowsのGit、`gh`、Claude Code、Codex）を尋ねてから入れ、記録を作り、実行ファイルを置き、ログインのときにサーバーが起動するよう登録します。何度実行してもかまいません |
+| `lacia pack add`、`lacia pack status`、`lacia pack read` | 組織のパックと使う領域を登録し、取り込んだ内容と設定を確かめ、知識や手順を読みます（[組織のパック](design/organization-packs.md)） |
+| `lacia pack update`、`lacia pack mode`、`lacia pack rollback` | 候補を確かめて取り込むか、文書の日次更新の設定を変更するか、直前に使った内容へ戻します |
 | `lacia update`、`lacia uninstall` | `update`で、導入のときと同じ方法で入れ直して、更新します。`update --check`は、更新せずに、新しいリリースの有無、セキュリティに関わる変更、更新が記録に及ぼす変化を表示します（[更新のお知らせ](design/install.md#更新のお知らせ)）。`--since <バージョン>`を足すと、そのバージョンからあとに入れたリリースの説明と、記録の直しを読み直せます。`uninstall`で、`lacia setup`が置いたものを消します。記録は残します |
 | `lacia init` | 記録のリポジトリーに、呼び名と、予定を読むアカウントを書きます |
 | `lacia codex`、`lacia claude` | 決まりと、きょうの状況を渡して、会話を起動します。記録の外で実行すると、記録の場所へ移って始めます。`lacia claude-enterprise`のように、ログインのプロファイルの名前でも起動でき、モデルとエフォートを毎回渡します。`lacia claude-enterprise login`で、そのプロファイルにログインします（[ログインのプロファイル](design/logins.md#ログインのプロファイル)） |
@@ -38,6 +40,6 @@
 | `lacia agent` | サーバーから通知用の情報を読み、登録済みの端末に届く予約と申し送りも受け取ります。macOSの通知アプリも、このコマンドを起動します |
 | `lacia peer`、`lacia handoff` | `peer`で相手のプロファイルに伝言を送り、`handoff`でタスクの側へ用件を引き継ぎます。`handoff --task`で、もとのタスクの履歴へ入れられます。`peer tell`の`--channel`と`--file`で、相手のレイシアが投稿するDiscordのチャンネルを指定し、PDFを添えられます |
 | `lacia discord` | Discordで依頼を受け付ける人を確かめたり、受け付けをしばらく止めたり、返事にPDFを添えたりできます |
-| `lacia wait`、`lacia job run`、`lacia tell` | `wait`で計算の終了を待ちます。`job run`はジョブの投入と待ちの登録をまとめて行い、`tell`は別の会話へ依頼を届けます。`tell --request`は、Webのチャットの発言から、登録した端末の会話に頼みます |
+| `lacia wait`、`lacia job run`、`lacia tell` | `wait`で計算の終了を待ちます。`job run`はジョブの投入と待ちの登録をまとめて行い、`tell`は別の会話へ依頼を届けます。`tell --request`は、Webのチャットの発言から、登録した端末の会話に頼みます。`--after-child`で調査後の引き継ぎを予約し、`--run-reserved`で届け、`--cancel-reserved`で取り消せます |
 | `lacia run report` | 定期タスクの実行の結果を保存します。定期タスクを受け持つ会話が使います |
 | `lacia shims` | 実行ファイルに埋め込んであるコマンドを書き出します |

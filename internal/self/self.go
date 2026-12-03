@@ -156,6 +156,8 @@ type Keeper struct {
 type state struct {
 	Since   time.Time `json:"since"`    // materials before this are already digested
 	LastDay string    `json:"last_day"` // the day the timer last fired
+	// Counted is set once the items from before the counts were counted.
+	Counted bool `json:"counted,omitempty"`
 }
 
 func (k *Keeper) now() time.Time {
@@ -379,6 +381,9 @@ func (k *Keeper) Sleep(ctx context.Context, force bool) (Night, error) {
 	// A document from before the items carried days gets them here. They
 	// are saved with the next accepted version.
 	previous := k.backdate(strings.TrimSpace(k.Document()), today)
+	// Once, the items from before the counts get theirs from the versions.
+	// It is saved at once: what the night does next starts from it.
+	previous = k.recount(ctx, think, started, previous)
 	notes := k.Notes()
 	var exchanges []Exchange
 	if k.Exchanges != nil {
@@ -437,6 +442,9 @@ func (k *Keeper) Sleep(ctx context.Context, force bool) (Night, error) {
 			return "", "", err
 		}
 		next = stamp(next, today, previous, peer)
+		if err := checkTallies(next, started.In(k.Zone()), previous, peer); err != nil {
+			return next, summary, err
+		}
 		return next, summary, k.check(previous, next, night.Weekly)
 	}
 	next, summary, err := accept(out)
@@ -534,7 +542,7 @@ func (k *Keeper) SetCore(core string) (bool, error) {
 	if core == "" {
 		return false, errors.New("「わたし自身」の文章が空です")
 	}
-	if utf8.RuneCountInString(StripDates(core)) > limitCoreChars {
+	if utf8.RuneCountInString(plain(core)) > limitCoreChars {
 		return false, errors.New("「わたし自身」の文章が長すぎます")
 	}
 	k.run.Lock()
@@ -650,8 +658,9 @@ func content(doc string) []string {
 // check refuses a result that has the wrong shape, is too long, or moved too
 // far from the previous version in one night.
 func (k *Keeper) check(previous, next string, weekly bool) error {
-	// The days at the head of the items are the server's, and are not counted.
-	previous, next = StripDates(previous), StripDates(next)
+	// The days at the head of the items are the server's, and the counts at
+	// their end are checked apart: neither is counted.
+	previous, next = plain(previous), plain(next)
 	if !strings.HasPrefix(next, title) {
 		return fmt.Errorf("自分についての記録が「%s」で始まっていません", title)
 	}
@@ -721,7 +730,7 @@ func sizeText(previous string) string {
 		return ""
 	}
 	part := func(name string, n, target int) string {
-		s := fmt.Sprintf("- %sは、日付を除いて%s字です。", name, grouped(n))
+		s := fmt.Sprintf("- %sは、日付と日数を除いて%s字です。", name, grouped(n))
 		if n > target {
 			return s + fmt.Sprintf("目安の%s字を%s字超えています。", grouped(target), grouped(n-target))
 		}
@@ -733,7 +742,7 @@ func sizeText(previous string) string {
 // lengths counts the characters of a document and of its shared part, as
 // the targets do: without the days at the head of the items.
 func lengths(doc string) (whole, core int) {
-	doc = strings.TrimSpace(StripDates(doc))
+	doc = strings.TrimSpace(plain(doc))
 	return utf8.RuneCountInString(doc), utf8.RuneCountInString(Core(doc))
 }
 
@@ -782,7 +791,7 @@ func (k *Keeper) prompt(now time.Time, previous string, notes []Note, exchanges 
 		people, peerRule = task.OwnerName+"と"+k.people(), "- 書き直した「わたし自身」は、"+k.peerLabel()+"のレイシアが手元の「わたし自身」の節と合わせて1つにまとめます。こちらのやり取りを知らなくても分かるように書いてください。\n"
 	}
 	allowed := ""
-	if n := len(content(StripDates(previous))); n > 0 {
+	if n := len(content(plain(previous))); n > 0 {
 		gone, added := allowance(n, weekly)
 		allowed = fmt.Sprintf("- サーバーは前の「わたしのこと」と1文ずつ比べます。前の「わたしのこと」は%d文です。今夜削れるのは%d文まで、追加できるのは%d文までです。1文を言い換えたときは、削除1文、追加1文として数えます。相手の「わたし自身」から新しく取り入れる文も追加に含みます。上限を超えた案は採用できないので、入りきらない分は次の夜に回してください。\n", n, gone, added)
 	}

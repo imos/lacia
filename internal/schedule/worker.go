@@ -61,6 +61,9 @@ type Worker struct {
 	// RunConversation receives the stored routing and the prepared request.
 	SelectProfile   func(Execution) (profile, login string, err error)
 	RunConversation func(context.Context, Execution, string) (string, error)
+	// RunBuiltin does the work lacia has for a routine (execution: builtin)
+	// on this device. Without it, the server hands the device no such run.
+	RunBuiltin func(context.Context, Execution) (routine.Result, error)
 
 	mu     sync.Mutex // guards what follows; conversations end while rounds go on
 	data   workerState
@@ -289,7 +292,7 @@ func (w *Worker) Tick(ctx context.Context) error {
 		return err
 	}
 	var executions []Execution
-	if err := w.call(ctx, "/poll", DeviceStatus{Status: "ready", At: time.Now(), ExecutionProfiles: w.SelectProfile != nil}, &executions); err != nil {
+	if err := w.call(ctx, "/poll", DeviceStatus{Status: "ready", At: time.Now(), ExecutionProfiles: w.SelectProfile != nil, Builtin: w.RunBuiltin != nil}, &executions); err != nil {
 		return w.connectionError(err)
 	}
 	if err := w.update(func() { w.data.Status = "ready" }); err != nil {
@@ -358,6 +361,9 @@ func (w *Worker) deliver(ctx context.Context) error {
 				// imported. Close it as failed using the regular finish path.
 				r.Result = Result{Device: r.Result.Device, Profile: r.Result.Profile, Settled: true, Failed: true, Finished: time.Now(),
 					Error: "Macで保存した認証確認の時刻または確認範囲を受け付けられませんでした。"}
+				if r.Execution.Job.Builtin {
+					r.Result.Error = "端末で実行した本体の処理の結果を、サーバーが受け付けられませんでした。"
+				}
 				r.LocalReport = nil
 			case (r.LocalReport != nil || r.FromLocalCheck) && errors.Is(err, workerHTTPError(http.StatusConflict)):
 				// A different claim or a removed occurrence cannot be fixed by
@@ -419,6 +425,15 @@ func (w *Worker) begin(ctx context.Context, e Execution) error {
 		r.Phase, r.Result, r.LocalReport, r.FromLocalCheck = "finished", local, localReport, true
 		return w.setRun(e.ID, r)
 	}
+	if e.Job.Builtin {
+		r.Phase = "started"
+		r.Result = Result{Device: w.Config.Device, Started: time.Now()}
+		if err := w.update(func() { w.data.Runs[e.ID] = r; w.busy[lane]++ }); err != nil {
+			return err
+		}
+		w.active.Go(func() { w.runBuiltin(ctx, e, r) })
+		return nil
+	}
 	profile, loginName := "", ""
 	var selectionErr error
 	if w.SelectProfile != nil {
@@ -457,6 +472,31 @@ func (w *Worker) converse(ctx context.Context, e Execution, r workerRun, selecti
 	if ctx.Err() != nil || errors.Is(err, request.ErrUncertain) {
 		r.Unknown = true
 	}
+	w.ended(e, r)
+}
+
+// runBuiltin does the work lacia has for the routine and keeps its result
+// to report, as the server keeps that of its own run.
+func (w *Worker) runBuiltin(ctx context.Context, e Execution, r workerRun) {
+	report, err := routine.Result{}, errors.New("この端末では、本体に入っている処理を実行できません")
+	if w.RunBuiltin != nil {
+		report, err = w.RunBuiltin(ctx, e)
+	}
+	r.Phase = "finished"
+	r.Result.Settled, r.Result.Failed, r.Result.Finished = true, err != nil, time.Now()
+	switch {
+	case ctx.Err() != nil:
+		r.Unknown = true
+	case err != nil:
+		r.Result.Error = err.Error()
+	default:
+		r.Result.Reply, r.LocalReport = nothingReply+"。", &report
+	}
+	w.ended(e, r)
+}
+
+// ended saves how a run on this device ended. The next round reports it.
+func (w *Worker) ended(e Execution, r workerRun) {
 	w.mu.Lock()
 	w.data.Runs[e.ID] = r
 	w.busy[laneOf(e)]--

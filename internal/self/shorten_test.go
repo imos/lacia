@@ -489,7 +489,7 @@ func TestSleepShortensBeforeTheRewrite(t *testing.T) {
 	rewrite := m.last("rewrite")
 	for _, want := range []string{
 		"### 前の「わたしのこと」\n\n" + after + "\n\n### これまでの書き留め",
-		fmt.Sprintf("- いまの「わたしのこと」は、日付を除いて%s字です。目安の%s字を%s字超えています。\n", grouped(whole), grouped(targetChars), grouped(whole-targetChars)),
+		fmt.Sprintf("- いまの「わたしのこと」は、日付と日数を除いて%s字です。目安の%s字を%s字超えています。\n", grouped(whole), grouped(targetChars), grouped(whole-targetChars)),
 		"前の「わたしのこと」は5文です。",
 		"そこで短くなった項目、1つになった項目、省かれた項目を、元の形に戻しません。",
 	} {

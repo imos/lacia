@@ -5,15 +5,12 @@ import (
 	"encoding/json"
 	"html/template"
 	"net/http"
-	"net/url"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/imos/lacia-system/internal/self"
-
-	"github.com/imos/lacia-system/internal/task"
 )
 
 type selfData struct {
@@ -23,7 +20,6 @@ type selfData struct {
 	Notes        []self.Note
 	Nights       []self.Night
 	At           string
-	Flash        string
 }
 
 // withSelf and withSelfAPI answer for a server that keeps no record of her
@@ -62,7 +58,7 @@ func (s *Server) selfPage(w http.ResponseWriter, r *http.Request) {
 		at = s.Self.At
 	}
 	s.render(w, http.StatusOK, "self", "レイシアのこと", selfData{Document: selfDisplayDocument(s.Self.Document()), Improvements: improvements, Notes: s.Self.Notes(),
-		Nights: s.Self.History(14), At: at, Flash: r.URL.Query().Get("flash")})
+		Nights: s.Self.History(14), At: at})
 }
 
 // selfDraft shows the text of a night whose result was not used.
@@ -77,22 +73,6 @@ func (s *Server) selfDraft(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Write([]byte(text))
-}
-
-// selfComment keeps what the user wrote about her view. It is not applied to
-// the document: it is one of the materials of the next night, marked as the
-// user's own words. Only a page reached through the public address may
-// speak as the user.
-func (s *Server) selfComment(w http.ResponseWriter, r *http.Request) {
-	if !s.throughSite(r) {
-		s.fail(w, http.StatusForbidden, task.OwnerName+"の言葉として保存するには、公開用のアドレスから「レイシアのこと」のページを開いてください。")
-		return
-	}
-	flash := "受け取りました。次に自分についての記録を書き直すときに読みます。"
-	if _, err := s.Self.AddNote(self.Note{From: task.OwnerName, Text: r.FormValue("text")}); err != nil {
-		flash = err.Error()
-	}
-	http.Redirect(w, r, "/self?flash="+url.QueryEscape(flash), http.StatusSeeOther)
 }
 
 // apiSelf returns the document, the notes and the latest nights.

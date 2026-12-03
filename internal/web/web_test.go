@@ -600,9 +600,14 @@ func TestStoredFiles(t *testing.T) {
 	if !strings.Contains(body, "chart/index.html") || !strings.Contains(body, "大きな成果物") || !strings.Contains(body, "タスクを閉じてから90日で消えます") {
 		t.Errorf("task page:\n%s", body)
 	}
-	form := "--b\r\nContent-Disposition: form-data; name=\"to\"\r\n\r\nfiles\r\n--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"data.csv\"\r\nContent-Type: text/csv\r\n\r\na,b\n1,2\n\r\n--b--\r\n"
-	if rec := do("POST", "/tasks/"+created.ID+"/upload", "multipart/form-data; boundary=b", form); rec.Code != 303 {
-		t.Fatalf("upload: %d %s", rec.Code, rec.Body)
+	if strings.Contains(body, "成果物のファイルを置く") || strings.Contains(body, "/upload") {
+		t.Error("the retired upload form is still on the task page")
+	}
+	if rec := do("POST", "/tasks/"+created.ID+"/upload", "", ""); rec.Code != http.StatusNotFound {
+		t.Errorf("retired upload form = %d", rec.Code)
+	}
+	if rec := do("PUT", "/api/tasks/"+created.ID+"/files?name=data.csv", "text/csv", "a,b\n1,2\n"); rec.Code != http.StatusOK {
+		t.Fatalf("put CSV: %d %s", rec.Code, rec.Body)
 	}
 	do("POST", "/tasks/"+created.ID+"/stored", "application/x-www-form-urlencoded", "remove=data.csv")
 	do("POST", "/tasks/"+created.ID+"/stored", "application/x-www-form-urlencoded", "keep=1")

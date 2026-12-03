@@ -177,6 +177,8 @@ func runSchedules(args []string) error {
 		lane := "窓口"
 		if job.ID == task.NightRoutineID {
 			lane = "夜の処理専用"
+		} else if job.Builtin && job.To != "" {
+			lane = "宛先の端末が実行"
 		} else if job.Builtin {
 			lane = "サーバーが実行"
 		} else if job.Side {

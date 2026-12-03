@@ -339,7 +339,7 @@ func Notes(root string) []Note {
 		notes = append(notes, Note{Kind: NoteArea, Text: "設定のareasにあるsystemは、付属の定期タスクだけを置く領域の名前です。いまある領域は、別の名前に変えてください。"})
 	}
 	used, shadowed := placed(root, cfg)
-	for _, id := range builtin.IDs() {
+	for _, id := range builtin.IDsForRecords(root) {
 		title := builtinDoc(id, cfg).Get("title")
 		at := slices.IndexFunc(used, func(p placedRoutine) bool { return p.id == id })
 		switch {

@@ -115,3 +115,23 @@ func TestWriteTaskReasonAndRender(t *testing.T) {
 		t.Fatalf("misplaced: %d %v", code, out)
 	}
 }
+
+func TestWriteTaskAdvisesMaterialSpacingWithoutChangingIt(t *testing.T) {
+	store, h := setup(t)
+	const advice = "「いまの資料」の資料リンクのあいだに空行があります。"
+	body := "## ひとことで\n\n資料をまとめました。\n\n## 次にすること\n\n案内を読みます。\n\n" +
+		"## いまの資料\n\n- [資料A](artifacts/a.md)\n\n- [資料B](artifacts/b.md)\n"
+	code, out := putDoc(h, caller.Caller{}, "/api/tasks/T1002/doc?name=task.md", body)
+	encoded, _ := json.Marshal(out["advice"])
+	if code != http.StatusOK || strings.Count(string(encoded), advice) != 1 {
+		t.Fatalf("save: %d %v", code, out)
+	}
+	saved, err := store.Get("T1002")
+	if err != nil || saved.Body != body {
+		t.Fatalf("save changed the body: %q, %v", saved.Body, err)
+	}
+	code, html, _ := get(t, h, "/tasks/T1002")
+	if code != http.StatusOK || strings.Count(html, advice) != 1 {
+		t.Fatalf("task detail: %d %s", code, html)
+	}
+}

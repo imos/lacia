@@ -76,7 +76,14 @@ func (l *List) validateProfiles(path string) error {
 		if entry.Billing != "" && entry.Billing != Flat && entry.Billing != Metered {
 			return fmt.Errorf("%s: プロファイル「%s」のbillingは、flat（定額）かmetered（従量課金）で書いてください", path, name)
 		}
-		if entry.Effort != "" && !KnownEffort(kind, entry.Effort) {
+		if _, err := ParseAgentModel(kind, entry.Model); err != nil {
+			return fmt.Errorf("%s: プロファイル「%s」のmodel: %w", path, name, err)
+		}
+		effort, err := ParseAgentEffort(kind, entry.Effort)
+		if err != nil {
+			return fmt.Errorf("%s: プロファイル「%s」のeffort: %w", path, name, err)
+		}
+		if effort.Parent != "" && !KnownEffort(kind, effort.Parent) {
 			return fmt.Errorf("%s: プロファイル「%s」のeffort「%s」は使えません（使えるもの: %s）", path, name, entry.Effort, strings.Join(efforts(kind), "、"))
 		}
 		if err := l.validateUse(name, entry); err != nil {

@@ -97,49 +97,87 @@ func requireLogin(p login.Profile) error {
 // modelChoice is the model and effort a start passes, and what lacia
 // changed on the way from what was asked for.
 type modelChoice struct {
-	model, effort string
-	notes         []string
+	model, effort, subagentModel, subagentEffort string
+	notes                                        []string
 	// given says the agent's own arguments name it, which lacia leaves be.
-	modelGiven, effortGiven bool
+	modelGiven, effortGiven, modelLiteral bool
 }
 
-// chooseModel decides the model and effort: what the start says, else
-// the profile, else lacia's recommendation for its billing. A series is
-// made a version here, every time, so a new version is used as soon as
-// the profile can.
-func chooseModel(list *login.List, p login.Profile, model, effort string, rest []string, catalog func(login.Profile) ([]login.CodexModel, error)) (modelChoice, error) {
-	c := modelChoice{}
-	c.modelGiven, c.effortGiven = modelInArgs(p.Kind, rest)
-	recommended, recommendedEffort := login.Recommended(p.Kind, p.Metered())
-	c.model = firstOf(model, p.Model, recommended)
-	c.effort = firstOf(effort, p.Effort, recommendedEffort)
-	if !login.KnownEffort(p.Kind, c.effort) {
-		return c, fmt.Errorf("エフォート「%s」は使えません。low、medium、high、xhigh、maxのどれかを指定してください", c.effort)
+func launchSetting(kind, flagValue, profileValue, flag string, parse func(string, string) (login.AgentSetting, error)) (login.AgentSetting, error) {
+	profile, err := parse(kind, profileValue)
+	if err != nil {
+		return login.AgentSetting{}, err
 	}
-	if c.modelGiven {
-		return c, nil
+	override, err := parse(kind, flagValue)
+	if err != nil {
+		return login.AgentSetting{}, fmt.Errorf("%s: %w", flag, err)
+	}
+	return profile.Overlay(override), nil
+}
+
+// chooseModel resolves each parent or subagent choice against the selected login.
+func chooseModel(list *login.List, p login.Profile, model, effort string, rest []string, catalog func(login.Profile) ([]login.CodexModel, error)) (modelChoice, error) {
+	models, err := launchSetting(p.Kind, model, p.Model, "--model", login.ParseAgentModel)
+	if err != nil {
+		return modelChoice{}, err
+	}
+	efforts, err := launchSetting(p.Kind, effort, p.Effort, "--effort", login.ParseAgentEffort)
+	if err != nil {
+		return modelChoice{}, err
+	}
+	recommended, recommendedEffort := login.Recommended(p.Kind, p.Metered())
+	c := modelChoice{
+		model: firstOf(models.Parent, recommended), effort: firstOf(efforts.Parent, recommendedEffort),
+		subagentModel: models.Child, subagentEffort: efforts.Child, modelLiteral: models.ParentLiteral,
+	}
+	c.modelGiven, c.effortGiven = modelInArgs(p.Kind, rest)
+	if !login.KnownEffort(p.Kind, c.effort) {
+		return c, fmt.Errorf("エフォート「%s」は使えません。low、medium、high、xhigh、maxを、Codexではultraも指定できます", c.effort)
 	}
 	if p.Kind == caller.Claude {
-		c.model = login.ClaudeModel(c.model, list.Versions)
+		if !c.modelGiven && !c.modelLiteral {
+			c.model = login.ClaudeModel(c.model, list.Versions)
+		}
+		c.subagentModel = login.ClaudeModel(c.subagentModel, list.Versions)
 		return c, nil
 	}
-	if !login.IsSeries(c.model) {
+	c.subagentModel, c.subagentEffort = codexChildDefaults(c.subagentModel, c.subagentEffort, rest)
+	return resolveCodexLaunch(p, list.Versions, c, catalog)
+}
+
+// Resolve the parent and child independently, using the same model catalog.
+func resolveCodexLaunch(p login.Profile, versions map[string]string, c modelChoice, catalog func(login.Profile) ([]login.CodexModel, error)) (modelChoice, error) {
+	parentSeries := !c.modelGiven && !c.modelLiteral && login.IsSeries(c.model)
+	childSeries := login.KnownCodexSeries(c.subagentModel)
+	if !parentSeries && !childSeries {
 		return c, nil
 	}
-	models, err := catalog(p)
+	available, err := catalog(p)
 	if err != nil {
 		return c, err
 	}
-	chosen, note, err := login.PickCodex(c.model, list.Versions[c.model], models)
-	if err != nil {
-		return c, err
+	if parentSeries {
+		chosen, note, err := login.PickCodex(c.model, versions[c.model], available)
+		if err != nil {
+			return c, err
+		}
+		c.model = chosen.Slug
+		var effortNote string
+		c.effort, effortNote = login.ClampEffort(p.Kind, c.effort, chosen.Efforts)
+		for _, value := range []string{note, effortNote} {
+			if value != "" {
+				c.notes = append(c.notes, value)
+			}
+		}
 	}
-	c.model = chosen.Slug
-	effortNote := ""
-	c.effort, effortNote = login.ClampEffort(p.Kind, c.effort, chosen.Efforts)
-	for _, n := range []string{note, effortNote} {
-		if n != "" {
-			c.notes = append(c.notes, n)
+	if childSeries {
+		chosen, note, err := login.PickCodex(c.subagentModel, versions[c.subagentModel], available)
+		if err != nil {
+			return c, fmt.Errorf("子のモデル: %w", err)
+		}
+		c.subagentModel = chosen.Slug
+		if note != "" {
+			c.notes = append(c.notes, "子のモデル: "+note)
 		}
 	}
 	return c, nil
@@ -154,26 +192,52 @@ func firstOf(values ...string) string {
 	return ""
 }
 
-// modelInArgs reports whether the agent's own arguments name the model
-// or the effort. What follows "--" is not an option.
+// codexArgumentConfig reads a native config override without changing the arguments.
+func codexArgumentConfig(args []string, i int) string {
+	arg := args[i]
+	if (arg == "-c" || arg == "--config") && i+1 < len(args) {
+		return args[i+1]
+	}
+	for _, prefix := range []string{"-c=", "--config="} {
+		if value, ok := strings.CutPrefix(arg, prefix); ok {
+			return value
+		}
+	}
+	return ""
+}
+
+// modelInArgs reports model and effort supplied directly to the agent.
 func modelInArgs(kind string, args []string) (model, effort bool) {
 	for i, arg := range args {
 		if arg == "--" {
 			break
 		}
-		next := ""
-		if i+1 < len(args) {
-			next = args[i+1]
+		if arg == "--model" || strings.HasPrefix(arg, "--model=") || kind == caller.Codex && arg == "-m" {
+			model = true
 		}
-		switch {
-		case arg == "--model", strings.HasPrefix(arg, "--model="), kind == caller.Codex && arg == "-m":
-			model = true
-		case kind == caller.Claude && (arg == "--effort" || strings.HasPrefix(arg, "--effort=")):
+		if kind == caller.Claude && (arg == "--effort" || strings.HasPrefix(arg, "--effort=")) {
 			effort = true
-		case kind == caller.Codex && arg == "-c" && strings.HasPrefix(next, "model="):
-			model = true
-		case kind == caller.Codex && arg == "-c" && strings.HasPrefix(next, "model_reasoning_effort="):
-			effort = true
+		}
+		if kind == caller.Codex {
+			config := codexArgumentConfig(args, i)
+			model = model || strings.HasPrefix(config, "model=")
+			effort = effort || strings.HasPrefix(config, "model_reasoning_effort=")
+		}
+	}
+	return model, effort
+}
+
+func codexChildDefaults(model, effort string, args []string) (string, string) {
+	for i, arg := range args {
+		if arg == "--" {
+			break
+		}
+		config := codexArgumentConfig(args, i)
+		if strings.HasPrefix(config, "agents.default_subagent_model=") {
+			model = ""
+		}
+		if strings.HasPrefix(config, "agents.default_subagent_reasoning_effort=") {
+			effort = ""
 		}
 	}
 	return model, effort
@@ -199,7 +263,20 @@ func modelArgs(kind string, c modelChoice) []string {
 	if !c.effortGiven {
 		args = append(args, "-c", fmt.Sprintf("model_reasoning_effort=%q", c.effort))
 	}
+	if c.subagentModel != "" {
+		args = append(args, "-c", fmt.Sprintf("agents.default_subagent_model=%q", c.subagentModel))
+	}
+	if c.subagentEffort != "" {
+		args = append(args, "-c", fmt.Sprintf("agents.default_subagent_reasoning_effort=%q", c.subagentEffort))
+	}
 	return args
+}
+
+func modelEnv(kind string, c modelChoice, env []string) []string {
+	if kind != caller.Claude {
+		return env
+	}
+	return agentcli.ClaudeWithSubagentDefaults(env, c.subagentModel, c.subagentEffort)
 }
 
 // codexCatalog reads the models the profile's login may use. The list is
@@ -207,10 +284,18 @@ func modelArgs(kind string, c modelChoice) []string {
 // the profile's directory); without a connection, the one shipped with
 // Codex is used.
 func codexCatalog(p login.Profile) ([]login.CodexModel, error) {
+	models, err := readCodexCatalog(agentProgram(p), p.Command, profileEnv(p, os.Environ()), "")
+	if err != nil {
+		return nil, fmt.Errorf("「%s」で、Codexのモデルの一覧（codex debug models）を読めませんでした。--model gpt-6.1-solのように、バージョンまで指定すると起動できます", p.Name)
+	}
+	return models, nil
+}
+
+func readCodexCatalog(agent program.Program, command, env []string, dir string) ([]login.CodexModel, error) {
 	for _, args := range [][]string{{"debug", "models"}, {"debug", "models", "--bundled"}} {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		cmd := agentProgram(p).Command(ctx, append(slices.Clone(p.Command[1:]), args...)...)
-		cmd.Env = profileEnv(p, os.Environ())
+		cmd := agent.Command(ctx, append(slices.Clone(command[1:]), args...)...)
+		cmd.Env, cmd.Dir = env, dir
 		out, err := cmd.Output()
 		cancel()
 		if err != nil {
@@ -220,7 +305,7 @@ func codexCatalog(p login.Profile) ([]login.CodexModel, error) {
 			return models, nil
 		}
 	}
-	return nil, fmt.Errorf("「%s」で、Codexのモデルの一覧（codex debug models）を読めませんでした。--model gpt-6.1-solのように、バージョンまで指定すると起動できます", p.Name)
+	return nil, fmt.Errorf("Codexのモデルの一覧（codex debug models）を読めませんでした")
 }
 
 // launchLine is the one line said at every start: which profile, how it
@@ -243,7 +328,14 @@ func launchLine(p login.Profile, c modelChoice) string {
 	if c.effortGiven {
 		effort = "引数で指定したもの"
 	}
-	return fmt.Sprintf("%sで起動します。モデルは%s、エフォートは%sです。", who, model, effort)
+	line := fmt.Sprintf("%sで起動します。モデルは%s、エフォートは%sです。", who, model, effort)
+	if c.subagentModel != "" {
+		line += fmt.Sprintf(" サブエージェントのモデルのデフォルトは%sです。", c.subagentModel)
+	}
+	if c.subagentEffort != "" {
+		line += fmt.Sprintf(" サブエージェントのエフォートのデフォルトは%sです。", c.subagentEffort)
+	}
+	return line
 }
 
 // withModels makes each new Codex conversation of lacia agent decide its

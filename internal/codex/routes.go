@@ -1,6 +1,8 @@
 package codex
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -120,4 +122,25 @@ func (b *Bridge) routeChild(child Child) {
 	if b.OnChild != nil {
 		b.OnChild(child)
 	}
+}
+
+// NoticeID is stable across event replay and differs for a reused child.
+func (c Child) NoticeID() string {
+	key := sha256.Sum256([]byte(c.ThreadID + ":" + c.OriginTurnID))
+	return "child-" + hex.EncodeToString(key[:16])
+}
+
+// ChildNotice resolves an actual child of the originating request. Callers
+// supply a thread ID; they cannot claim an origin turn.
+func (b *Bridge) ChildNotice(parentID, threadID string) (string, bool) {
+	b.routes.mu.Lock()
+	defer b.routes.mu.Unlock()
+	if err := b.loadRoutes(); err != nil {
+		return "", false
+	}
+	origin, ok := b.routes.Children[threadID]
+	if !ok || origin.RequestID != parentID || origin.TurnID == "" {
+		return "", false
+	}
+	return (Child{ThreadID: threadID, OriginTurnID: origin.TurnID}).NoticeID(), true
 }

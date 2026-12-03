@@ -86,6 +86,32 @@ func TestChooseModel(t *testing.T) {
 	}
 }
 
+func TestChooseParentAndChild(t *testing.T) {
+	list := loadProfiles(t, `{"profiles":{
+		"codex-work":{"command":["codex-work"],"model":"terra/sol","effort":"low/xhigh"},
+		"claude-work":{"command":["claude"],"model":"haiku/sonnet","effort":"low/medium"}
+	}}`)
+	catalog := func(login.Profile) ([]login.CodexModel, error) { return login.ParseCodexModels([]byte(fakeCatalog)) }
+	codex, _ := list.Profile("codex", "work")
+	got, err := chooseModel(list, codex, "gpt-6.2-sol", "high", nil, catalog)
+	if err != nil || got.model != "gpt-6.2-sol" || got.effort != "high" ||
+		got.subagentModel != "gpt-6.2-sol" || got.subagentEffort != "xhigh" {
+		t.Fatalf("single overrides: %+v, %v", got, err)
+	}
+	got, err = chooseModel(list, codex, `pair:["custom","proxy/worker"]`, "low/medium",
+		[]string{"-c", `agents.default_subagent_reasoning_effort="high"`, "--", "-c", `agents.default_subagent_model="ignored"`}, catalog)
+	if err != nil || got.model != "custom" || got.subagentModel != "proxy/worker" || got.subagentEffort != "" {
+		t.Fatalf("literal ID and native override: %+v, %v", got, err)
+	}
+	claude, _ := list.Profile("claude", "work")
+	got, err = chooseModel(list, claude, "", "high/low", []string{"--model", "opus"}, catalog)
+	env := strings.Join(modelEnv("claude", got, nil), "\n")
+	if err != nil || !got.modelGiven || got.effort != "high" ||
+		!strings.Contains(env, "CLAUDE_CODE_SUBAGENT_MODEL=sonnet") || !strings.Contains(env, "CLAUDE_CODE_SUBAGENT_EFFORT=low") {
+		t.Fatalf("Claude override: %+v, %q, %v", got, env, err)
+	}
+}
+
 func TestLaunchLineAndOptions(t *testing.T) {
 	list := loadProfiles(t, `{"logins":{"work":{"label":"仕事用","codex":["codex-work"]}},
 		"profiles":{"claude-enterprise":{"command":["claude"],"billing":"metered"}}}`)
@@ -103,7 +129,7 @@ func TestLaunchLineAndOptions(t *testing.T) {
 	if err != nil || options.model != "fable" || options.effort != "high" || options.login != "enterprise" || strings.Join(options.args, " ") != "--resume" {
 		t.Errorf("options: %+v %v", options, err)
 	}
-	for _, args := range [][]string{{"--model"}, {"--effort", "--"}} {
+	for _, args := range [][]string{{"--model"}, {"--effort", "--"}, {"--effort="}, {"--model="}} {
 		if _, err := parseLaunchOptions("", args); err == nil {
 			t.Errorf("%v was accepted", args)
 		}
@@ -136,7 +162,7 @@ case "$*" in
   "auth status"|"login status") test -f "$dir/logged-in" ;;
   "auth logout"|"logout") rm -f "$dir/logged-in"; echo "logout $dir" ;;
   "debug models") echo '` + fakeCatalog + `' ;;
-  *) echo "start $dir $*" ;;
+  *) echo "start $dir $*"; if [ -n "${CLAUDE_CODE_SUBAGENT_MODEL-}" ]; then echo "child ${CLAUDE_CODE_SUBAGENT_MODEL}/${CLAUDE_CODE_SUBAGENT_EFFORT-}"; fi ;;
 esac
 `
 	agent = fakeScript(t, agent, script)
@@ -169,9 +195,11 @@ esac
 		{[]string{"claude-enterprise", "status"}, true, ""},
 		{[]string{"claude-enterprise", "--yolo"}, true, "「claude-enterprise」（従量課金）で起動します。モデルはsonnet、エフォートはmediumです。"},
 		{[]string{"claude", "--login", "enterprise", "--model", "opus"}, true, "start " + enterprise + " --model opus --effort medium"},
+		{[]string{"claude-enterprise", "--model", "haiku/sonnet", "--effort", "low/medium"}, true, "child sonnet/medium"},
 		{[]string{"claude-enterprise", "logout"}, true, "logout " + enterprise},
 		{[]string{"codex-personal", "login", "--device-auth"}, true, "login " + filepath.Join(base, "personal")},
 		{[]string{"codex-personal"}, true, "-m gpt-6.1-sol -c model_reasoning_effort=\"medium\""},
+		{[]string{"codex-personal", "--model", "gpt-6.1-sol/gpt-6.2-sol", "--effort=low/medium"}, true, `-c agents.default_subagent_model="gpt-6.2-sol" -c agents.default_subagent_reasoning_effort="medium"`},
 		{[]string{"claude-other"}, false, "プロファイル「other」は、定義されていません"},
 	} {
 		out, err := lacia(step.args...)

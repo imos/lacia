@@ -1,0 +1,83 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lacia
+spec:
+  replicas: 1
+  # One server for one records repository: the old Pod stops first.
+  strategy:
+    type: Recreate
+  template:
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 120
+      securityContext:
+        runAsNonRoot: true
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: runtime
+          image: lacia-runtime
+          command: [/usr/bin/tini, --, sh, /etc/lacia/run.sh]
+          env:
+            - {name: HOME, value: /state/home}
+            - {name: LACIA_HOME, value: /state/home/.lacia}
+            - {name: PATH, value: /state/home/.lacia/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}
+            - {name: TZ, value: Asia/Tokyo}
+            - {name: GIT_TERMINAL_PROMPT, value: "0"}
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+          resources:
+            requests: {cpu: 500m, memory: 2Gi}
+            limits: {memory: 8Gi}
+          readinessProbe:
+            exec:
+              command: [curl, -fsS, -m, "5", -o, /dev/null, http://127.0.0.1:8080/healthz]
+            periodSeconds: 10
+          volumeMounts:
+            - {name: records, mountPath: /records}
+            - {name: state, mountPath: /state}
+            - {name: config, mountPath: /etc/lacia, readOnly: true}
+        - name: browser
+          image: lacia-browser
+          command: [/usr/bin/tini, --, sh, /etc/lacia/browser.sh]
+          env:
+            - {name: TZ, value: Asia/Tokyo}
+          securityContext:
+            runAsUser: 65534
+            runAsGroup: 65534
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 100m, memory: 512Mi}
+            limits: {memory: 2Gi}
+          volumeMounts:
+            - {name: browser, mountPath: /browser}
+            - {name: browser-profile, mountPath: /browser/profile}
+            - {name: browser-tmp, mountPath: /tmp}
+            - {name: config, mountPath: /etc/lacia, readOnly: true}
+      volumes:
+        - name: records
+          persistentVolumeClaim:
+            claimName: lacia-records
+        - name: state
+          persistentVolumeClaim:
+            claimName: lacia-state
+        - name: browser-profile
+          persistentVolumeClaim:
+            claimName: lacia-browser
+        - name: browser
+          emptyDir:
+            sizeLimit: 1Gi
+        - name: browser-tmp
+          emptyDir:
+            sizeLimit: 2Gi
+        - name: config
+          configMap:
+            name: lacia

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/imos/lacia-system/internal/effect/disk"
@@ -129,13 +130,31 @@ func (s *Store) locked(id string, fn func() error) error {
 		return fmt.Errorf("定期タスクIDが正しくありません: %q", id)
 	}
 	// The records directory itself is the lock, so that no lock file is
-	// written outside the records.
+	// written outside the records. A directory shared from a Mac into
+	// Docker Desktop keeps no flock, even inside one process, so the stores
+	// of one process also wait on a mutex of their own. Only the server
+	// changes these records, and one server runs on one records.
+	mu := processLock(s.Root)
+	mu.Lock()
+	defer mu.Unlock()
 	unlock, err := disk.LockDir(s.Root)
 	if err != nil {
 		return err
 	}
 	defer unlock()
 	return fn()
+}
+
+// processLocks holds a mutex for each records directory, by its cleaned
+// absolute path.
+var processLocks sync.Map
+
+func processLock(root string) *sync.Mutex {
+	if abs, err := filepath.Abs(root); err == nil {
+		root = abs
+	}
+	mu, _ := processLocks.LoadOrStore(filepath.Clean(root), new(sync.Mutex))
+	return mu.(*sync.Mutex)
 }
 
 func (s *Store) read(id string) (Snapshot, error) {

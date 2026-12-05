@@ -32,3 +32,8 @@ func SocketWebSocket(ctx context.Context, socket string) (*websocket.Conn, error
 	conn, _, err := websocket.Dial(ctx, "ws://localhost/", &websocket.DialOptions{HTTPClient: client})
 	return conn, err
 }
+
+// Unix connects to the Unix socket at path, of lacia agents on this machine.
+func Unix(socket string) (*net.UnixConn, error) {
+	return net.DialUnix("unix", nil, &net.UnixAddr{Name: socket, Net: "unix"})
+}

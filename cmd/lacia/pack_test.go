@@ -82,7 +82,12 @@ func TestPackRulesReadInOrder(t *testing.T) {
 			"knowledge/contacts.md":  "# 連絡先",
 		},
 	}
-	if _, err := orgpack.NewStore(records).Apply(pack, orgpack.ApplyOptions{Area: "work", DestinationID: 2}); err != nil {
+	store, closeStore, err := openPackStore(records)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeStore()
+	if _, err := store.Apply(pack, orgpack.ApplyOptions{Area: "work", DestinationID: 2}); err != nil {
 		t.Fatal(err)
 	}
 	report, err := rules.Load(root, "reports", "オーナーさん")
@@ -116,7 +121,11 @@ func TestDailyPackRequiresReviewForSettings(t *testing.T) {
 		Manifest: orgpack.Manifest{Schema: 1, Name: "検証"},
 		Files:    map[string]string{"rules/local.md": "最初の文書"},
 	}
-	store := orgpack.NewStore(records)
+	store, closeStore, err := openPackStore(records)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeStore()
 	if _, err := store.Apply(base, orgpack.ApplyOptions{Area: "work", DestinationID: 2}); err != nil {
 		t.Fatal(err)
 	}

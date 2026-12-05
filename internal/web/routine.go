@@ -326,7 +326,7 @@ func (s *Server) addRoutineTaskReviews(sec *Section, now time.Time) {
 		if next == "" {
 			next = "タスクの本文で、お願いしたいことを確かめてください。"
 		}
-		row := Row{Task: t, Routine: true, URL: schedule.RoutineURL(t.ID), RoutineTaskNext: next}
+		row := Row{Task: t, Routine: true, ListStatus: task.Review, URL: schedule.RoutineURL(t.ID), RoutineTaskNext: next}
 		row.setStatusAge(now, recordedStatusTime(taskEvents(s.Store.Root(), t), task.Review))
 		addSectionRow(sec, row)
 	}
@@ -370,7 +370,7 @@ func (s *Server) addRoutineReview(sec *Section, troubles []schedule.Trouble, now
 			title = job.ID
 		}
 		row := Row{Task: task.Task{ID: job.ID, Title: title, Area: job.Area, Status: task.Review}, Routine: true,
-			URL: schedule.RoutineURL(job.ID), RoutineIssues: issues}
+			ListStatus: task.Review, URL: schedule.RoutineURL(job.ID), RoutineIssues: issues}
 		if asks {
 			row.setStatusAge(now, recordedStatusTime(taskEvents(s.Store.Root(), routineTask), task.Review))
 			row.RoutineTaskNext = summary(routineTask.Next(), 110)

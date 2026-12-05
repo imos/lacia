@@ -1,0 +1,24 @@
+# lacia on the Kubernetes of Docker Desktop (docs/kubernetes.md).
+#
+# The records repository is a directory of the Mac (or the PC), so that it
+# can be read and edited there; records.yaml names it. The state of lacia,
+# the logins and the conversations, and the browser profile stay on volumes
+# inside Docker Desktop's VM: they hold SQLite databases and locks, which do
+# not work on a directory shared from the Mac.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: lacia
+resources:
+  - namespace.yaml
+  - ../base
+patches:
+  - path: records.yaml
+  - target:
+      kind: PersistentVolumeClaim
+      name: lacia-records
+    patch: |
+      $patch: delete
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata:
+        name: lacia-records

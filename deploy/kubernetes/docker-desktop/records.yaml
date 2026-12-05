@@ -1,0 +1,16 @@
+# The directory of the records repository on the Mac. Write the full path
+# of yours (Docker Desktop shares /Users by default). On Windows, a folder
+# of drive C is /run/desktop/mnt/host/c/<path>.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lacia
+spec:
+  template:
+    spec:
+      volumes:
+        - name: records
+          persistentVolumeClaim: null
+          hostPath:
+            path: /Users/YOUR-NAME/lacia-records
+            type: Directory

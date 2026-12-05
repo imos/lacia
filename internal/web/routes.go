@@ -25,8 +25,8 @@ func (s *Server) Handler() (http.Handler, error) {
 		s.Now = time.Now
 	}
 	s.loopbackOwner = loopbackOwnerSite(s.ListenAddr, s.Site)
-	if (s.WebOwnerAuth || s.WebOwnerALB != "" || s.WebOwnerALBObserve != "") && !s.loopbackOwner {
-		gate, err := newOwnerWebGate(s.Site, s.WebOwnerALB, s.WebOwnerALBObserve)
+	if (s.WebOwnerAuth || s.WebOwnerALB != "") && !s.loopbackOwner {
+		gate, err := newOwnerWebGate(s.Site, s.WebOwnerALB)
 		if err != nil {
 			return nil, err
 		}
@@ -62,9 +62,14 @@ func (s *Server) Handler() (http.Handler, error) {
 	s.routeCalendar(mux)
 	s.routeConversations(mux)
 	s.routeSelf(mux)
+	s.routeLogins(mux)
+	if s.BrowserScreen != nil {
+		mux.HandleFunc("GET /browser", s.browserPage)
+		mux.Handle(BrowserScreenPath, s.BrowserScreen)
+	}
 	static, _ := fs.Sub(staticFiles, "static")
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") })
+	mux.HandleFunc("GET /healthz", s.healthz)
 	return s.guard(mux), nil
 }
 
@@ -103,7 +108,7 @@ func (s *Server) templateFuncs() (template.FuncMap, error) {
 
 func (s *Server) parsePages(funcs template.FuncMap) error {
 	s.pages = map[string]*template.Template{}
-	for _, name := range []string{"home", "chat", "tasks", "task", "file", "error", "schedule", "routines", "routine", "routine-receipt", "settings", "projects", "project", "self", "who"} {
+	for _, name := range []string{"home", "chat", "tasks", "task", "file", "error", "schedule", "routines", "routine", "routine-receipt", "settings", "projects", "project", "self", "who", "browser", "logins"} {
 		t, err := template.New("layout.html").Funcs(funcs).ParseFS(templateFiles, "templates/layout.html", "templates/task-conditions.html", "templates/task-parts.html", "templates/chat-parts.html", "templates/routine-overview.html", "templates/"+name+".html")
 		if err != nil {
 			return err
@@ -326,7 +331,20 @@ type statusRecorder struct {
 	status int
 }
 
+// Unwrap lets the screen's WebSocket take the connection over.
+func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
+
 func (r *statusRecorder) WriteHeader(code int) {
 	r.status = code
 	r.ResponseWriter.WriteHeader(code)
+}
+
+func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
+	if s.Stuck != nil {
+		if stuck := s.Stuck(); stuck != "" {
+			http.Error(w, stuck, http.StatusServiceUnavailable)
+			return
+		}
+	}
+	fmt.Fprintln(w, "ok")
 }

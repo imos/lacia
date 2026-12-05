@@ -13,6 +13,6 @@ ssh -N -L 18190:127.0.0.1:10148 example.com
 
 手元の端末から`lacia task list`や`lacia task show`でサーバーの最新の内容を読む場合は、手元の記録を読み取り専用のコピーとして設定します。[読み取り専用のコピー](design/records.md#読み取り専用のコピー)
 
-サーバーとは別の端末で会話を起動する予約や申し送りを使うときは、その端末を登録します。macOSの通知アプリを使う場合は、別の環境のサーバーにつなぎます。Kubernetesの`kubectl port-forward`は、クラスタ内のサーバーへ接続する方法の1つです。[Macの通知](design/notifications.md#接続先を決める引数) · [別の端末で予約を受け取る](design/schedules.md#別の端末で予約を受け取る)
+サーバーとは別の端末で会話を起動する予約や申し送りを使うときは、その端末を登録します。macOSの通知アプリを使う場合は、別の環境のサーバーにつなぎます。Kubernetesの`kubectl port-forward`は、クラスタ内のサーバーへ接続する方法の1つです。KubernetesのPodでサーバーを動かすひな形と手順は、[Kubernetesで動かす](kubernetes.md)にあります。[Macの通知](design/notifications.md#接続先を決める引数) · [別の端末で予約を受け取る](design/schedules.md#別の端末で予約を受け取る)
 
 記録のリポジトリーは、少なくとも、タスクを置くディレクトリー（`areas/work/tasks/`や`work/tasks/`など）か、`.lacia/config.json`を持つGitのリポジトリーです。[記録の形](design/records.md)

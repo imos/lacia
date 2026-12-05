@@ -195,7 +195,7 @@ func (r *Runner) args(session, instructions string) []string {
 }
 
 func (r *Runner) run(ctx context.Context, text, session, instructions string) (result, error) {
-	cmd := program.ClaudeCode(r.cfg.Command[0]).Command(ctx, r.args(session, instructions)...)
+	cmd := program.ClaudeCodeConversation(r.cfg.Command[0]).Command(ctx, r.args(session, instructions)...)
 	cmd.Dir = r.cfg.Workspace
 	cmd.Env = agentcli.ClaudeWithMemoryDefault(append(os.Environ(), r.cfg.Env...))
 	if !r.cfg.ReviewOnly {

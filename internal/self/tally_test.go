@@ -34,7 +34,9 @@ func TestTalliesAreReadAndLeftOutOfTheLengths(t *testing.T) {
 func TestCheckTallies(t *testing.T) {
 	today := time.Date(2026, 12, 4, 4, 0, 0, 0, task.JST)
 	previous := "- [2026-12-01] Aの見立てです。（11月20日から、6日）\n- [2026-12-02] Bの見立てです。（11月25日から、2日）\n- [2026-11-30] 日数のない項目です。"
-	peer := "- [2026-12-03] あちらの見立てです。（11月28日から、4日）"
+	// The other side does not count the shared part: an item there without a
+	// count may get one.
+	peer := "- [2026-12-03] あちらの見立てです。（11月28日から、4日）\n- [2026-12-04] あちらで書き換えた見立てです。"
 	for _, c := range []struct {
 		name, next string
 		ok         bool
@@ -47,6 +49,8 @@ func TestCheckTallies(t *testing.T) {
 		{"another first day", "- Aの見立てです。（11月21日から、6日）", false},
 		{"the count dropped", "- Aの見立てです。", false},
 		{"a count on an item that had none", "- 日数のない項目です。（12月3日から、1日）", false},
+		{"a count on what the other side rewrote", "- あちらで書き換えた見立てです。（11月20日から、6日）", true},
+		{"a count on what the other side rewrote, two more days", "- あちらで書き換えた見立てです。（11月20日から、8日）", false},
 		{"rewritten, one more day", "- Aの見立てを書き直しました。（11月20日から、7日）", true},
 		{"rewritten, two more days", "- Aの見立てを書き直しました。（11月20日から、8日）", false},
 		{"rewritten, fewer days", "- Aの見立てを書き直しました。（11月20日から、3日）", false},
@@ -62,7 +66,7 @@ func TestCheckTallies(t *testing.T) {
 			t.Errorf("%s: %v", c.name, err)
 		}
 	}
-	err := checkTallies("- Aの見立てです。（11月20日から、8日）", today, previous)
+	err := checkTallies("- Aの見立てです。（11月20日から、8日）", today, previous, "")
 	if err == nil || !strings.Contains(err.Error(), "「Aの見立てです。」の日数が、（11月20日から、6日）から8日になっています。") {
 		t.Errorf("the reason = %v", err)
 	}
@@ -185,5 +189,43 @@ func TestSleepRefusesACountThatJumps(t *testing.T) {
 	}
 	if !strings.Contains(prompts[0], "### 項目の末尾の日数") {
 		t.Error("the rewrite is not told about the counts")
+	}
+}
+
+// The shared part the other side sent gets the counts of the same items
+// here: those with the same text, and those it rewrote a little.
+func TestCarryTallies(t *testing.T) {
+	said := "分からないことは、分からないと言うほうがよいと考えています。"
+	core := "- [2026-12-03] " + said + "（11月16日から、3日）\n- [2026-12-03] 同じ文の見立てです。（11月20日から、2日）\n- [2026-12-01] 日数のない見立てです。"
+	peer := "- [2026-12-04] " + said + "確かめてから話すようにしています。\n- 同じ文の見立てです。\n- まったく別の、新しい見立てを書きました。\n- 日数のない見立てです。\n- あちらで数えた見立てです。（11月30日から、1日）"
+	want := "- [2026-12-04] " + said + "確かめてから話すようにしています。（11月16日から、3日）\n- 同じ文の見立てです。（11月20日から、2日）\n- まったく別の、新しい見立てを書きました。\n- 日数のない見立てです。\n- あちらで数えた見立てです。（11月30日から、1日）"
+	if got := carryTallies(peer, core); got != want {
+		t.Errorf("carryTallies =\n%s", got)
+	}
+}
+
+// As on 2026-12-04: the other side rewrote an item of the shared part, which
+// it does not count. The rewrite is shown the count of the same item here,
+// and a result that keeps it is taken at once.
+func TestSleepKeepsTheCountOfWhatTheOtherSideRewrote(t *testing.T) {
+	k := keeper(t)
+	k.updateState(func(s *state) { s.Counted = true })
+	said := "分からないことは、分からないと言うほうがよいと考えています。"
+	doc := strings.Replace(first, "- 結論を先に聞きたい方だと考えています。", "- [2026-11-16] "+said+"（11月10日から、3日）", 1)
+	k.Records.WriteFileNoSync(k.Name, []byte(doc), 0o644)
+	rewritten := said + "確かめてから話すようにしています。"
+	k.PeerCore = func(context.Context) (string, error) { return "- " + rewritten, nil }
+	k.ShareCore = func(context.Context, string) error { return nil }
+	var prompts []string
+	k.Think = func(_ context.Context, p string) (string, error) {
+		prompts = append(prompts, p)
+		return answer(strings.Replace(doc, said, rewritten, 1), "あちらの言い方を取り入れました。"), nil
+	}
+	night, err := k.Sleep(context.Background(), false)
+	if err != nil || !night.Accepted || len(prompts) != 1 {
+		t.Fatalf("night = %+v, %v, %d prompts", night, err, len(prompts))
+	}
+	if !strings.Contains(prompts[0], "- "+rewritten+"（11月10日から、3日）") {
+		t.Errorf("the rewrite was not shown the count:\n%s", prompts[0])
 	}
 }

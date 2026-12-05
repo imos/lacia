@@ -59,6 +59,13 @@ func launchPrompt(root string, now time.Time) (string, error) {
 	} else {
 		fmt.Fprintf(&b, launchOwn, root)
 	}
+	// The browser this environment has, from its settings, as the server
+	// tells the conversations it starts.
+	if settings, err := loadServeConfig([]string{"--root", root}); err == nil {
+		text := withNearbyBrowser(b.String(), settings, owner)
+		b.Reset()
+		b.WriteString(text)
+	}
 	// The same note the server adds to scheduled jobs: today's date and
 	// what is out of the ordinary.
 	return chat.WithBehavior(b.String(), owner) + schedule.Situation(root, "memory/now.md", now), nil

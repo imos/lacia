@@ -109,7 +109,7 @@ type claudeStream struct {
 
 func startClaudeStream(ctx context.Context, executable string, flags []string, root string) (*claudeStream, error) {
 	ctx, cancel := context.WithCancel(ctx)
-	cmd := program.ClaudeCode(executable).Command(ctx, flags...)
+	cmd := program.ClaudeCodeConversation(executable).Command(ctx, flags...)
 	cmd.Dir = root
 	const disableGit = "CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS="
 	env := slices.DeleteFunc(os.Environ(), func(e string) bool { return strings.HasPrefix(e, disableGit) })

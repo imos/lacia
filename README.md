@@ -39,6 +39,7 @@ make -C ~/.lacia/src install
 - [導入の案内](docs/install-guide.md) — 初期設定、最初の依頼、予定の連携、更新と削除
 - [コマンドの案内](docs/commands.md) — タスク、定期タスク、点検などのコマンド
 - [別の環境でサーバーを動かす](docs/server.md) — サーバーの起動と手元の端末からの接続
+- [Kubernetesで動かす](docs/kubernetes.md) — Docker DesktopのKubernetesやクラスタのPodで動かすひな形
 - [文書の目次](docs/README.md) · [設計の文書](docs/design/README.md) · [開発](docs/development.md)
 
 ## ライセンス

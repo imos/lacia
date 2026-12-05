@@ -25,7 +25,8 @@ import (
 )
 
 type bridgeTransport struct {
-	process    *program.Cmd
+	// pid is the app-server's, for program.StopConversation.
+	pid        int
 	socketOnce sync.Once
 	socketDir  *disk.Dir
 }
@@ -74,7 +75,7 @@ func (b *Bridge) connectTransport(ctx context.Context) (*client, error) {
 		b.socketDir.Remove(socketName)
 		args := b.launchArgs()
 		args = append(args, "--listen", "unix://"+b.socket())
-		cmd := program.Codex(b.cfg.Command[0]).Command(context.Background(), args...)
+		cmd := program.CodexConversation(b.cfg.Command[0]).Command(context.Background(), args...)
 		cmd.Dir = b.cfg.Workspace
 		cmd.Env = append(os.Environ(), b.cfg.Env...)
 		logFile, err := b.cfg.State.OpenAppend("app-server.log", 0o600)
@@ -82,13 +83,13 @@ func (b *Bridge) connectTransport(ctx context.Context) (*client, error) {
 			return nil, err
 		}
 		cmd.Stdout, cmd.Stderr = logFile, logFile
-		if err := program.StartDetached(cmd); err != nil {
-			logFile.Close()
+		pid, err := program.StartDetached(cmd)
+		logFile.Close()
+		if err != nil {
 			return nil, fmt.Errorf("Codexを起動できませんでした: %w", err)
 		}
-		logFile.Close()
-		b.process = cmd
-		b.cfg.State.WriteFileNoSync("app-server.pid", []byte(strconv.Itoa(cmd.Process.Pid)+"\n"), 0o600)
+		b.pid = pid
+		b.cfg.State.WriteFileNoSync("app-server.pid", []byte(strconv.Itoa(pid)+"\n"), 0o600)
 		go cmd.Wait()
 		deadline := time.Now().Add(15 * time.Second)
 		for {
@@ -105,8 +106,8 @@ func (b *Bridge) connectTransport(ctx context.Context) (*client, error) {
 }
 
 func (b *Bridge) stopProcess() {
-	if b.process != nil && b.process.Process != nil {
-		program.StopGroup(b.process.Process.Pid, stopGrace)
+	if b.pid != 0 {
+		program.StopConversation(b.pid, stopGrace)
 	}
 }
 
@@ -128,7 +129,7 @@ func StopServer(stateDir string) error {
 		return errors.New("app-server.pidの中身が正しくありません")
 	}
 	// The app-server leads its own session, so the group is everything it started.
-	return program.StopGroup(pid, stopGrace)
+	return program.StopConversation(pid, stopGrace)
 }
 
 type socketTransport struct{ *websocket.Conn }

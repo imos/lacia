@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -116,6 +117,12 @@ func (r *idleRestart) pending() bool {
 
 func (r *idleRestart) handler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		// The screen of the browser stays connected while it is open; a
+		// restart may cut it, and the page connects again.
+		if strings.HasPrefix(req.URL.Path, web.BrowserScreenPath) {
+			next.ServeHTTP(w, req)
+			return
+		}
 		r.mu.Lock()
 		if r.stopping.Load() {
 			r.mu.Unlock()

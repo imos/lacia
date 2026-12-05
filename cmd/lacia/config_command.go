@@ -51,6 +51,14 @@ func runConfig(args []string) error {
 	if err != nil {
 		return err
 	}
+	// One name prints its value alone, for a script such as lacia-browse.
+	if rest := c.fs.Args(); len(rest) > 0 {
+		if _, ok := settingNamed(rest[0]); len(rest) > 1 || !ok {
+			return fmt.Errorf("%sという設定はありません。lacia configで一覧を見られます", strings.Join(rest, " "))
+		}
+		fmt.Println(c.value(rest[0]))
+		return nil
+	}
 	machine := *c.str("config")
 	if machine == "" {
 		machine = home.Settings(os.Getenv).New + "（ありません）"
@@ -95,7 +103,7 @@ func noticeOldPlaces(args []string, out io.Writer, terminal bool) {
 		return
 	}
 	switch args[0] {
-	case "serve", "agent", "config", "codex-login":
+	case "serve", "agent", "agents", "agents-exec", "config", "codex-login":
 		return
 	}
 	moves := home.Moves(os.Getenv)

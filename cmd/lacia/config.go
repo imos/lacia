@@ -75,9 +75,22 @@ func loadServeConfig(args []string) (*serveConfig, error) {
 	c.fs.Visit(func(f *flag.Flag) { c.origin[f.Name] = "コマンドライン" })
 	path, profile := c.str("config"), c.str("profile")
 	fileAgentSettings := map[string]fileAgentSetting{}
+	// A server names its file and its profile to the conversations it
+	// starts (LACIA_CONFIG, LACIA_PROFILE), so that lacia config and
+	// lacia-browse there read what the server reads.
+	if env := os.Getenv("LACIA_CONFIG"); *path == "" && env != "" && fileExists(env) {
+		*path = env
+		c.origin["config"] = "環境変数LACIA_CONFIG"
+	}
 	if machine := home.Settings(os.Getenv); *path == "" && fileExists(machine.Path()) {
 		*path, c.stale = machine.Path(), machine.Stale()
 		c.origin["config"] = "デフォルトの場所"
+	}
+	// LACIA_PROFILE also names the place of a server without profiles
+	// ("local"): it counts only when the file has a profile of that name.
+	if env := os.Getenv("LACIA_PROFILE"); *path != "" && *profile == "" && env != "" && configHasProfile(*path, env) {
+		*profile = env
+		c.origin["profile"] = "環境変数LACIA_PROFILE"
 	}
 	if *path != "" {
 		profiles, err := configSource{path: *path, profile: *profile, origin: c.origin, agentSettings: fileAgentSettings}.apply(c.fs)
@@ -118,6 +131,21 @@ func loadServeConfig(args []string) (*serveConfig, error) {
 		}
 	}
 	return c, nil
+}
+
+// configHasProfile reports whether the file has a section [profile].
+func configHasProfile(path, profile string) bool {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") && strings.TrimSpace(line[1:len(line)-1]) == profile {
+			return true
+		}
+	}
+	return false
 }
 
 var serveAgentOptions = []struct {

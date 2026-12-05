@@ -131,17 +131,36 @@ func DiagnoseALBOwner(r *http.Request, region, expectedEmail string) (ALBOwnerMe
 	return a.inspect(r, false)
 }
 
+// Signed reports whether the request carries an unexpired assertion signed
+// for the pinned ALB, application and issuer, whoever signed in there. A
+// caller inside the cluster can write any Host header, but not this
+// signature. When it fails, the reason names the check that failed.
+func (a *ALBOwner) Signed(r *http.Request) (bool, ALBOwnerFailure) {
+	_, _, failure := a.signed(r, true)
+	return failure == "", failure
+}
+
 func (a *ALBOwner) inspect(r *http.Request, pin bool) (ALBOwnerMetadata, ALBOwnerFailure) {
+	metadata, claims, failure := a.signed(r, pin)
+	if failure != "" {
+		return ALBOwnerMetadata{}, failure
+	}
+	return a.identity(claims, metadata, pin)
+}
+
+// signed checks the assertion, its signature and expiry, and returns the
+// claims for the identity checks to read.
+func (a *ALBOwner) signed(r *http.Request, pin bool) (ALBOwnerMetadata, albObject, ALBOwnerFailure) {
 	empty := ALBOwnerMetadata{}
 	values := r.Header.Values(albOIDCData)
 	if len(values) == 0 {
-		return empty, "missing"
+		return empty, nil, "missing"
 	}
 	if len(values) != 1 {
-		return empty, "multiple"
+		return empty, nil, "multiple"
 	}
 	if len(values[0]) > maxALBToken || strings.Count(values[0], ".") != 2 {
-		return empty, "format"
+		return empty, nil, "format"
 	}
 	headerPart, payloadAndSig, _ := strings.Cut(values[0], ".")
 	payloadPart, sigPart, _ := strings.Cut(payloadAndSig, ".")
@@ -150,50 +169,53 @@ func (a *ALBOwner) inspect(r *http.Request, pin bool) (ALBOwnerMetadata, ALBOwne
 	region := signerRegion(signer)
 	switch {
 	case header == nil:
-		return empty, "header"
+		return empty, nil, "header"
 	case header.text("alg") != "ES256":
-		return empty, "algorithm"
+		return empty, nil, "algorithm"
 	case region == "":
-		return empty, "signer"
+		return empty, nil, "signer"
 	case region != a.region:
-		return empty, "region"
+		return empty, nil, "region"
 	case !validALBClient(client):
-		return empty, "client"
+		return empty, nil, "client"
 	case !validALBIssuer(issuer):
-		return empty, "issuer"
+		return empty, nil, "issuer"
 	case !network.ALBKeyCoordinates(a.region, kid):
-		return empty, "key-id"
+		return empty, nil, "key-id"
 	case pin && (signer != a.config.Signer || client != a.config.Client || issuer != a.config.Issuer):
-		return empty, "pin"
+		return empty, nil, "pin"
 	}
 	var expires json.Number
 	if json.Unmarshal(header["exp"], &expires) != nil {
-		return empty, "expiry"
+		return empty, nil, "expiry"
 	}
 	exp, err := expires.Int64()
 	if err != nil || time.Now().Unix() >= exp {
-		return empty, "expiry"
+		return empty, nil, "expiry"
 	}
 	claims := parseALBObject(payloadPart)
 	if claims == nil {
-		return empty, "claims"
+		return empty, nil, "claims"
 	}
 	sig, err := decodeALBPart(sigPart)
 	if err != nil || len(sig) != 64 {
-		return empty, "format"
+		return empty, nil, "format"
 	}
 	key, failure := a.key(r.Context(), kid)
 	if failure != "" {
-		return empty, failure
+		return empty, nil, failure
 	}
 	digest := sha256.Sum256([]byte(headerPart + "." + payloadPart))
 	if !ecdsa.Verify(key, digest[:], new(big.Int).SetBytes(sig[:32]), new(big.Int).SetBytes(sig[32:])) {
-		return empty, "signature"
+		return empty, nil, "signature"
 	}
 	if time.Now().Unix() >= exp {
-		return empty, "expiry"
+		return empty, nil, "expiry"
 	}
-	return a.identity(claims, ALBOwnerMetadata{Signer: signer, Client: client, Issuer: issuer}, pin)
+	if claims.text("sub") == "" {
+		return empty, nil, "claims"
+	}
+	return ALBOwnerMetadata{Signer: signer, Client: client, Issuer: issuer}, claims, ""
 }
 
 func (a *ALBOwner) identity(claims albObject, metadata ALBOwnerMetadata, pin bool) (ALBOwnerMetadata, ALBOwnerFailure) {

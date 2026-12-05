@@ -129,6 +129,13 @@ func (s *serveRun) agentEnv() (executable string, env []string, err error) {
 	c := s.c
 	_, port, _ := net.SplitHostPort(*c.str("addr"))
 	env = []string{"LACIA_API=http://127.0.0.1:" + port, "LACIA_TASKS=" + s.dir, "LACIA_PROFILE=" + s.here}
+	// lacia config and lacia-browse in the conversations read the same
+	// file as the server; LACIA_PROFILE above names its profile.
+	if path := *c.str("config"); path != "" {
+		if abs, err := filepath.Abs(path); err == nil {
+			env = append(env, "LACIA_CONFIG="+abs)
+		}
+	}
 	if user := *c.str("user"); user != "" {
 		// The commands the conversations run use the same name.
 		env = append(env, "LACIA_USER="+user)
@@ -187,6 +194,7 @@ func (s *serveRun) agentInstructions() (string, error) {
 		}
 		instructions = strings.TrimRight(instructions, "\n") + "\n\n" + strings.TrimSpace(string(extra)) + "\n"
 	}
+	instructions = withNearbyBrowser(instructions, s.c, rules.OwnerMark)
 	return rules.FillPeer(instructions, s.peerLabel), nil
 }
 

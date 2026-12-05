@@ -44,7 +44,7 @@ func noticeRulesChange(args []string, out io.Writer) {
 		return
 	}
 	switch args[0] {
-	case "rules", "serve", "agent", "help", "-h", "--help":
+	case "rules", "serve", "agent", "agents", "agents-exec", "help", "-h", "--help":
 		return
 	}
 	var baseline rules.Revision

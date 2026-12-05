@@ -1,0 +1,37 @@
+# What the Pod keeps. The records repository is replaced by a directory of
+# the computer in an overlay that has one (docker-desktop).
+#
+#   lacia-records  the records repository (/records)
+#   lacia-state    the home of the runtime container: lacia's binary,
+#                  settings and state, and the logins and conversations of
+#                  Codex, Claude Code and gh (/state)
+#   lacia-browser  the profile of Chromium, its logins to sites
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: lacia-records
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: lacia-state
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: lacia-browser
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi

@@ -28,7 +28,11 @@ func (sc *serveSchedules) checkOrganizationPack(ctx context.Context, e schedule.
 		return routine.Result{}, err
 	}
 	defer records.Close()
-	store := orgpack.NewStore(records)
+	store, closeStore, err := openPackStore(records)
+	if err != nil {
+		return routine.Result{}, err
+	}
+	defer closeStore()
 	state, err := store.Load()
 	if err != nil {
 		return sc.packCheckFailed(e, "登録済みのパックの記録を読めませんでした。")

@@ -112,7 +112,7 @@ func organization(root string) orgpack.State {
 		return orgpack.State{}
 	}
 	defer records.Close()
-	state, err := orgpack.NewStore(records).Load()
+	state, err := orgpack.NewStore(records, nil).Load()
 	if err != nil {
 		// An unreadable snapshot cannot turn into conversation rules.
 		// lacia pack status reports the underlying error to the owner.

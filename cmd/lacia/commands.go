@@ -126,10 +126,16 @@ func commandTable() []command {
 			{"", "導入のときと同じ手順をもう1度実行して、更新します。~/.lacia/srcにクローンがあればそこでビルドし、なければ導入のスクリプトを使います。"},
 			{"--check [--since バージョン]", "更新せずに、新しいリリースがあるかと、セキュリティに関わる変更、更新が記録に及ぼす変化を表示します。--sinceを付けると、そのバージョンからあとに入れたリリースの説明と、記録の直しを表示します。"},
 		}},
+		{name: "tools", group: groupStart, run: runTools, uses: []use{
+			{"", "gh、Claude Code、Codexが、どこに入っていて、どのバージョンかを表示します。"},
+			{"install [--again] [gh|claude|codex...]", "入っていない道具を、それぞれの配布元から入れます。--againを付けると、入っていても入れ直します。"},
+		}},
+		{name: "backup", group: groupStart, run: runBackup, uses: []use{{"[--context C] [--namespace N] [--deployment D] [--dir 場所] [--keep 7] [--force]", "KubernetesのPodで動くサーバーの状態（ボリュームlacia-state）を、kubectlで、この端末の~/.lacia/backupsへ写します。\n依頼や会話が動いているときは取りません。古いものは、--keepの数だけ残して消します。"}}},
+		{name: "restore", group: groupStart, run: runRestore, uses: []use{{"[--context C] [--namespace N] [--deployment D] [--file バックアップ] [--yes]", "lacia backupのバックアップを、Podのlacia-stateへ戻します。サーバーを止め、一時的なPodで展開してから起動します。\nいまの状態は/state/home.before-restore-<日時>に残します。--yesを付けないと、戻すものを表示するだけです。"}}},
 		{name: "uninstall", group: groupStart, run: runUninstall, uses: []use{{"[--yes]", "サーバーの登録、通知アプリ、~/.local/bin/laciaのリンク、~/.laciaを消します。記録は残します。"}}},
 		{name: "calendar", group: groupStart, run: runCalendar, uses: []use{{"list [--period today|tomorrow|week] [--json]", "サーバーが保存した予定と取得状況を読みます。日付は--from、--untilで指定できます。"}}},
 		{name: "init", group: groupStart, run: runInit, uses: []use{{"[--user 名前] [--calendar メール]", "記録に、呼び名と、予定を読むアカウントを設定します。"}}},
-		{name: "config", group: groupStart, run: runConfig, uses: []use{{"[serve の引数]", "lacia serveの設定ごとに、いまの値と、その値を決めた場所を表示します。夜の処理が動くかも分かります。読むだけです。"}}},
+		{name: "config", group: groupStart, run: runConfig, uses: []use{{"[serve の引数]", "lacia serveの設定ごとに、いまの値と、その値を決めた場所を表示します。夜の処理が動くかも分かります。読むだけです。"}, {"[serve の引数] <名前>", "その設定の値だけを表示します。"}}},
 		{name: "version", group: groupStart, run: runVersion, uses: []use{{"", "バージョンと、もとになったコミットを表示します。"}}},
 		{name: "rules", group: groupStart, run: runRules, uses: []use{{"[名前 | list]", "会話が従う決まりを表示します。名前を省くと、窓口の会話が読む決まり（core、writing、window、voice）を続けて表示します。coreは、サブエージェントも読む決まり（coreとwriting）を表示します。\n記録にrules/<名前>.mdがあれば、その文書を使います。"}}},
 		{name: "words", group: groupStart, run: runWords, uses: []use{{"check <ファイル>...", "聞きなじみのない言葉とたとえの言葉がある箇所を、言い換えの候補と一緒に表示します。言葉の一覧はlacia rules wordsで読めます。"}}},
@@ -158,11 +164,13 @@ func commandTable() []command {
 		}},
 		{name: "agent", group: groupStart, run: runAgent, uses: []use{{"--config FILE --state DIR", "macOSの通知アプリが使います。設定で指定したサーバーに接続します。接続先を省くと、手元のサーバーを使います。"}}},
 		{name: "serve", group: groupStart, run: runServe, uses: []use{{"[--config FILE [--profile 名前]] [--root DIR] [--state DIR] [--addr HOST:PORT]", "Webサーバーを起動します。アドレスを指定しなければ、127.0.0.1:10148で待ち受けます。--configを省くと、~/.lacia/config/lacia.confがあれば読みます。\nほかの設定はlacia serve -hで、いまの値はlacia configで見られます。"}}},
+		{name: "agents", group: groupStart, run: runAgents, uses: []use{{"[--socket PATH]", "会話（Codex、Claude Code、夜の処理）を、lacia serveの代わりに起動します。lacia serveに環境変数LACIA_AGENTS_SOCKETで同じソケットを渡すと、サーバーは会話の起動をここへ頼みます。同じPodの別のコンテナーなどで、止められるまで動き続けます。"}}},
 		{name: "shims", group: groupStart, run: runShims, uses: []use{{"<DIR>", "lacia-browseなど、実行ファイルに含まれるコマンドを書き出します。"}}},
 
 		// Run by the server and by checks of a machine, not by people.
 		{name: "codex-stop", run: runCodexStop},
 		{name: "codex-probe", run: runCodexProbe},
+		{name: "agents-exec", run: runAgentsExec},
 	}
 }
 

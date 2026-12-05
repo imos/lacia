@@ -118,7 +118,7 @@ func TestCheckRefusesOnlyWhatIsOverTheLimits(t *testing.T) {
 			t.Errorf("%d characters: %v", n, err)
 		}
 	}
-	if err := k.check("", fill(10001), false); err == nil || !strings.Contains(err.Error(), "上限の10,000字を超えています") || !strings.Contains(err.Error(), "まとめて減らしてください") {
+	if err := k.check("", fill(10001), false); err == nil || !strings.Contains(err.Error(), "上限の10,000字を超えています") || !strings.Contains(err.Error(), "あと1字減らしてください") {
 		t.Errorf("10,001 characters: %v", err)
 	}
 	// A document over the limit, as when the limit was lowered, may come
@@ -186,5 +186,70 @@ func TestSleepRetriesWhenTheSharedPartIsTooLong(t *testing.T) {
 	}
 	if !strings.Contains(k.Document(), "新しく気づいたことです。") {
 		t.Errorf("the document lacks what was new:\n%s", k.Document())
+	}
+}
+
+// Over the limit, as when the limit was lowered, the night is told the
+// length it must stay within, and no longer that it may grow.
+func TestNightPromptOverTheLimitTellsTheRealLimit(t *testing.T) {
+	k := keeper(t)
+	over := doc(100, 10500)
+	n, _ := lengths(over)
+	got := k.prompt(k.now(), over, nil, nil, "", false, "")
+	for _, want := range []string{
+		fmt.Sprintf("今夜の案は、日付と日数を除いて全体で%s字までにしてください。", grouped(n)),
+		"入りきらない気づきは、今夜は見送って、次の夜に回してください。",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the prompt lacks %q", want)
+		}
+	}
+	for _, not := range []string{"見送らずに書き足します", "目安を超えていても、採用します"} {
+		if strings.Contains(got, not) {
+			t.Errorf("the prompt still says %q", not)
+		}
+	}
+	// The refusal names the same limit, and how much to take out.
+	err := k.check(over, strings.Replace(over, "- い", "- 新しく気づいたことです。\n- い", 1), false)
+	want := fmt.Sprintf("今夜の上限の%s字を超えています。前の文書が上限の10,000字を超えているので、前の文書より長くはできません。あと15字減らしてください。", grouped(n))
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("the refusal = %v", err)
+	}
+}
+
+// A result with several problems is told all of them at once, with the
+// items it could shorten and their lengths.
+func TestSleepTellsEveryProblemAtOnce(t *testing.T) {
+	k := keeper(t)
+	k.updateState(func(s *state) { s.Counted = true })
+	base := strings.Replace(doc(3900, 100), "\n\n## 仕事モードで", "\n- 結論を先に聞きたい方です。（11月16日から、1日）\n\n## 仕事モードで", 1)
+	if err := k.Records.WriteFileNoSync(k.Name, []byte(base), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var prompts []string
+	k.Think = func(_ context.Context, p string) (string, error) {
+		prompts = append(prompts, p)
+		if len(prompts) == 1 {
+			grown := strings.Replace(base, "1日）", "3日）", 1)
+			return answer(strings.Replace(grown, "\n\n## 仕事モードで", "\n- "+strings.Repeat("う", 1100)+"\n\n## 仕事モードで", 1), "足しました。"), nil
+		}
+		return answer(strings.Replace(base, "1日）", "2日）", 1), "直しました。"), nil
+	}
+	k.AddNote(Note{Text: "また結論を先に求められました。"})
+	night, err := k.Sleep(context.Background(), false)
+	if err != nil || !night.Accepted || len(prompts) != 2 {
+		t.Fatalf("night = %+v, %v, prompts = %d", night, err, len(prompts))
+	}
+	for _, want := range []string{
+		"増やすのは1晩に1日までです",
+		"「わたし自身」の節が5,0",
+		"この節では、あと",
+		"#### 「わたし自身」の節で減らす候補",
+		"今夜足したり変えたりした項目です。\n\n- 1,100字：" + strings.Repeat("う", 40) + "…",
+		"ほかの長い項目です。\n\n- 3,900字：",
+	} {
+		if !strings.Contains(prompts[1], want) {
+			t.Errorf("the second try lacks %q", want)
+		}
 	}
 }

@@ -1,6 +1,6 @@
 #!/bin/sh
-# A browser for pages that need no login: playwright-cli, pointed at the
-# browser Pod.
+# A browser for conversations: playwright-cli, pointed at the nearby
+# browser, at a browser for public pages elsewhere, or at the local Chrome.
 #
 #   lacia-browse read https://example.com      print the text of a page, done
 #   lacia-browse open https://example.com      open a page (starts a session)
@@ -9,31 +9,59 @@
 #   lacia-browse close
 #
 # Each conversation gets a session of its own, named after its ID, so two of
-# them in one Pod do not share a page. -s=<name> picks another.
+# them on one machine do not share a page. -s=<name> picks another.
 #
 # LACIA_BROWSER_ENDPOINT names a Playwright server to connect to, such as
-# one in a Pod of its own that holds no credentials. Inside a cluster it is
-# required: the Chrome must not run beside the server's credentials. Outside
-# one, or with LACIA_BROWSER_ENDPOINT set to an empty string, playwright-cli
-# starts the local Chrome with its sandbox on.
+# one in a container of its own that holds no credentials. Without it,
+# playwright-cli starts the local Chrome with its sandbox on; where the
+# sandbox cannot run, set LACIA_BROWSER_ENDPOINT rather than turn it off.
+#
+# The nearby browser is a Chrome on this machine that the owner signed in
+# to, named by the setting browser-cdp (lacia config browser-cdp, or
+# LACIA_BROWSER_CDP). With one, pages open there: in a context of their own
+# that holds no login, or, after --signed-in, in a new tab of the signed-in
+# context. Only one conversation at a time uses the signed-in context; the
+# others wait for it. What would close that Chrome, sign out, or clear its
+# cookies and storage is refused.
+#
+#   lacia-browse --signed-in open https://example.com/
+#   lacia-browse --signed-in snapshot
+#   lacia-browse --signed-in tab-close
+#   lacia-browse --signed-in close
 #
 # The environment is not passed on: tokens in it must not reach a process
 # that runs code on behalf of a web page.
 set -eu
+SIGNED=""
+if [ "${1:-}" = "--signed-in" ]; then
+  SIGNED=1
+  shift
+fi
 # Keep the default the same as the version of the Playwright server.
 VERSION="${LACIA_PLAYWRIGHT_CLI_VERSION:-0.1.25}"
 BASE="${LACIA_BROWSE_HOME:-${TMPDIR:-/tmp}/lacia-browse}"
 WORK="$BASE/work"
-if [ -n "${LACIA_BROWSER_ENDPOINT+set}" ]; then
-  ENDPOINT="$LACIA_BROWSER_ENDPOINT"
-elif [ -n "${KUBERNETES_SERVICE_HOST:-}" ]; then
-  echo "LACIA_BROWSER_ENDPOINTに、ブラウザーのサーバーのアドレス（例：ws://browser:3000/）を設定してください。" >&2
-  exit 2
+if [ -n "${LACIA_BROWSER_CDP+set}" ]; then
+  CDP="$LACIA_BROWSER_CDP"
 else
-  ENDPOINT=""
+  CDP=$("@LACIA@" config browser-cdp 2>/dev/null || true)
 fi
+if [ -n "$SIGNED" ] && [ -z "${CDP}" ]; then
+  echo "この環境には、ログインしたそばのブラウザーがありません（設定のbrowser-cdpがありません）。ログインの要るページは、この環境の決まり（lacia rules browser）に従ってください。" >&2
+  exit 2
+fi
+# A nearby browser that does not answer leaves the pages that need no login
+# to the browser for public pages, when there is one.
+if [ -n "${CDP}" ] && [ -z "$SIGNED" ] && [ -n "${LACIA_BROWSER_ENDPOINT:-}" ] && command -v curl >/dev/null 2>&1 &&
+  ! curl -fsS -m 3 -o /dev/null "${CDP%/}/json/version" 2>/dev/null; then
+  echo "そばのブラウザー（${CDP}）が答えないので、公開ページ用のブラウザー（${LACIA_BROWSER_ENDPOINT}）で開きます。" >&2
+  CDP=""
+fi
+ENDPOINT=""
+[ -n "${CDP}" ] || ENDPOINT="${LACIA_BROWSER_ENDPOINT:-}"
 
-# A session nobody closed must not keep a Chrome alive in the browser Pod:
+# A session nobody closed must not keep a Chrome alive in the browser for
+# public pages:
 # after this long without a command the session closes itself. playwright-cli
 # only does this on its own for a browser it started, not for a remote one.
 IDLE_MS="${LACIA_BROWSE_IDLE_MS:-900000}"
@@ -52,10 +80,25 @@ if [ -z "$CLI" ] || [ "$("$CLI" --version 2>/dev/null)" != "$VERSION" ]; then
   CLI="$ROOT/node_modules/.bin/playwright-cli"
 fi
 
+if [ -n "$SIGNED" ]; then
+  WORK="$BASE/signed-in"
+elif [ -n "${CDP}" ]; then
+  WORK="$BASE/nearby"
+fi
 mkdir -p "$WORK/.playwright" "$WORK/home"
-if [ -n "$ENDPOINT" ]; then
+if [ -n "$SIGNED" ]; then
+  # The signed-in context of the nearby browser, as it is.
   cat > "$WORK/.playwright/cli.config.json" <<JSON
-{"browser":{"browserName":"chromium","remoteEndpoint":"$ENDPOINT","remoteHeaders":{"x-playwright-browser":"chromium","x-playwright-launch-options":"{\"channel\":\"chrome\",\"headless\":true,\"chromiumSandbox\":false}"},"contextOptions":{"locale":"ja-JP","timezoneId":"Asia/Tokyo"}},"timeouts":{"idle":$IDLE_MS}}
+{"browser":{"browserName":"chromium","cdpEndpoint":"${CDP}","isolated":false},"timeouts":{"idle":$IDLE_MS}}
+JSON
+elif [ -n "${CDP}" ]; then
+  # A context of its own in the nearby browser: no cookies of the login.
+  cat > "$WORK/.playwright/cli.config.json" <<JSON
+{"browser":{"browserName":"chromium","cdpEndpoint":"${CDP}","isolated":true,"contextOptions":{"locale":"ja-JP","timezoneId":"Asia/Tokyo"}},"timeouts":{"idle":$IDLE_MS}}
+JSON
+elif [ -n "${ENDPOINT}" ]; then
+  cat > "$WORK/.playwright/cli.config.json" <<JSON
+{"browser":{"browserName":"chromium","remoteEndpoint":"${ENDPOINT}","remoteHeaders":{"x-playwright-browser":"chromium","x-playwright-launch-options":"{\"channel\":\"chrome\",\"headless\":true,\"chromiumSandbox\":false}"},"contextOptions":{"locale":"ja-JP","timezoneId":"Asia/Tokyo"}},"timeouts":{"idle":$IDLE_MS}}
 JSON
 else
   cat > "$WORK/.playwright/cli.config.json" <<JSON
@@ -65,41 +108,188 @@ fi
 cd "$WORK"
 
 SESSION=""
+NAME=""
+# A session named before the command is taken here, so that the command is
+# read as the command: "-s=x open" must not open in the tab in front.
+case "${1:-}" in
+  -s=* | --session=*)
+    NAME="${1#*=}"
+    shift
+    ;;
+  -s | --session)
+    NAME="${2:?-sのあとに、セッションの名前を書いてください。}"
+    shift 2
+    ;;
+esac
+if [ "${1:-}" = "--signed-in" ]; then
+  echo "--signed-inは、lacia-browse --signed-in -s=名前 open <URL>のように、いちばん最初に書いてください。" >&2
+  exit 2
+fi
+prev=""
 for arg in "$@"; do
-  case "$arg" in -s|-s=*|--session|--session=*) SESSION=given ;; esac
+  case "$prev" in -s|--session) NAME="$arg" ;; esac
+  case "$arg" in
+    -s|--session) SESSION=given ;;
+    -s=*|--session=*) SESSION=given NAME="${arg#*=}" ;;
+  esac
+  prev="$arg"
 done
-if [ -z "$SESSION" ]; then
+if [ -z "$SESSION" ] && [ -n "$NAME" ]; then
+  SESSION="$NAME"
+elif [ -z "$SESSION" ]; then
   id=$(printf %s "${CODEX_THREAD_ID:-${CLAUDE_CODE_SESSION_ID:-}}" | tr -cd 'a-zA-Z0-9' | cut -c1-12)
   [ -n "$id" ] && SESSION="c-$id"
 fi
 # LIMIT, when set, is "timeout <seconds>" in front of the command.
 LIMIT=""
+TABOPEN=""
 run() {
   case "$SESSION" in
     ""|given) env -i HOME="$WORK/home" PATH="$PATH" TZ="${TZ:-Asia/Tokyo}" LANG="${LANG:-C.UTF-8}" $LIMIT "$CLI" "$@" ;;
     *) env -i HOME="$WORK/home" PATH="$PATH" TZ="${TZ:-Asia/Tokyo}" LANG="${LANG:-C.UTF-8}" $LIMIT "$CLI" "-s=$SESSION" "$@" ;;
   esac
 }
+# The nearby browser is the owner's own Chrome: nothing here may close it,
+# sign it out, or clear what it keeps. What a page's script could do is
+# checked only by words; the rules say the rest.
+if [ -n "${CDP}" ]; then
+  case "${1:-}" in
+    close-all | kill-all | delete-data | attach | install | install-browser | show | state-load | state-save | \
+      cookie-clear | cookie-delete | cookie-set | localstorage-clear | localstorage-delete | sessionstorage-clear | sessionstorage-delete)
+      echo "そばのブラウザーでは、${1}は使えません。Chromeを閉じる操作、ログアウト、クッキーやストレージの消去と書き出しは、lacia-browseが断ります。使い終えたら、lacia-browse${SIGNED:+ --signed-in} closeで外してください。" >&2
+      exit 2
+      ;;
+    cookie-get | cookie-list | localstorage-get | localstorage-list | sessionstorage-get | sessionstorage-list)
+      if [ -n "$SIGNED" ]; then
+        echo "ログインした状態のコンテキストでは、${1}は使えません。クッキーとストレージには、ログインの情報が入っているためです。" >&2
+        exit 2
+      fi
+      ;;
+    run-code | eval)
+      if printf '%s\n' "$@" | grep -Eiq 'clearCookies|clearPermissions|storageState|cookies\(|document\.cookie|\.close\(|\.browser\(|logout|signout|sign_out|log_out'; then
+        echo "そばのブラウザーでは、Chromeやコンテキストを閉じたり、クッキーを読んだり消したり、ログアウトしたりするコードは動かせません。" >&2
+        exit 2
+      fi
+      ;;
+    detach) set -- close ;;
+  esac
+fi
+
+# The signed-in context is used by one conversation at a time. The one that
+# holds it keeps the lock while it runs commands; the others wait for it.
+# A lock nobody used for as long as a session lives is taken over.
+LOCK="$BASE/signed-in.lock"
+HOLDER="${NAME:-${SESSION:-default}}"
+acquire() {
+  waited=0
+  limit="${LACIA_BROWSE_WAIT_SECONDS:-180}"
+  stale=$((IDLE_MS / 60000 + 1))
+  while ! mkdir "$LOCK" 2>/dev/null; do
+    holder=$(cat "$LOCK/owner" 2>/dev/null || true)
+    if [ "${holder}" = "$HOLDER" ]; then
+      touch "$LOCK/owner"
+      return 0
+    fi
+    if [ -n "$(find "$LOCK/owner" -mmin +"$stale" 2>/dev/null)" ] ||
+      { [ -z "${holder}" ] && [ -n "$(find "$LOCK" -maxdepth 0 -mmin +1 2>/dev/null)" ]; }; then
+      rm -rf "$LOCK"
+      continue
+    fi
+    if [ "$waited" -ge "${limit}" ]; then
+      echo "ログインした状態のコンテキストは、ほかの会話（${holder}）が使っています。${limit}秒待っても空かなかったので、あきらめました。少し時間をおいてから、もう1度試してください。" >&2
+      exit 3
+    fi
+    [ "$waited" -eq 0 ] && echo "ログインした状態のコンテキストは、ほかの会話（${holder}）が使っているので、空くのを待ちます。" >&2
+    sleep 5
+    waited=$((waited + 5))
+  done
+  printf '%s' "$HOLDER" > "$LOCK/owner"
+}
+release() {
+  [ "$(cat "$LOCK/owner" 2>/dev/null || true)" = "$HOLDER" ] && rm -rf "$LOCK"
+  return 0
+}
+if [ -n "$SIGNED" ]; then
+  case "${1:-}" in
+    "" | list | --help | -h) ;;
+    read) ;;
+    open | close) acquire ;;
+    *)
+      # Any other command would start a session on the tab in front.
+      if [ ! -e "$BASE/signed-in/open-$HOLDER" ]; then
+        echo "ログインした状態のコンテキストは、まだ開いていません。先にlacia-browse --signed-in open <URL>で新しいタブを開いてください。" >&2
+        exit 2
+      fi
+      acquire
+      ;;
+  esac
+fi
+
+# LIMIT, when set, is "timeout <seconds>" in front of the command.
+LIMIT=""
+TABOPEN=""
+run() {
+  case "$SESSION" in
+    ""|given) env -i HOME="$WORK/home" PATH="$PATH" TZ="${TZ:-Asia/Tokyo}" LANG="${LANG:-C.UTF-8}" $LIMIT "$CLI" "$@" ;;
+    *) env -i HOME="$WORK/home" PATH="$PATH" TZ="${TZ:-Asia/Tokyo}" LANG="${LANG:-C.UTF-8}" $LIMIT "$CLI" "-s=$SESSION" "$@" ;;
+  esac
+}
+failed() {
+  printf '%s\n' "$out" >&2
+  if [ -n "${CDP}" ]; then
+    echo "ページを開けませんでした。そばのブラウザー（${CDP}）が止まっているかもしれません。lacia-browse listでセッションを確かめてから、もう1度試してください。" >&2
+  elif [ -n "${ENDPOINT}" ]; then
+    echo "ページを開けませんでした。公開ページ用のブラウザー（${ENDPOINT}）が止まっているか、開いているセッションが上限に達した可能性があります。lacia-browse listでセッションを確かめ、使い終えたものをlacia-browse closeで閉じてから、もう1度試してください。" >&2
+  else
+    echo "ページを開けませんでした。この環境にChromeが入っているかを確かめてください。コンテナーの中などでChromeのサンドボックスが使えないときは、認証情報を持たない別の場所でPlaywrightのサーバーを動かし、LACIA_BROWSER_ENDPOINTにそのアドレス（例：ws://browser:3000/）を設定してください。" >&2
+  fi
+  return 1
+}
 # opened runs "open" and explains a failure: the errors of playwright-cli do
-# not say what to do about the browser Pod.
+# not say what to do about the browser.
 opened() {
   # A server that is full does not refuse: the connection waits. Give up
   # after a while instead of hanging the conversation.
   if command -v timeout >/dev/null 2>&1; then LIMIT="timeout ${LACIA_BROWSE_OPEN_SECONDS:-90}"; fi
-  if out=$(run open "$@" 2>&1) && ! printf %s "$out" | grep -q '^### Error'; then
+  if [ -n "$SIGNED" ]; then
+    signed_open "$@" && return 0
+  elif out=$(run open "$@" 2>&1) && ! printf %s "$out" | grep -q '^### Error'; then
     LIMIT=""
     return 0
   fi
   [ -n "$LIMIT" ] && LIMIT="timeout 10"
   run close >/dev/null 2>&1 || true
   LIMIT=""
-  printf '%s\n' "$out" >&2
-  if [ -n "$ENDPOINT" ]; then
-    echo "ページを開けませんでした。ブラウザーのPod（$ENDPOINT）が止まっているか、開いているセッションが上限に達した可能性があります。lacia-browse listでセッションを確かめ、使い終えたものをlacia-browse closeで閉じてから、もう1度試してください。" >&2
-  else
-    echo "ページを開けませんでした。この環境にChromeが入っているかを確かめてください。" >&2
+  failed
+}
+# signed_open opens a new tab in the signed-in context: "open" would take
+# over the tab the owner has in front. Attaching reads the tab in front, and
+# that copy is not kept.
+signed_open() {
+  before=$(pages)
+  if signed_tab "$@"; then
+    : > "$WORK/open-$HOLDER"
+    return 0
   fi
+  # A tab that failed to load is closed; the owner's tabs are left alone.
+  for id in $(pages); do
+    case " $before " in *" $id "*) ;; *) curl -fsS -m 5 -o /dev/null "${CDP%/}/json/close/$id" 2>/dev/null || true ;; esac
+  done
   return 1
+}
+# pages lists the IDs of the tabs of the nearby browser.
+pages() {
+  curl -fsS -m 5 "${CDP%/}/json/list" 2>/dev/null | tr -d ' \n' | tr '{' '\n' | grep '"type":"page"' | sed -n 's/.*"id":"\([^"]*\)".*/\1/p' | tr '\n' ' '
+}
+signed_tab() {
+  if ! run tab-list >/dev/null 2>&1; then
+    out=$(run attach --cdp="${CDP}" 2>&1) || return 1
+    printf %s "$out" | grep -q '^### Error' && return 1
+    printf %s "$out" | grep -o '\.playwright-cli/[A-Za-z0-9._-]*' | while read -r f; do rm -f "$WORK/$f"; done
+  fi
+  out=$(run tab-new "$@" 2>&1) && ! printf %s "$out" | grep -q '^### Error' || return 1
+  TABOPEN=1
+  LIMIT=""
 }
 
 case "${1:-}" in
@@ -107,15 +297,28 @@ case "${1:-}" in
     # One page, as text: open, wait for the scripts to settle, print, close.
     url="${2:?読みたいページのURLをlacia-browse read <URL>の形で指定してください。}"
     SESSION="read-$$"
-    trap 'run close >/dev/null 2>&1 || true' EXIT
+    if [ -n "$SIGNED" ]; then
+      HOLDER="$SESSION"
+      acquire
+      # Only the tab this read opened is closed, never the owner's.
+      trap '[ -z "$TABOPEN" ] || run tab-close >/dev/null 2>&1 || true; run close >/dev/null 2>&1 || true; rm -f "$WORK/open-$HOLDER"; release' EXIT
+    else
+      trap 'run close >/dev/null 2>&1 || true' EXIT
+    fi
     opened "$url" || exit 1
     run --raw run-code "async page => { await page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {}); const text = await page.evaluate(() => document.body.innerText); return '# ' + (await page.title()) + '\n' + page.url() + '\n\n' + text.replace(/\n{3,}/g, '\n\n'); }" |
       node -e 'let s = ""; process.stdin.on("data", d => s += d).on("end", () => { try { s = JSON.parse(s) } catch {} process.stdout.write(String(s).trimEnd() + "\n") })'
     ;;
   open)
     shift
-    opened "$@" || exit 1
+    opened "$@" || { [ -n "$SIGNED" ] && release; exit 1; }
     printf '%s\n' "$out"
+    ;;
+  close)
+    status=0
+    run "$@" || status=$?
+    [ -n "$SIGNED" ] && rm -f "$WORK/open-$HOLDER" && release
+    exit "$status"
     ;;
   *)
     run "$@"

@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"reflect"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/imos/lacia-system/internal/effect/disk"
 )
@@ -214,7 +216,12 @@ func testStore(t *testing.T) (Store, *disk.Dir) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { dir.Close() })
-	return NewStore(dir), dir
+	locks, err := disk.OpenTools(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { locks.Close() })
+	return NewStore(dir, locks), dir
 }
 
 func TestStoreUpdateAndRecovery(t *testing.T) {
@@ -335,5 +342,139 @@ func TestChangedFilesReportsAddedEmptyAndRemovedFiles(t *testing.T) {
 	want := []string{"knowledge/new.md", "pack.json", "rules/local.md"}
 	if got := ChangedFiles(base, next); !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+// A repository renamed within its owner is followed: GitHub answers for the
+// old name, and the rest is read under the new one. A move to another owner
+// is refused.
+func TestFetchFollowsRenameWithinOwner(t *testing.T) {
+	json := `{"schema":1,"name":"Example","requires":"1.2.3","setup":{"github_org":"example"}}`
+	git := newGitFixture(json, func(*treeEntry) {})
+	renamed := map[string]any{}
+	for endpoint, value := range git.response {
+		renamed[strings.Replace(endpoint, "repos/example/guide", "repos/example/handbook", 1)] = value
+	}
+	renamed["repos/example/guide"] = map[string]any{"id": 10, "full_name": "Example/Handbook", "visibility": "private"}
+	git.response = renamed
+	got, err := git.fetcher().Fetch(t.Context(), sourceForTest(t), "", "v1.10.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Source.Repository != "example/handbook" || got.Commit != baseCommit || got.RepositoryID != 10 {
+		t.Fatalf("got %+v", got)
+	}
+
+	store, _ := testStore(t)
+	opts := ApplyOptions{Area: "work", DestinationID: 20}
+	if _, err := store.Apply(sample(t, baseCommit, "base"), opts); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SetAuto(true); err != nil {
+		t.Fatal(err)
+	}
+	state, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := sample(t, newCommit, "changed")
+	next.Source.Repository = "example/handbook"
+	if !SameRepository(state.Current, next) || !CanAutoApply(state, next, true) {
+		t.Fatal("did not take the renamed repository as the same source")
+	}
+	opts.Automatic, opts.FastForward, opts.ExpectedBase = true, true, baseCommit
+	if state, err = store.Apply(next, opts); err != nil || state.Current.Source.Repository != "example/handbook" {
+		t.Fatalf("apply returned %+v, %v", state, err)
+	}
+	for _, change := range []func(*Snapshot){
+		func(s *Snapshot) { s.Source.Repository = "another/handbook" },
+		func(s *Snapshot) { s.RepositoryID++ },
+		func(s *Snapshot) { s.Source.Directory = "other" },
+	} {
+		other := sample(t, nextCommit, "changed")
+		other.Source.Repository = "example/handbook"
+		change(other)
+		if SameRepository(state.Current, other) {
+			t.Fatalf("took %+v as the same source", other.Source)
+		}
+	}
+
+	git.response["repos/example/guide"] = map[string]any{"id": 10, "full_name": "Another/Guide", "visibility": "private"}
+	if _, err := git.fetcher().Fetch(t.Context(), sourceForTest(t), "", "v1.10.0"); err == nil {
+		t.Fatal("followed a move to another owner")
+	}
+}
+
+// The lock lives in the state of the machine, so that records on a
+// directory that keeps no flock (a Mac folder shared into Docker Desktop)
+// still keep the record of the pack whole. A new install makes no lock in
+// the records.
+func TestStoreLocksInState(t *testing.T) {
+	store, dir := testStore(t)
+	if _, err := store.Apply(sample(t, baseCommit, "original"), ApplyOptions{Area: "work", DestinationID: 20}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dir.Lstat(legacyLock); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("a lock was made in the records: %v", err)
+	}
+	if _, err := store.locks.Lstat(LockName(dir.Path())); err != nil {
+		t.Fatalf("no lock in the state: %v", err)
+	}
+	if _, err := NewStore(dir, nil).SetAuto(true); err == nil {
+		t.Fatal("a store without a place for the lock changed the record")
+	}
+
+	held, err := store.locks.OpenLock(LockName(dir.Path()), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	if err := disk.LockFile(held, true); err != nil {
+		t.Fatal(err)
+	}
+	waitsFor(t, func() { disk.UnlockFile(held) }, func() error { _, err := store.SetAuto(true); return err })
+}
+
+// Records of an older install keep local/organization-pack.lock, which a
+// command of the old version may hold while the binary is replaced. The new
+// version waits for it too.
+func TestStoreWaitsForTheLockOfOlderVersions(t *testing.T) {
+	store, dir := testStore(t)
+	if _, err := store.Apply(sample(t, baseCommit, "original"), ApplyOptions{Area: "work", DestinationID: 20}); err != nil {
+		t.Fatal(err)
+	}
+	old, err := dir.OpenLock(legacyLock, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Close()
+	if err := disk.LockFile(old, true); err != nil {
+		t.Fatal(err)
+	}
+	waitsFor(t, func() { disk.UnlockFile(old) }, func() error { _, err := store.SetAuto(true); return err })
+	if state, err := store.Load(); err != nil || !state.Auto {
+		t.Fatalf("change after the old lock: %+v, %v", state, err)
+	}
+}
+
+// waitsFor runs change while a lock is held, checks that it waits, and
+// releases the lock.
+func waitsFor(t *testing.T, release func(), change func() error) {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() { done <- change() }()
+	select {
+	case err := <-done:
+		t.Fatalf("changed while the lock was held: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	release()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("did not change after the lock was released")
 	}
 }

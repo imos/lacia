@@ -61,8 +61,19 @@ func (f Fetcher) resolve(ctx context.Context, snapshot *Snapshot) error {
 	if err := f.api(ctx, base, &repo); err != nil {
 		return err
 	}
-	if strings.ToLower(repo.FullName) != snapshot.Source.Repository || repo.ID <= 0 || !validVisibility(repo.Visibility) {
+	if repo.ID <= 0 || !validVisibility(repo.Visibility) {
 		return errors.New("GitHub の応答から組織パックの取得元を確認できません")
+	}
+	// GitHub answers for a repository's old name after a rename. Follow it
+	// within the same owner, and read the rest under the new name.
+	if name := strings.ToLower(repo.FullName); name != snapshot.Source.Repository {
+		renamed := snapshot.Source
+		renamed.Repository = name
+		if !sameOwner(snapshot.Source.Repository, name) || renamed.validate() != nil {
+			return errors.New("GitHub の応答から組織パックの取得元を確認できません")
+		}
+		snapshot.Source = renamed
+		base = endpoint(renamed)
 	}
 	snapshot.RepositoryID, snapshot.Visibility = repo.ID, repo.Visibility
 	if snapshot.Commit != "" {

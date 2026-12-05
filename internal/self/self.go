@@ -402,7 +402,7 @@ func (k *Keeper) Sleep(ctx context.Context, force bool) (Night, error) {
 		core, err := k.PeerCore(ctx)
 		if err != nil {
 			night.Sharing = k.peerLabel() + "から共有する節を受け取れませんでした。" + err.Error()
-		} else if core = strings.TrimSpace(core); StripDates(core) != StripDates(Core(previous)) {
+		} else if core = carryTallies(strings.TrimSpace(core), Core(previous)); StripDates(core) != StripDates(Core(previous)) {
 			peer = core
 		}
 	}
@@ -435,17 +435,8 @@ func (k *Keeper) Sleep(ctx context.Context, force bool) (Night, error) {
 		k.record(night)
 		return night, nil
 	}
-	// The server keeps the days: whatever the model did to them is undone.
 	accept := func(out string) (string, string, error) {
-		next, summary, err := parse(out)
-		if err != nil {
-			return "", "", err
-		}
-		next = stamp(next, today, previous, peer)
-		if err := checkTallies(next, started.In(k.Zone()), previous, peer); err != nil {
-			return next, summary, err
-		}
-		return next, summary, k.check(previous, next, night.Weekly)
+		return k.accept(out, started, previous, peer, night.Weekly)
 	}
 	next, summary, err := accept(out)
 	if err != nil {
@@ -487,6 +478,29 @@ func (k *Keeper) Sleep(ctx context.Context, force bool) (Night, error) {
 	}
 	k.keepImprovements(parseImprovements(out), started)
 	return night, nil
+}
+
+// accept reads a result and checks it. The server keeps the days: whatever
+// the model did to them is undone. Every check runs, so that the second try
+// is told all that is wrong.
+func (k *Keeper) accept(out string, started time.Time, previous, peer string, weekly bool) (string, string, error) {
+	next, summary, err := parse(out)
+	if err != nil {
+		return "", "", err
+	}
+	next = stamp(next, started.In(k.Zone()).Format(time.DateOnly), previous, peer)
+	var r refusal
+	if err := checkTallies(next, started.In(k.Zone()), previous, peer); err != nil {
+		r.problems = append(r.problems, err.Error())
+	}
+	if err := k.check(previous, next, weekly); err != nil {
+		checked := err.(*refusal)
+		r.problems, r.hints = append(r.problems, checked.problems...), checked.hints
+	}
+	if len(r.problems) > 0 {
+		return next, summary, &r
+	}
+	return next, summary, nil
 }
 
 func (k *Keeper) record(n Night) {
@@ -655,72 +669,6 @@ func content(doc string) []string {
 	return out
 }
 
-// check refuses a result that has the wrong shape, is too long, or moved too
-// far from the previous version in one night.
-func (k *Keeper) check(previous, next string, weekly bool) error {
-	// The days at the head of the items are the server's, and the counts at
-	// their end are checked apart: neither is counted.
-	previous, next = plain(previous), plain(next)
-	if !strings.HasPrefix(next, title) {
-		return fmt.Errorf("自分についての記録が「%s」で始まっていません", title)
-	}
-	if _, _, ok := coreSpan(next); !ok {
-		return errors.New("自分についての記録に「わたし自身」の節がありません")
-	}
-	if !strings.Contains(next, "\n## "+k.Label+"で\n") {
-		return fmt.Errorf("自分についての記録に「%sで」の節がありません", k.Label)
-	}
-	if n := utf8.RuneCountInString(strings.TrimSpace(next)); n > max(limitChars, utf8.RuneCountInString(strings.TrimSpace(previous))) {
-		return fmt.Errorf("自分についての記録が%s字あり、上限の%s字を超えています。新しく気づいたことを見送る前に、いまある項目をまとめて減らしてください", grouped(n), grouped(limitChars))
-	}
-	// Refused here, the night gets its second try. Left to SetCore on the
-	// other side, the text would be saved here and never reach there.
-	if n := utf8.RuneCountInString(Core(next)); n > limitCoreChars {
-		return fmt.Errorf("「わたし自身」の節が%s字あり、上限の%s字を超えています。この節に書き足す前に、この節の項目をまとめて減らしてください", grouped(n), grouped(limitCoreChars))
-	}
-	before := content(previous)
-	if len(before) == 0 {
-		return nil
-	}
-	// Counted, not just marked: short sentences such as 「まだ1度のことです。」
-	// appear many times in one document.
-	left := map[string]int{}
-	for _, s := range content(next) {
-		left[s]++
-	}
-	gone := 0
-	for _, s := range before {
-		if left[s] > 0 {
-			left[s]--
-		} else {
-			gone++
-		}
-	}
-	added := 0
-	for _, n := range left {
-		added += n
-	}
-	maxGone, maxAdded := allowance(len(before), weekly)
-	if gone > maxGone {
-		return fmt.Errorf("前の「わたしのこと」の%d文のうち、%d文が残っていません。1晩で削れるのは%d文までです", len(before), gone, maxGone)
-	}
-	if added > maxAdded {
-		return fmt.Errorf("前の「わたしのこと」は%d文です。新しい文が%d文あり、1晩で追加できる%d文を超えています", len(before), added, maxAdded)
-	}
-	return nil
-}
-
-// allowance returns how many of the n sentences of the previous version may
-// go in one night, and how many new ones may come.
-func allowance(n int, weekly bool) (gone, added int) {
-	maxGone, maxAdded := 0.4, 0.4
-	if weekly {
-		maxGone, maxAdded = 0.7, 0.6
-	}
-	// A short document may change by a few sentences whatever the ratio says.
-	return max(12, int(maxGone*float64(n))), max(36, int(maxAdded*float64(n)))
-}
-
 // sizeText tells the night how long the previous version is, and how far
 // from its targets. The server counts, because a model cannot count
 // characters reliably. Taking out what is over is the work of shorten.
@@ -739,6 +687,19 @@ func sizeText(previous string) string {
 	return part("いまの「わたしのこと」", whole, targetChars) + "\n" + part("そのうち「わたし自身」の節", core, targetCoreChars)
 }
 
+// growthText tells the night whether it may grow the document. Below the
+// limit it may: what is new is not put off for the target. Over the limit,
+// as when the limit was lowered, a result may not be longer than the
+// previous version, and the night is told so with the number, so that what
+// it adds is made room for and the rest waits for the next night.
+func growthText(previous string) string {
+	whole, _ := lengths(previous)
+	if whole <= limitChars {
+		return "字数を減らすために、いまある項目を書き換える必要もありません。新しく気づいたことは、見送らずに書き足します。書き直したあとに目安を超えていても、採用します。"
+	}
+	return fmt.Sprintf("前の「わたしのこと」は、まだ上限の%s字を超えています。上限の下に戻るまでは、前の「わたしのこと」より長い案を採用できません。今夜の案は、日付と日数を除いて全体で%s字までにしてください。新しく書き足すときは、その分だけ、ほかの項目をまとめて字数を空けてください。入りきらない気づきは、今夜は見送って、次の夜に回してください。何夜かかけて、上限の下へ戻します。", grouped(limitChars), grouped(whole))
+}
+
 // lengths counts the characters of a document and of its shared part, as
 // the targets do: without the days at the head of the items.
 func lengths(doc string) (whole, core int) {
@@ -748,8 +709,12 @@ func lengths(doc string) (whole, core int) {
 
 // retryText is added to the prompt for the second try of a night.
 func retryText(reason error, out string) string {
-	return "\n### 今夜の最初の案\n\n採用できなかった理由は次のとおりです。\n\n" +
-		reason.Error() + "\n\nこの指摘に沿って、下の案を直してください。同じ書式で出し直せるのは、もう1度だけです。変えた文の数が上限を超えたときは、入りきらない分を次の夜に回してください。\n\n" +
+	hints := ""
+	if r, ok := reason.(*refusal); ok && len(r.hints) > 0 {
+		hints = "\n\n" + strings.Join(r.hints, "\n")
+	}
+	return "\n### 今夜の最初の案\n\n採用できなかった理由は次のとおりです。見つかった理由を、すべて挙げています。\n\n" +
+		reason.Error() + hints + "\n\nこの指摘のすべてに沿って、下の案を直してください。同じ書式で出し直せるのは、もう1度だけです。変えた文の数が上限を超えたときは、入りきらない分を次の夜に回してください。\n\n" +
 		strings.TrimSpace(out) + "\n"
 }
 
@@ -795,7 +760,7 @@ func (k *Keeper) prompt(now time.Time, previous string, notes []Note, exchanges 
 		gone, added := allowance(n, weekly)
 		allowed = fmt.Sprintf("- サーバーは前の「わたしのこと」と1文ずつ比べます。前の「わたしのこと」は%d文です。今夜削れるのは%d文まで、追加できるのは%d文までです。1文を言い換えたときは、削除1文、追加1文として数えます。相手の「わたし自身」から新しく取り入れる文も追加に含みます。上限を超えた案は採用できないので、入りきらない分は次の夜に回してください。\n", n, gone, added)
 	}
-	size := sizeText(previous)
+	size, growth := sizeText(previous), growthText(previous)
 	if previous == "" {
 		previous = "（「わたしのこと」は、今夜はじめて書きます。材料から確かに言えることだけを書き、長くても20行ほどに収めてください。）"
 	}
@@ -834,6 +799,7 @@ func (k *Keeper) prompt(now time.Time, previous string, notes []Note, exchanges 
 		"{{CORE_LIMIT}}", grouped(limitCoreChars),
 		"{{ITEM}}", grouped(shortenOver),
 		"{{SIZE}}", size,
+		"{{GROWTH}}", growth,
 		"{{WEEKLY}}", weeklyText,
 		"{{PEER}}", peerRule,
 		"{{ALLOWANCE}}", allowed,

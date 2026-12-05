@@ -193,3 +193,20 @@ table.tasks.routine-list td { white-space: normal; }
   table.tasks.routine-list td:first-child { display: block; font-weight: 600; padding-bottom: .3rem; }
   .routine-list-label { display: block; color: var(--muted); }
 }
+
+/* The screen of the browser fills what the page leaves. On a narrow screen,
+   app.js lays the frame out wider and scales it down to fit the box. */
+.browser-frame { height: calc(100vh - 14rem); min-height: 480px; border: 1px solid #ccc; border-radius: 8px; background: #000; overflow: hidden; }
+.browser-frame iframe { display: block; width: 100%; height: 100%; border: 0; transform-origin: 0 0; }
+.browser-fit button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.login-account { border: 1px solid #e5e0d8; border-radius: 8px; padding: .4rem .9rem .8rem; margin: .6rem 0; }
+.login-account h3 { font-size: 1rem; margin: .4rem 0; }
+.login-output { white-space: pre-wrap; word-break: break-all; font-size: .85rem; max-height: 18rem; overflow: auto; background: #f7f5f1; padding: .5rem; border-radius: 6px; }
+.login-code strong { font-size: 1.5rem; letter-spacing: .1em; }
+.login-input, .login-sso { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; }
+.login-profile { display: flex; flex-direction: column; gap: .8rem; max-width: 28rem; margin: .6rem 0; }
+.login-profile .field { display: flex; flex-direction: column; gap: .25rem; }
+.login-profile label { font-weight: 600; }
+.login-profile input, .login-profile select { width: 100%; box-sizing: border-box; }
+.login-profile .hint { margin: 0; font-size: .85rem; }
+.login-profile button { align-self: flex-start; }

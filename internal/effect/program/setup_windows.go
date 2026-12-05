@@ -15,7 +15,7 @@ func PowerShell() (Program, error) {
 	if err != nil {
 		return Program{}, fmt.Errorf("Windowsのシステムディレクトリーを取得できませんでした: %w", err)
 	}
-	return Program{filepath.Join(system, "WindowsPowerShell", "v1.0", "powershell.exe")}, nil
+	return Program{name: filepath.Join(system, "WindowsPowerShell", "v1.0", "powershell.exe")}, nil
 }
 
 // ShellOpen opens a web page in the default browser. The shell also opens

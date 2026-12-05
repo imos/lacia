@@ -55,6 +55,27 @@ func NewSource(repository, branch, directory string) (Source, error) {
 	return source, source.validate()
 }
 
+// SameRepository says whether next comes from the repository current was
+// taken from. A repository renamed within its owner keeps its ID, and GitHub
+// answers for the old name, so the new name is taken as the same source; a
+// move to another owner is not.
+func SameRepository(current, next *Snapshot) bool {
+	if current == nil || next == nil || current.RepositoryID != next.RepositoryID || current.Visibility != next.Visibility {
+		return false
+	}
+	if current.Source == next.Source {
+		return true
+	}
+	return current.Source.Branch == next.Source.Branch && current.Source.Directory == next.Source.Directory &&
+		sameOwner(current.Source.Repository, next.Source.Repository)
+}
+
+func sameOwner(a, b string) bool {
+	ownerA, _, okA := strings.Cut(a, "/")
+	ownerB, _, okB := strings.Cut(b, "/")
+	return okA && okB && ownerA == ownerB
+}
+
 func (s Source) validate() error {
 	owner, repo, ok := strings.Cut(s.Repository, "/")
 	if !ok || !validOwner(owner) || len(repo) > 100 || !namePattern.MatchString(repo) ||

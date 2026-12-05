@@ -1,0 +1,84 @@
+# Builds the images of the Kubernetes template (deploy/image/Dockerfile),
+# runtime and browser, for linux/amd64 and linux/arm64, and checks that the
+# template renders (docs/kubernetes.md).
+#
+# Every change to deploy/ builds them without pushing. Pushing to ghcr.io
+# happens only in a public repository: a push to main tags the images
+# :main, a version tag tags them with the version and :latest. The
+# development repository, being private, only builds.
+name: image
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths:
+      - deploy/**
+      - .github/workflows/image.yml
+  pull_request:
+    paths:
+      - deploy/**
+      - .github/workflows/image.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  template:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Render the template
+        run: |
+          for overlay in deploy/kubernetes/base deploy/kubernetes/docker-desktop; do
+            echo "== $overlay"
+            kubectl kustomize "$overlay" > /tmp/rendered.yaml
+            grep -E '^kind:' /tmp/rendered.yaml | sort | uniq -c
+          done
+      - name: Check the shell scripts
+        run: |
+          for f in deploy/kubernetes/base/*.sh; do sh -n "$f"; done
+          shellcheck deploy/kubernetes/base/*.sh
+
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        target: [runtime, browser]
+    env:
+      PUSH: ${{ !github.event.repository.private && github.event_name == 'push' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Log in to ghcr.io
+        if: env.PUSH == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Tags
+        id: tags
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER}/lacia-${{ matrix.target }}"
+          case "$GITHUB_REF" in
+            refs/tags/v*) tags="$image:${GITHUB_REF_NAME},$image:latest" ;;
+            *) tags="$image:main" ;;
+          esac
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: deploy/image
+          target: ${{ matrix.target }}
+          platforms: linux/amd64,linux/arm64
+          tags: ${{ steps.tags.outputs.tags }}
+          push: ${{ env.PUSH == 'true' }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha,scope=${{ matrix.target }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.target }}

@@ -14,7 +14,15 @@ import (
 
 // Program is one entry of list.go. Other packages make one only through the
 // constructors there, so every start names what the program is for.
-type Program struct{ name string }
+type Program struct {
+	name string
+	// conversation marks a program that lacia agents may start instead.
+	conversation bool
+}
+
+// AgentsSocketEnv names the Unix socket of lacia agents, which then starts
+// the conversations (CodexConversation, ClaudeCodeConversation).
+const AgentsSocketEnv = "LACIA_AGENTS_SOCKET"
 
 // Cmd lets other packages hold a running program without importing os/exec.
 type Cmd = exec.Cmd
@@ -24,6 +32,9 @@ func (p Program) Name() string { return p.name }
 // The caller sets the directory, the environment and the streams on the
 // returned command.
 func (p Program) Command(ctx context.Context, args ...string) *Cmd {
+	if relay := relayVia(p); relay != nil {
+		return exec.CommandContext(ctx, relay[0], append(append(relay[1:], p.name), args...)...)
+	}
 	return exec.CommandContext(ctx, p.name, args...)
 }
 

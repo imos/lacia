@@ -1,0 +1,12 @@
+# For kubectl port-forward service/lacia 18190:80. The server listens on
+# 127.0.0.1 in the Pod, which a port-forward reaches and other Pods do not.
+apiVersion: v1
+kind: Service
+metadata:
+  name: lacia
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080

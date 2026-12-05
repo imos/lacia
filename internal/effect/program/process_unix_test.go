@@ -17,7 +17,7 @@ import (
 func TestStopGroup(t *testing.T) {
 	childPID := filepath.Join(t.TempDir(), "child")
 	cmd := Sh().Command(context.Background(), "-c", `trap "" TERM; sleep 60 & echo $! > "$1"; wait`, "sh", childPID)
-	if err := StartDetached(cmd); err != nil {
+	if _, err := StartDetached(cmd); err != nil {
 		t.Fatal(err)
 	}
 	go cmd.Wait()

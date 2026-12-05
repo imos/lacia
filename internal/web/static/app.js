@@ -167,3 +167,38 @@ document.querySelectorAll("[data-chat-feed]").forEach(function (log) {
   toEnd();
   refresh();
 });
+
+// The screen of the browser on the page "ブラウザー". On a narrow screen such
+// as a phone's, the frame is laid out as wide as the box gets on a computer
+// and scaled down, so windows sized there show whole, and taps still land
+// where they look: the browser maps them into the frame. "等倍" lays it out
+// at the size of the box instead.
+document.querySelectorAll(".browser-frame").forEach(function (box) {
+  var desktopWidth = 1080, narrowBelow = 900;
+  var frame = box.querySelector("iframe");
+  var buttons = document.querySelectorAll("button[data-browser-fit]");
+  var mode = "fit";
+  try {
+    mode = localStorage.getItem("browser-fit") || mode;
+  } catch {}
+  function layOut() {
+    var width = box.clientWidth;
+    var scale = mode === "fit" && width < narrowBelow ? width / desktopWidth : 1;
+    frame.style.width = width / scale + "px";
+    frame.style.height = box.clientHeight / scale + "px";
+    frame.style.transform = scale < 1 ? "scale(" + scale + ")" : "";
+    buttons.forEach(function (button) {
+      button.setAttribute("aria-pressed", String(button.dataset.browserFit === mode));
+    });
+  }
+  buttons.forEach(function (button) {
+    button.addEventListener("click", function () {
+      mode = button.dataset.browserFit;
+      try {
+        localStorage.setItem("browser-fit", mode);
+      } catch {}
+      layOut();
+    });
+  });
+  new ResizeObserver(layOut).observe(box);
+});

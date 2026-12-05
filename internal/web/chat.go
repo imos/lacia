@@ -56,7 +56,7 @@ func (s *Server) say(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	text := r.FormValue("text")
-	owner, proceed := s.verifyWebOwner(w, r, text)
+	owner, proceed := s.verifyWebOwner(w, r)
 	if !proceed {
 		return
 	}

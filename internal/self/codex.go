@@ -157,7 +157,7 @@ func (n CodexNight) start(ctx context.Context) (*codexSession, error) {
 	}
 
 	ctx, cancel := context.WithCancel(ctx)
-	cmd := program.Codex(n.Executable).Command(ctx, codexArgs(work)...)
+	cmd := program.CodexConversation(n.Executable).Command(ctx, codexArgs(work)...)
 	cmd.Dir = filepath.Join(work, "cwd")
 	s := &codexSession{cmd: cmd, cancel: cancel, scratch: scratch, stderr: &bytes.Buffer{}}
 	cmd.Stderr = s.stderr

@@ -22,7 +22,9 @@ import (
 //     the settings (MakeLoginDir and the two after it);
 //   - the directory of the menu-bar app, where lacia agent keeps its state
 //     (OpenNotifierState);
-//   - the directory the owner names for lacia shims (OpenShimsDir).
+//   - the directory the owner names for lacia shims (OpenShimsDir);
+//   - the directory of the socket that lacia agents listens on, named by
+//     LACIA_AGENTS_SOCKET (PrepareAgentsSocket).
 
 // InstallLaunchAgent writes ~/Library/LaunchAgents/<label>.plist.
 func InstallLaunchAgent(label string, plist []byte) error {
@@ -192,6 +194,28 @@ func SocketDir(name string) (*Dir, error) {
 	return open(path, 0o700)
 }
 
+// PrepareAgentsSocket makes the directory of the socket at path, which only
+// the owner may enter, and removes a socket an earlier lacia agents left
+// there. The directory keeps out other users, so it must not be one that
+// others may enter: /tmp itself is refused.
+func PrepareAgentsSocket(path string) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		return err
+	}
+	if info.Mode().Perm()&0o077 != 0 {
+		return fmt.Errorf("%sは、ほかの利用者も入れるディレクトリーです。持ち主だけが入れるディレクトリーの中にソケットを置いてください", dir)
+	}
+	if info, err := os.Lstat(path); err == nil && info.Mode().Type() == os.ModeSocket {
+		return os.Remove(path)
+	}
+	return nil
+}
+
 // OpenNotifierState opens the directory the menu-bar app gives lacia agent
 // for its state, making it when missing; only the owner may read it.
 func OpenNotifierState(path string) (*Dir, error) {
@@ -234,6 +258,16 @@ func WriteLoginConfig(path string, data []byte) error {
 	}
 	defer d.Close()
 	return d.CreateNew(filepath.Base(path), data, 0o600)
+}
+
+// OpenLoginList opens the directory of the list of logins (logins.json),
+// which the owner may have placed outside ~/.lacia with LACIA_CONFIG_DIR,
+// making it when missing.
+func OpenLoginList(path string) (*Dir, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	return open(filepath.Dir(path), 0o700)
 }
 
 // LinkLoginGit makes path, in the home of a login the owner named, a

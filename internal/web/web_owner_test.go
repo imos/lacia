@@ -128,28 +128,3 @@ func TestLoopbackHTTPKeepsDirectWebRequests(t *testing.T) {
 		})
 	}
 }
-
-func TestALBObservationDoesNotAuthorizeAChat(t *testing.T) {
-	store, _ := setup(t)
-	queue, err := request.Open(testDir(t, t.TempDir()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := &Server{
-		Store: store, Requests: queue, Site: "https://work.example",
-		WebOwnerALBObserve: `{"region":"ap-northeast-1","client":"test-client","issuer":"https://issuer.example/","email":"owner@example.com","message_sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}`,
-	}
-	handler, err := s.Handler()
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := httptest.NewRequest("POST", s.Site+"/chat", strings.NewReader("id=chat-1234abcd&text=normal+chat&async=1"))
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	r.Header.Set("Origin", s.Site)
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, r)
-	got, queued := queue.Get("chat-1234abcd")
-	if rec.Code != 204 || !queued || got.WebOwner {
-		t.Fatalf("response = %d, queued = %t, owner = %t", rec.Code, queued, got.WebOwner)
-	}
-}

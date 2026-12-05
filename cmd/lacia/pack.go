@@ -12,11 +12,24 @@ import (
 
 	"github.com/imos/lacia-system/internal/effect/disk"
 	"github.com/imos/lacia-system/internal/effect/program"
+	"github.com/imos/lacia-system/internal/home"
 	"github.com/imos/lacia-system/internal/orgpack"
 	"github.com/imos/lacia-system/internal/task"
 )
 
 const orgPackRoutineFile = "areas/system/routines/" + orgpack.RoutineID + "/routine.local.md"
+
+// openPackStore opens the record of the pack with its lock in the state of
+// the machine (LACIA_HOME/state). The server and the commands take it from
+// there, not from the server's setting state, so that both always meet on
+// the same lock.
+func openPackStore(records *disk.Dir) (orgpack.Store, func(), error) {
+	locks, err := disk.OpenTools(home.State(os.Getenv))
+	if err != nil {
+		return orgpack.Store{}, nil, fmt.Errorf("組織パックのロックを置く状態のディレクトリーを開けませんでした: %w", err)
+	}
+	return orgpack.NewStore(records, locks), func() { locks.Close() }, nil
+}
 
 func runPack(args []string) error {
 	if len(args) == 0 {
@@ -69,7 +82,11 @@ func runPack(args []string) error {
 		return err
 	}
 	defer records.Close()
-	store := orgpack.NewStore(records)
+	store, closeStore, err := openPackStore(records)
+	if err != nil {
+		return err
+	}
+	defer closeStore()
 	fetch := orgpack.Fetcher{}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
@@ -203,7 +220,7 @@ func addPack(ctx context.Context, records *disk.Dir, store orgpack.Store, candid
 		return err
 	}
 	if state.Current != nil {
-		if state.Area == area && state.Current.Source == candidate.Source && state.Current.RepositoryID == candidate.RepositoryID && state.Current.Visibility == candidate.Visibility {
+		if state.Area == area && orgpack.SameRepository(state.Current, candidate) {
 			return nil
 		}
 		return errors.New("別のパックか領域が登録されています。登録済みの設定を保ちます")
@@ -228,7 +245,7 @@ func addPack(ctx context.Context, records *disk.Dir, store orgpack.Store, candid
 }
 
 func samePackRepository(current, candidate *orgpack.Snapshot) error {
-	if current.Source != candidate.Source || current.RepositoryID != candidate.RepositoryID || current.Visibility != candidate.Visibility {
+	if !orgpack.SameRepository(current, candidate) {
 		return errors.New("配布元の設定か公開範囲が変わりました。取り込まず、配布元と記録の設定を確かめます")
 	}
 	return nil

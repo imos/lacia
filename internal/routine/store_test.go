@@ -309,3 +309,16 @@ func TestRenamedRoutineKeepsReceiptsAndSequence(t *testing.T) {
 		t.Fatalf("history after the move: %+v, %v", snapshot.History, err)
 	}
 }
+
+// Stores of one process meet on one mutex for the same records, however
+// the path is spelled, since a directory shared from a Mac into Docker
+// Desktop keeps no flock between them.
+func TestStoresOfOneProcessShareALock(t *testing.T) {
+	root := t.TempDir()
+	if processLock(root) != processLock(filepath.Join(root, ".", "")+string(filepath.Separator)) {
+		t.Fatal("two spellings of the records got two locks")
+	}
+	if processLock(root) == processLock(t.TempDir()) {
+		t.Fatal("two records share one lock")
+	}
+}

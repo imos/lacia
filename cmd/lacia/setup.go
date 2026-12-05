@@ -135,7 +135,11 @@ func runSetup(args []string) (result error) {
 			if err != nil {
 				return err
 			}
-			err = addPack(ctx, records, orgpack.NewStore(records), pack, o.packArea, false)
+			store, closeStore, err := openPackStore(records)
+			if err == nil {
+				err = addPack(ctx, records, store, pack, o.packArea, false)
+				closeStore()
+			}
 			records.Close()
 			if err != nil {
 				return err

@@ -16,7 +16,7 @@ import (
 const calendarClientFormLimit = 32 << 10
 
 func (s *Server) requireCalendarUpdateOwner(w http.ResponseWriter, r *http.Request) bool {
-	owner, proceed := s.verifyWebOwner(w, r, "")
+	owner, proceed := s.verifyWebOwner(w, r)
 	if proceed && !owner {
 		s.fail(w, http.StatusForbidden, "クライアントの更新には、持ち主として確認できる接続が必要です。")
 	}

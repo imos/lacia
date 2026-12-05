@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/imos/lacia-system/internal/rules"
 	"github.com/imos/lacia-system/internal/task"
@@ -48,6 +49,22 @@ func runRules(args []string) error {
 		return nil
 	}
 	text, err := rules.Load(root, args[0], owner)
+	if args[0] == "browser" {
+		// The browser of this environment comes from its settings, so
+		// that the rules need not name the environment.
+		if settings, settingsErr := loadServeConfig(nil); settingsErr == nil {
+			if note := nearbyBrowserNote(settings, owner); note != "" {
+				if err != nil {
+					text, err = "", nil
+				}
+				text = strings.TrimRight(text, "\n")
+				if text != "" {
+					text += "\n\n"
+				}
+				text += note
+			}
+		}
+	}
 	if err != nil {
 		return err
 	}

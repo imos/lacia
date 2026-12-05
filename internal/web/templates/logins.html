@@ -1,0 +1,90 @@
+{{define "content"}}
+<section class="wide logins"{{if .Data.Running}} data-running{{end}}>
+<h1>ログイン</h1>
+<p class="hint">この端末でわたしが使う道具のログインを、ここから進められます。ログインを始めると、開くページと1回限りのコードが出ます。手元のブラウザーでそのページを開いて、コードを入力してください。</p>
+{{if .Data.Flash}}<p class="notice">{{.Data.Flash}}</p>{{end}}
+{{range .Data.Groups}}
+<h2>{{.Name}}</h2>
+{{range .Accounts}}
+<div class="login-account">
+<h3>{{.Title}}：{{if .Missing}}使えません{{else if .Problem}}状態を確かめられませんでした{{else if .SignedIn}}ログインしています{{else}}ログインしていません{{end}}</h3>
+{{if .Missing}}<p class="hint">{{.Missing}}</p>{{else}}
+{{if .Problem}}<p class="hint">{{.Problem}}</p>{{end}}
+{{with .Job}}
+{{if .Code}}<p class="login-code">コード：<strong>{{.Code}}</strong></p>{{end}}
+<pre class="login-output">{{range .Lines}}{{range .}}{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{end}}
+{{end}}</pre>
+{{if .Done}}<p class="{{if .Failed}}notice{{else}}hint{{end}}">{{.Note}}</p>{{end}}
+{{end}}
+{{if and .Job .Job.Running}}
+{{if .Link}}<p><a href="{{.Link}}" target="_blank" rel="noopener noreferrer">{{.Link}}</a>を開いて、上のコードを入力してください。</p>{{end}}
+<form method="post" action="/logins/{{.ID}}/input" class="login-input">
+<label>画面に出たコードや答えを送る <input type="text" name="line" autocomplete="off"></label>
+<button type="submit">送る</button>
+</form>
+<form method="post" action="/logins/{{.ID}}/stop"><button type="submit">止める</button></form>
+{{else}}
+<form method="post" action="/logins/{{.ID}}/start"><button type="submit">{{if .SignedIn}}ログインし直す{{else}}ログインする{{end}}</button></form>
+{{end}}
+{{end}}
+{{if .Removable}}
+<details class="login-remove"><summary>このプロファイルを外す</summary>
+<form method="post" action="/logins/{{.ID}}/remove" class="login-input">
+<p class="hint">logins.jsonから外します。書き換える前の控えを、同じ場所に残します。ログインの情報は、下の印を付けたときだけ、ログアウトして消します。</p>
+<label><input type="checkbox" name="logout" value="1"> ログアウトしてから外す</label>
+<label>確かめのため、名前（{{.ID}}）を入力 <input type="text" name="confirm" autocomplete="off"></label>
+<button type="submit">外す</button>
+</form>
+</details>
+{{end}}
+</div>
+{{end}}
+{{end}}
+{{if .Data.Profiles}}
+<h2>プロファイルを足す</h2>
+<p class="hint">CodexやClaude Codeのログインを、もう1つ足します。プロファイルごとに、ログインの情報を別の場所（~/.ID）に置きます。足すと、そのままログインを始めます。</p>
+<form method="post" action="/logins/profiles" class="login-profile">
+<div class="field">
+<label for="profile-kind">種類</label>
+<select id="profile-kind" name="kind"><option value="codex" selected>Codex</option><option value="claude">Claude Code</option></select>
+</div>
+<div class="field">
+<label for="profile-id">ID</label>
+<input type="text" id="profile-id" name="id" value="codex" required autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="profile-id-hint">
+<p class="hint" id="profile-id-hint">codex-teamのように、種類のあとに「-」と名前を足します（英小文字、数字、-、_）。課金は、IDにapi、key、enterpriseのような言葉があれば従量課金、なければ定額と見ます。</p>
+</div>
+<button type="submit">足してログインする</button>
+</form>
+{{end}}
+{{with .Data.SSO}}
+<h2>会社のアカウント</h2>
+<p class="hint">わたしが使うブラウザーで、会社のアカウント（Microsoft）にログインします。2つの方法から選べます。</p>
+{{if .Started}}
+<div class="login-account">
+<p class="{{if .Failed}}notice{{else}}hint{{end}}">{{.Message}}</p>
+{{if .Number}}<p class="login-code">番号：<strong>{{.Number}}</strong></p>{{end}}
+{{if .NeedCode}}
+<form method="post" action="/logins/sso/code" class="login-input">
+<label>確認のコード <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code"></label>
+<button type="submit">送る</button>
+</form>
+{{end}}
+{{if and .Handoff $.Data.Screen}}<p><a href="/browser">「ブラウザー」のページを開く</a></p>{{end}}
+</div>
+{{end}}
+{{if not .Running}}
+<h3>Webの画面でログインする</h3>
+<p class="hint">パスワードは、ログインの画面（login.microsoftonline.com）に入力するためだけに使い、保存しません。多要素認証で番号やコードが出たら、このページに出します。</p>
+<form method="post" action="/logins/sso/start" class="login-sso">
+<label>メールアドレス <input type="email" name="email" value="{{.Email}}" autocomplete="username" required></label>
+<label>パスワード <input type="password" name="password" autocomplete="current-password" required></label>
+<button type="submit">ログインする</button>
+</form>
+<h3>ブラウザーの画面で自分でログインする</h3>
+<p class="hint">ログインの画面を、わたしが使うブラウザーの新しいタブで開きます。入力は、「ブラウザー」のページの画面でご自分で行います。</p>
+<form method="post" action="/logins/sso/screen"><button type="submit">ブラウザーの画面で開く</button></form>
+{{end}}
+{{end}}
+</section>
+<script src="/static/logins.js" defer></script>
+{{end}}

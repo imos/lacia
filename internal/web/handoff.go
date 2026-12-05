@@ -23,13 +23,34 @@ const handoffPrefix = "handoff-"
 // trusted reports whether the request may use the regular pages and APIs.
 // With Site set, it accepts loopback clients and requests addressed to
 // that host. Without Site, DoorOnly limits regular access to loopback.
-// This route check does not authenticate clients. An exposed deployment
-// needs access control in front of the server.
+// The host is written by the caller, so with web-owner-alb a request
+// addressed to the site must also carry the ALB's signature: another Pod
+// in the cluster can name the site, but cannot sign as the ALB. Without
+// web-owner-alb this route check does not authenticate clients, and an
+// exposed deployment needs access control in front of the server.
 func (s *Server) trusted(r *http.Request) bool {
 	if s.Site == "" && !s.DoorOnly {
 		return true
 	}
-	return loopbackPeer(r) || s.Site != "" && s.throughSite(r)
+	if loopbackPeer(r) {
+		return true
+	}
+	return s.Site != "" && s.throughSite(r) && s.signedBySite(r)
+}
+
+// signedBySite checks the ALB's signature on a request addressed to the
+// site. It fails closed: when the ALB's public key cannot be fetched, the
+// request is refused rather than let through on its host alone.
+func (s *Server) signedBySite(r *http.Request) bool {
+	g := s.ownerWebGate
+	if g == nil || g.alb == nil {
+		return true
+	}
+	ok, failure := g.alb.Signed(r)
+	if !ok {
+		slog.Warn("request to the site without a valid ALB signature", "method", r.Method, "path", r.URL.Path, "failure", string(failure))
+	}
+	return ok
 }
 
 func loopbackPeer(r *http.Request) bool {

@@ -1,0 +1,27 @@
+# The template of lacia on Kubernetes (docs/kubernetes.md): one Pod with
+# the server and the browser screen, its volumes, and a Service inside the
+# cluster. An overlay names the namespace, the place of the records and the
+# version of the images; deploy/kubernetes/docker-desktop is one.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+labels:
+  - pairs:
+      app.kubernetes.io/name: lacia
+    includeSelectors: true
+resources:
+  - deployment.yaml
+  - volumes.yaml
+  - service.yaml
+configMapGenerator:
+  - name: lacia
+    files:
+      - run.sh
+      - browser.sh
+      - lacia.conf
+images:
+  - name: lacia-runtime
+    newName: ghcr.io/imos/lacia-runtime
+    newTag: main
+  - name: lacia-browser
+    newName: ghcr.io/imos/lacia-browser
+    newTag: main

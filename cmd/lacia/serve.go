@@ -136,6 +136,7 @@ func runServe(args []string) error {
 		}
 	}
 	s.followCalendarSnapshot()
+	s.startTools()
 	s.server.Machine = machineWatch(c)
 	s.startGitSync()
 	go s.followRecords()

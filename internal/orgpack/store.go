@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"maps"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -45,12 +46,37 @@ type storedState struct {
 	Previous      *storedSnapshot `json:"previous,omitempty"`
 }
 
+// legacyLock is where versions before 2026-12 kept the lock, inside the
+// records. Records on a directory shared from a Mac into Docker Desktop do
+// not keep flock, so the lock moved to the state of the machine.
+const legacyLock = "local/organization-pack.lock"
+
 type Store struct {
 	records *disk.Dir
+	locks   *disk.Dir
 }
 
-func NewStore(records *disk.Dir) Store {
-	return Store{records}
+// NewStore reads and changes the record of the pack. Changes take a lock in
+// locks, the state directory that the server and the commands on the
+// machine share (LACIA_HOME/state). A store that only loads may pass nil.
+func NewStore(records, locks *disk.Dir) Store {
+	return Store{records, locks}
+}
+
+// LockName is the lock of the records in the state directory. It is named
+// after the records, so that two records on one machine do not wait on
+// each other.
+func LockName(records string) string {
+	path, err := filepath.Abs(records)
+	if err == nil {
+		if real, err := filepath.EvalSymlinks(path); err == nil {
+			path = real
+		}
+	} else {
+		path = records
+	}
+	sum := sha256.Sum256([]byte(filepath.Clean(path)))
+	return fmt.Sprintf("locks/organization-pack-%x.lock", sum[:8])
 }
 
 func (s Store) Load() (State, error) {
@@ -157,8 +183,7 @@ func (s Store) Apply(next *Snapshot, opts ApplyOptions) (State, error) {
 			if current.Current.Commit != opts.ExpectedBase || current.Area != opts.Area || current.DestinationID != opts.DestinationID {
 				return ErrPackChanged
 			}
-			if current.Current.Source != next.Source || current.Current.RepositoryID != next.RepositoryID ||
-				current.Current.Visibility != next.Visibility {
+			if !SameRepository(current.Current, next) {
 				return errors.New("組織パックの取得元または公開範囲が変わりました")
 			}
 			if current.Current.Commit == next.Commit {
@@ -180,7 +205,7 @@ func (s Store) Apply(next *Snapshot, opts ApplyOptions) (State, error) {
 func CanAutoApply(current State, next *Snapshot, fastForward bool) bool {
 	base := current.Current
 	return current.Auto && fastForward && base != nil && next != nil && base.Commit != next.Commit &&
-		base.Source == next.Source && base.RepositoryID == next.RepositoryID && base.Visibility == next.Visibility &&
+		SameRepository(base, next) &&
 		base.Manifest == next.Manifest
 }
 
@@ -213,7 +238,10 @@ func (s Store) Rollback() (State, error) {
 }
 
 func (s Store) change(apply func(*storedState) error) (State, error) {
-	lock, err := s.records.OpenLock("local/organization-pack.lock", 0o600)
+	if s.locks == nil {
+		return State{}, errors.New("組織パックの記録を守るロックの置き場所がありません")
+	}
+	lock, err := s.locks.OpenLock(LockName(s.records.Path()), 0o600)
 	if err != nil {
 		return State{}, err
 	}
@@ -222,6 +250,7 @@ func (s Store) change(apply func(*storedState) error) (State, error) {
 		return State{}, err
 	}
 	defer disk.UnlockFile(lock)
+	defer s.lockLegacy()()
 	data, err := s.read()
 	if err != nil {
 		return State{}, err
@@ -241,6 +270,28 @@ func (s Store) change(apply func(*storedState) error) (State, error) {
 		return State{}, err
 	}
 	return state, nil
+}
+
+// lockLegacy also takes the lock that older versions take in the records,
+// when one is there, so that a command of the old version still waits
+// while the binary is being replaced. A new install makes no such file.
+// The lock is taken after the new one, in the order that every version
+// keeps, and a failure to take it is ignored: it guards nothing that the
+// new lock does not, and a directory shared from a Mac may refuse it.
+func (s Store) lockLegacy() func() {
+	info, err := s.records.Lstat(legacyLock)
+	if err != nil || !info.Mode().IsRegular() {
+		return func() {}
+	}
+	lock, err := s.records.OpenLock(legacyLock, 0o600)
+	if err != nil {
+		return func() {}
+	}
+	if disk.LockFile(lock, true) != nil {
+		lock.Close()
+		return func() {}
+	}
+	return func() { disk.UnlockFile(lock); lock.Close() }
 }
 
 func ChangedFiles(current, candidate *Snapshot) []string {

@@ -151,7 +151,9 @@ func (s *Server) section(key, title, hint string, tasks []task.Task, list taskLi
 		if len(block.Rows) == 0 {
 			continue
 		}
-		sortByStatusSince(block.Rows)
+		if key != "review" {
+			sortByStatusSince(block.Rows)
+		}
 		sec.Blocks = append(sec.Blocks, block)
 	}
 	return sec

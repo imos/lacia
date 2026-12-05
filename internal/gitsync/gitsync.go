@@ -19,12 +19,23 @@ import (
 	"sync"
 	"time"
 
+	"github.com/imos/lacia-system/internal/effect/disk"
 	"github.com/imos/lacia-system/internal/effect/program"
+)
+
+// staleLock is how old .git/index.lock must be to count as left behind by a
+// Git that was killed: every Git command here ends within the two minutes
+// of a look. stuckAfter is how long a look may run before Stuck reports it;
+// past its timeout, only a Git that cannot be killed keeps it going.
+const (
+	staleLock  = 10 * time.Minute
+	stuckAfter = 10 * time.Minute
 )
 
 // Syncer commits and pushes whatever changed in Dir.
 type Syncer struct {
 	Dir      string
+	Root     *disk.Dir     // Dir opened, to clear a stale index.lock; nil leaves it
 	Interval time.Duration // how often to look for changes made outside the server
 	Settle   time.Duration // how long to wait after Kick, to batch quick edits
 	Prepare  func() error  // runs before each look, e.g. to regenerate TODO.md
@@ -39,9 +50,10 @@ type Syncer struct {
 	budget map[string]*budget // per task ID; "" stands for files outside tasks
 	held   bool               // the last look left changes for a later commit
 
-	kick chan struct{}
-	mu   sync.Mutex
-	err  string
+	kick    chan struct{}
+	mu      sync.Mutex
+	err     string
+	looking time.Time // when the running look began; zero between looks
 }
 
 // Kick asks for a save soon. It never blocks.
@@ -57,6 +69,23 @@ func (s *Syncer) Notice() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.err
+}
+
+// Stuck describes a look that has run far past its timeout, or is empty.
+func (s *Syncer) Stuck() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.looking.IsZero() || s.now().Sub(s.looking) < stuckAfter {
+		return ""
+	}
+	return "Gitへの保存が、" + s.looking.Format("15:04") + "に始めてから終わっていません。"
+}
+
+func (s *Syncer) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
 }
 
 // PublishedRevision reads the remote-tracking ref updated by Git after a
@@ -106,9 +135,13 @@ func (s *Syncer) Run(ctx context.Context) {
 }
 
 func (s *Syncer) once(ctx context.Context, force bool) {
+	s.mu.Lock()
+	s.looking = s.now()
+	s.mu.Unlock()
 	err := s.sync(ctx, force)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.looking = time.Time{}
 	if err != nil {
 		slog.Error("git sync", "error", err)
 		s.err = "Gitへの保存に失敗しています。画面の内容は最新ですが、まだバックアップされていません。（" + err.Error() + "）"
@@ -138,10 +171,7 @@ func (s *Syncer) spend(ids []string) bool {
 	if refill <= 0 {
 		refill = 5 * time.Minute
 	}
-	now := time.Now()
-	if s.Now != nil {
-		now = s.Now()
-	}
+	now := s.now()
 	if s.budget == nil {
 		s.budget = map[string]*budget{}
 	}
@@ -188,6 +218,7 @@ func (s *Syncer) sync(ctx context.Context, force bool) error {
 			return fmt.Errorf("保存の準備ができませんでした: %w", err)
 		}
 	}
+	s.clearStaleLock()
 	status, err := s.git(ctx, "status", "--porcelain", "--untracked-files=all")
 	if err != nil {
 		return err
@@ -225,6 +256,23 @@ func (s *Syncer) sync(ctx context.Context, force bool) error {
 	}
 	_, err = s.git(ctx, "push", "--quiet")
 	return err
+}
+
+// clearStaleLock removes an index.lock that a killed Git left behind, which
+// would otherwise stop every save until someone deletes it by hand.
+func (s *Syncer) clearStaleLock() {
+	if s.Root == nil {
+		return
+	}
+	info, err := s.Root.Lstat(".git/index.lock")
+	if err != nil || s.now().Sub(info.ModTime()) < staleLock {
+		return
+	}
+	if err := s.Root.RemoveFile(".git/index.lock"); err != nil {
+		slog.Error("git sync: stale index.lock", "error", err)
+		return
+	}
+	slog.Warn("git sync: removed a stale index.lock", "modified", info.ModTime())
 }
 
 // changed lists the tasks with pending changes, and "" when a file outside

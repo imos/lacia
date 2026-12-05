@@ -51,12 +51,11 @@ type Server struct {
 	// callers and requests for that host can reach the pages and APIs.
 	Site string
 	// WebOwnerAuth verifies the owner through the site's existing HTTPS login.
-	WebOwnerAuth                    bool
-	WebOwnerALB, WebOwnerALBObserve string
-	RecordALBObservation            func([]byte) error
-	ListenAddr                      string
-	loopbackOwner                   bool
-	ownerWebGate                    *ownerWebGate
+	WebOwnerAuth  bool
+	WebOwnerALB   string
+	ListenAddr    string
+	loopbackOwner bool
+	ownerWebGate  *ownerWebGate
 	// DoorOnly limits non-loopback callers to the peer endpoints even
 	// without Site. Profiles with pages disabled use this setting.
 	DoorOnly bool
@@ -114,6 +113,16 @@ type Server struct {
 	waitMu             sync.Mutex
 	// Notice returns a problem to show on every page, such as a failed push.
 	Notice func() string
+	// BrowserScreen passes /browser/screen/ on to the screen of a browser on
+	// this machine. Nil leaves the page "ブラウザー" out. BrowserScreenStart
+	// is the page of the screen shown there; empty means /browser/screen/.
+	BrowserScreen      http.Handler
+	BrowserScreenStart string
+	// Logins is the page where the owner signs the tools in. Nil hides it.
+	Logins *Logins
+	// Stuck returns work inside the server that has stopped moving; /healthz
+	// then fails, so that what watches the server can start it again.
+	Stuck func() string
 	// Machine returns what to fix on the machine the server runs on, for
 	// the home page. Nil shows nothing.
 	Machine func() []MachineIssue
@@ -152,6 +161,8 @@ type page struct {
 	Notice   string
 	HasChat  bool // requests are taken here
 	HasSelf  bool // the page of her own view is set up
+	Browser  bool // the screen of a browser can be opened
+	Logins   bool // the page of the logins is there
 	Tasks    bool // the repository keeps tasks; without them, their links go
 	Problems []task.Problem
 	Data     any
@@ -165,7 +176,7 @@ func (s *Server) routineActions() bool {
 }
 
 func (s *Server) render(w http.ResponseWriter, status int, name, title string, data any) {
-	p := page{Title: title, Version: s.Version, HasChat: s.Requests != nil, HasSelf: s.Self != nil, Tasks: s.Store.KeepsTasks(), Problems: s.Store.Problems(), Data: data}
+	p := page{Title: title, Version: s.Version, HasChat: s.Requests != nil, HasSelf: s.Self != nil, Browser: s.BrowserScreen != nil, Logins: s.Logins != nil, Tasks: s.Store.KeepsTasks(), Problems: s.Store.Problems(), Data: data}
 	if s.Notice != nil {
 		p.Notice = s.Notice()
 	}

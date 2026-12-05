@@ -38,10 +38,18 @@ func StartManaged(cmd *Cmd) (func() error, error) {
 }
 
 // StartDetached starts a child in a session of its own, so that it outlives
-// this process and StopGroup can end it with everything it started.
-func StartDetached(cmd *Cmd) error {
+// this process and StopConversation can end it with everything it started,
+// and gives its pid. A conversation that lacia agents starts has a pid
+// there, which only StopConversation may use.
+func StartDetached(cmd *Cmd) (int, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	return cmd.Start()
+	if relayed(cmd) {
+		return startDetachedVia(cmd)
+	}
+	if err := cmd.Start(); err != nil {
+		return 0, err
+	}
+	return cmd.Process.Pid, nil
 }
 
 // StopGroup asks the process group that pid leads to end, and kills the

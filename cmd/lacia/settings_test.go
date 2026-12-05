@@ -107,7 +107,7 @@ func TestSettingsTable(t *testing.T) {
 func homeEnv(t *testing.T) (dir, root string) {
 	dir = t.TempDir()
 	setHome(t, dir)
-	for _, name := range []string{"LACIA_HOME", "LACIA_TASKS", "LACIA_CONFIG_DIR", "XDG_CONFIG_HOME"} {
+	for _, name := range []string{"LACIA_HOME", "LACIA_TASKS", "LACIA_CONFIG_DIR", "XDG_CONFIG_HOME", "LACIA_CONFIG", "LACIA_PROFILE"} {
 		t.Setenv(name, "")
 	}
 	root = filepath.Join(dir, "records")

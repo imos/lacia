@@ -1,0 +1,8 @@
+{{define "content"}}
+<section class="wide browser-screen">
+<h1>ブラウザー</h1>
+<p class="hint">わたしが使うブラウザーの画面です。ログインが要るサイトは、ここで開いてログインしてください。ログインの状態は残り、わたしもそのサイトを使えるようになります。スマホのように幅の狭い画面では、パソコンの画面の幅で表示して、全体が収まるように縮めます。「等倍」にすると、縮めずにこの枠の大きさで表示します。画面が小さいときは、<a href="{{.Data}}" target="_blank" rel="noopener">別のタブで開けます</a>。</p>
+<p class="browser-fit" role="group" aria-label="画面の大きさ"><button type="button" data-browser-fit="fit" aria-pressed="true">画面に合わせる</button> <button type="button" data-browser-fit="actual" aria-pressed="false">等倍</button></p>
+<div class="browser-frame"><iframe src="{{.Data}}" title="ブラウザーの画面" allow="clipboard-read; clipboard-write; fullscreen"></iframe></div>
+</section>
+{{end}}

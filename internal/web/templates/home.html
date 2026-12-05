@@ -4,6 +4,7 @@
   <div class="task-ref">{{if .ID}}<a class="id" href="{{if .URL}}{{.URL}}{{else}}{{taskURL .ID}}{{end}}">{{.ID}}</a>{{template "task-list-age" .}}{{end}}</div>
   <div class="task-list-body">
   <a class="title" href="{{if .URL}}{{.URL}}{{else}}{{taskURL .ID}}{{end}}">{{.Title}}</a>
+  {{if and (eq .ListStatus "review") .Area}}<span class="tag">{{areaLabel .Area}}</span>{{end}}
   {{if .ReadyReviewPending}}<span class="tag">見直しています</span>{{end}}
   {{if .Routine}}<span class="tag">定期タスク</span>{{end}}
   {{if .RoutineExecution}}<span class="tag">{{.RoutineExecution}}</span>{{end}}

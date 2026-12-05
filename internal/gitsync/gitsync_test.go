@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/imos/lacia-system/internal/effect/disk"
 )
 
 func run(t *testing.T, dir string, args ...string) string {
@@ -228,5 +230,46 @@ func TestRepeatedWritesToOneTaskAreGathered(t *testing.T) {
 	}
 	if got := commits(); got != 9 {
 		t.Fatalf("after a quiet hour: %d commits, want 9", got)
+	}
+}
+
+func TestStaleIndexLockIsCleared(t *testing.T) {
+	work := t.TempDir()
+	run(t, work, "init", "--quiet")
+	root, err := disk.OpenRecords(work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	lock := filepath.Join(work, ".git", "index.lock")
+	now := time.Now()
+	s := &Syncer{Dir: work, Root: root, Now: func() time.Time { return now }}
+
+	os.WriteFile(lock, nil, 0o644)
+	s.clearStaleLock()
+	if _, err := os.Stat(lock); err != nil {
+		t.Fatalf("a fresh lock was removed: %v", err)
+	}
+	now = now.Add(staleLock + time.Minute)
+	s.clearStaleLock()
+	if _, err := os.Stat(lock); !os.IsNotExist(err) {
+		t.Fatalf("a stale lock stayed: %v", err)
+	}
+}
+
+func TestStuckReportsALookThatDoesNotEnd(t *testing.T) {
+	now := time.Date(2026, 12, 4, 3, 0, 0, 0, time.Local)
+	s := &Syncer{Now: func() time.Time { return now }}
+	if got := s.Stuck(); got != "" {
+		t.Fatalf("idle syncer is stuck: %q", got)
+	}
+	s.looking = now
+	now = now.Add(stuckAfter - time.Second)
+	if got := s.Stuck(); got != "" {
+		t.Fatalf("a look within its time is stuck: %q", got)
+	}
+	now = now.Add(2 * time.Second)
+	if got := s.Stuck(); !strings.Contains(got, "03:00") {
+		t.Fatalf("Stuck = %q, want the start time", got)
 	}
 }

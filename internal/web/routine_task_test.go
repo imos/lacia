@@ -304,6 +304,84 @@ func TestRoutineTaskInReviewSharesTheRoutinesRowInTheActionList(t *testing.T) {
 	}
 }
 
+func TestHomeReviewMixesTasksAndRoutinesByAge(t *testing.T) {
+	s, h := setupAreaRoutine(t)
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, task.JST)
+	s.Now = func() time.Time { return now }
+	setReviewTime := func(item task.Task, at time.Time) {
+		t.Helper()
+		dir := filepath.Join(s.Store.Root(), item.Dir)
+		if err := os.Remove(filepath.Join(dir, task.HistoryFile)); err != nil {
+			t.Fatal(err)
+		}
+		if !at.IsZero() {
+			if err := task.AppendEvent(testDir(t, dir), task.HistoryFile, at, task.Event{Type: task.EventStatus, From: "todo", To: "review"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	var taskLinks []string
+	for _, at := range []time.Time{now.Add(-5 * time.Hour), now.Add(-time.Hour), now.Add(-2 * time.Hour), now.Add(-150 * time.Minute), {}} {
+		item, err := s.Store.Create(task.NewTask{Area: "work", Title: "通常タスク", Status: task.Review})
+		if err != nil {
+			t.Fatal(err)
+		}
+		setReviewTime(item, at)
+		taskLinks = append(taskLinks, `class="id" href="/tasks/`+item.ID+`"`)
+	}
+	dir := filepath.Join(s.Store.Root(), "areas", "system", "routines", "S0002")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, task.RoutineLocalFile), []byte("---\nid: S0002\ndaily: 11:30\n---\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"S0002", "S1011"} {
+		if _, err := s.Store.WriteDoc(id, task.TaskFile, routineTaskBody, "test"); err != nil {
+			t.Fatal(err)
+		}
+		item, _, err := s.Store.SetStatus(id, task.Review, "test", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := time.Time{}
+		if id == "S0002" {
+			at = now.Add(-2 * time.Hour)
+		}
+		setReviewTime(item, at)
+	}
+
+	s.Routines.Now = func() time.Time { return now.Add(-3 * time.Hour) }
+	acceptRoutine(t, s, "S0002", "受付")
+	const system = `class="id" href="/routines/S0002"`
+	const work = `class="id" href="/routines/S1011"`
+	for _, actions := range []bool{false, true} {
+		s.RoutineActions = actions
+		code, body, _ := get(t, h, "/")
+		_, review, ok := strings.Cut(body, `id="home-review"`)
+		review, _, _ = strings.Cut(review, "</section>")
+		if code != http.StatusOK || !ok {
+			t.Fatalf("review page (%d): %s", code, body)
+		}
+		first, second := taskLinks[3], system
+		if actions {
+			first, second = system, taskLinks[3]
+		}
+		order := sectionOrder(t, review, taskLinks[1], taskLinks[2], first, second, taskLinks[0], taskLinks[4], work)
+		if !ascending(order) {
+			t.Fatalf("review order (routine actions %v) = %v", actions, order)
+		}
+		for _, want := range []string{`<span class="count">7</span>`, `<span class="tag">システム</span>`, `<a href="/routines/S0002#task">タスクを開く</a>`} {
+			if !strings.Contains(review, want) {
+				t.Errorf("review lacks %q", want)
+			}
+		}
+		if got := strings.Contains(review, `href="/routines/S0002/receipts/1"`); got == actions {
+			t.Errorf("receipt link present = %v with routine actions %v", got, actions)
+		}
+	}
+}
+
 func TestHomeRoutineReviewAge(t *testing.T) {
 	s, h := setupAreaRoutine(t)
 	now := time.Date(2026, 11, 30, 12, 0, 0, 0, task.JST)

@@ -99,14 +99,20 @@ func ListPath(getenv func(string) string) string {
 // LoadList reads the list. A machine without the file has no logins to
 // choose from, which is not an error.
 func LoadList(path string) (*List, error) {
-	list := &List{}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return list, nil
+		return &List{}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	return parseList(path, data)
+}
+
+// parseList reads and checks the contents of the list; path names it in
+// what is told of a problem.
+func parseList(path string, data []byte) (*List, error) {
+	list := &List{}
 	if err := json.Unmarshal(data, list); err != nil {
 		return nil, fmt.Errorf("%sを読めません: %w", path, err)
 	}

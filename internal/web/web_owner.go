@@ -1,8 +1,6 @@
 package web
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -18,13 +16,12 @@ import (
 // ownerWebGate verifies the identity attached by the site where the browser
 // signed in. The cookie fallback expects an owner-only site.
 type ownerWebGate struct {
-	probe       url.URL
-	client      *http.Client
-	alb         *ALBOwner
-	observation *albOwnerObservation
+	probe  url.URL
+	client *http.Client
+	alb    *ALBOwner
 }
 
-func newOwnerWebGate(site, alb, observe string) (*ownerWebGate, error) {
+func newOwnerWebGate(site, alb string) (*ownerWebGate, error) {
 	u, err := url.Parse(site)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
 		(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
@@ -32,20 +29,12 @@ func newOwnerWebGate(site, alb, observe string) (*ownerWebGate, error) {
 	}
 	u.Path = "/chat"
 	gate := &ownerWebGate{probe: *u, client: network.SameSite(4 * time.Second)}
-	switch {
-	case alb != "" && observe != "":
-		return nil, errors.New("Webの署名者を調べるときは、通常の署名者設定を外してください")
-	case alb != "":
+	if alb != "" {
 		var config ALBOwnerConfig
 		if err := json.Unmarshal([]byte(alb), &config); err != nil {
 			return nil, errors.New("web-owner-albに署名者、クライアントID、発行元、本人のメールアドレスを指定してください")
 		}
 		gate.alb, err = NewALBOwner(config)
-		if err != nil {
-			return nil, err
-		}
-	case observe != "":
-		gate.observation, err = parseALBObservation(observe)
 		if err != nil {
 			return nil, err
 		}
@@ -89,7 +78,7 @@ func loopbackHost(authority string) bool {
 	return strings.EqualFold(strings.TrimSuffix(host, "."), "localhost") || net.ParseIP(host).IsLoopback()
 }
 
-func (s *Server) verifyWebOwner(w http.ResponseWriter, r *http.Request, text string) (owner, proceed bool) {
+func (s *Server) verifyWebOwner(w http.ResponseWriter, r *http.Request) (owner, proceed bool) {
 	if s.loopbackOwner && loopbackPeer(r) && loopbackHost(r.Host) {
 		if origin := r.Header.Get("Origin"); origin != "" && origin != "http://"+r.Host {
 			s.fail(w, http.StatusForbidden, crossSiteMessage)
@@ -107,10 +96,6 @@ func (s *Server) verifyWebOwner(w http.ResponseWriter, r *http.Request, text str
 	}
 	if g.alb != nil {
 		return g.alb.Verify(r), true
-	}
-	if g.observation != nil {
-		g.observation.record(r, text, s.RecordALBObservation)
-		return false, true
 	}
 	// Only an actual session admitted by the site's gate carries authority.
 	// Probing without cookies catches an unintentionally open site.
@@ -142,53 +127,4 @@ func loginRequired(code int) bool {
 		return true
 	}
 	return false
-}
-
-// albOwnerObservation correlates a single operator-controlled smoke message
-// with the proxy metadata. It never authorizes an instruction.
-type albOwnerObservation struct {
-	Region        string
-	Client        string
-	Issuer        string
-	Email         string
-	MessageSHA256 string `json:"message_sha256"`
-}
-
-func parseALBObservation(raw string) (*albOwnerObservation, error) {
-	var config albOwnerObservation
-	if err := json.Unmarshal([]byte(raw), &config); err != nil {
-		return nil, errors.New("web-owner-alb-observeの指定を読み取れません")
-	}
-	hash, err := hex.DecodeString(config.MessageSHA256)
-	if err != nil || len(hash) != sha256.Size || config.Region == "" ||
-		config.Client == "" || config.Issuer == "" || config.Email == "" {
-		return nil, errors.New("web-owner-alb-observeにリージョン、クライアントID、発行元、メールアドレス、試験文のSHA256を指定してください")
-	}
-	config.MessageSHA256 = hex.EncodeToString(hash)
-	return &config, nil
-}
-
-func (o *albOwnerObservation) record(r *http.Request, text string, save func([]byte) error) {
-	sum := sha256.Sum256([]byte(strings.TrimSpace(text)))
-	if hex.EncodeToString(sum[:]) != o.MessageSHA256 {
-		return
-	}
-	meta, failure := DiagnoseALBOwner(r, o.Region, o.Email)
-	if failure != "" || meta.Client != o.Client || meta.Issuer != o.Issuer ||
-		(meta.EmailStatus != "missing" && meta.EmailStatus != "matches") {
-		slog.Warn("web owner ALB observation did not match", "stage", failure,
-			"client_matches", meta.Client == o.Client, "issuer_matches", meta.Issuer == o.Issuer,
-			"email_status", meta.EmailStatus)
-		return
-	}
-	result := map[string]string{"signer": meta.Signer, "email_status": meta.EmailStatus}
-	if meta.EmailStatus == "missing" {
-		result["subject_sha256"] = meta.SubjectSHA256
-	}
-	encoded, err := json.Marshal(result)
-	if err != nil || save == nil || save(encoded) != nil {
-		slog.Warn("web owner ALB observation could not be saved")
-		return
-	}
-	slog.Info("web owner ALB observation saved")
 }

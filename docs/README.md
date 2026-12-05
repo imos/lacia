@@ -5,6 +5,7 @@
 - [導入の案内](install-guide.md)
 - [コマンドの一覧](commands.md)
 - [サーバーの設定と運用](server.md)
+- [Kubernetesで動かす](kubernetes.md)
 
 ## 設計と開発
 

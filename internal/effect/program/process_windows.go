@@ -11,7 +11,7 @@ import (
 )
 
 func replace(_ Program, path string, args, env []string) error {
-	cmd := Program{path}.Command(context.Background(), args...)
+	cmd := Program{name: path}.Command(context.Background(), args...)
 	cmd.Env = env
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	err := cmd.Run()

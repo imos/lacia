@@ -222,15 +222,26 @@ func (s *Server) addHomeRoutines(data *homeData, list taskListContext, jobs []sc
 		}
 	}
 	if routineActions {
-		if data.Tasks {
-			s.addRoutineTaskReviews(&data.Sections[0], list.now)
+		if !data.Tasks {
+			return nil
 		}
-		return nil
+		s.addRoutineTaskReviews(&data.Sections[0], list.now)
+	} else {
+		if err := s.addRoutineReview(&data.Sections[0], s.troubles(), list.now); err != nil {
+			return err
+		}
+		data.RecentRoutines = s.recentRoutineReviews()
 	}
-	if err := s.addRoutineReview(&data.Sections[0], s.troubles(), list.now); err != nil {
-		return err
+
+	review := &data.Sections[0]
+	if review.Count > 0 {
+		rows := make([]Row, 0, review.Count)
+		for _, block := range review.Blocks {
+			rows = append(rows, block.Rows...)
+		}
+		sortByStatusSince(rows)
+		review.Blocks = []Block{{Rows: rows}}
 	}
-	data.RecentRoutines = s.recentRoutineReviews()
 	return nil
 }
 

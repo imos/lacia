@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/imos/lacia-system/internal/calendar"
+	"github.com/imos/lacia-system/internal/effect/disk"
 	"github.com/imos/lacia-system/internal/gitsync"
 	"github.com/imos/lacia-system/internal/schedule"
 	"github.com/imos/lacia-system/internal/task"
@@ -56,7 +57,12 @@ func (s *serveRun) startGitSync() {
 		return
 	}
 	server, store := s.server, s.store
-	syncer := &gitsync.Syncer{Dir: s.dir, Prepare: func() error {
+	// Without the directory opened, a stale lock stays for a person to clear.
+	root, err := disk.OpenRecords(s.dir)
+	if err != nil {
+		slog.Error("git sync", "error", err)
+	}
+	syncer := &gitsync.Syncer{Dir: s.dir, Root: root, Prepare: func() error {
 		if err := store.Reload(); err != nil {
 			return err
 		}
@@ -65,7 +71,7 @@ func (s *serveRun) startGitSync() {
 		}
 		return todo.WriteLive(store, time.Now(), server.Waits, server.Requests, server.Handovers)
 	}}
-	server.Changed, server.Notice = syncer.Kick, syncer.Notice
+	server.Changed, server.Notice, server.Stuck = syncer.Kick, syncer.Notice, syncer.Stuck
 	server.PublishedRevision = syncer.PublishedRevision
 	s.syncing.Add(1)
 	go func() {

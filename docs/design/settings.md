@@ -90,9 +90,13 @@ inbox = true
 | `rescan` | `10s` | 端末 | ファイルの変更を取り込む間隔です。サーバーは同じ間隔で、タスクが待っている日時やほかのタスクの条件も確かめます |
 | `site` | なし | 端末 | ブラウザーからこのサーバーに接続するための公開のアドレスです。予定の連携の戻り先と、外からの呼び出しの見分けに使います |
 | `web-owner-auth` | `false` | 端末 | siteでご本人だけに利用を許している既存のHTTPS認証を、Webの直接指示に使います。パスキーの追加は要りません。localhostだけで動くHTTPのサーバーには、この設定は要りません |
-| `web-owner-alb` | なし | 端末 | AWSのALBで認証したWebの発言を、直接指示として受け付けます。signer、client、issuerと、emailかsubject_sha256をJSONで指定します |
-| `web-owner-alb-observe` | なし | 端末 | ALBの署名者を確かめるときに、region、client、issuer、email、試験文のmessage_sha256をJSONで指定します。試験文に合う要求から、署名を検証したうえで、サーバーのstateに確認用のファイルを置きます |
+| `web-owner-alb` | なし | 端末 | AWSのALBで認証したWebの発言を、直接指示として受け付けます。signer、client、issuerと、emailかsubject_sha256をJSONで指定します。指定すると、siteのアドレス宛ての呼び出しは、ALBの署名が正しいときだけ通します |
+| `browser-screen` | なし | 端末 | この端末の中で待ち受けているブラウザーの画面（XpraやnoVNCなど）のアドレスです（例：http://127.0.0.1:14500）。指定すると、Webの「ブラウザー」のページから画面を開けます。この端末の中のアドレスだけを指定できます。開くページのパスとクエリー文字列も書けます（例：http://127.0.0.1:14500/vnc.html?path=browser/screen/websockify）。画面は、Webの/browser/screen/の下に中継されます |
+| `browser-cdp` | なし | 端末 | この端末の中で待ち受けている、オーナーさんがログインしたChrome（そばのブラウザー）の操作口のアドレスです（例：http://127.0.0.1:9222）。指定すると、lacia-browseが公開ページもログインの要るページもこのChromeで開き、会話を起動するときの指示と`lacia rules browser`に、その使い方を書き出します。この端末の中のアドレスだけを指定できます |
+| `browser-sso` | https://myapps.microsoft.com/ | 端末 | Webの「ログイン」のページで、会社のアカウント（Microsoft）にログインするとき、そばのブラウザー（browser-cdp）で最初に開くページです。開いたページがMicrosoftのログインの画面（login.microsoftonline.com）へ移ると、わたしがWebで受けたメールアドレスとパスワードで進めます |
+| `browser-sso-hint` | なし | 端末 | Webの「ログイン」のページで、会社のアカウントのメールアドレスの欄に、初めから入れておく値です |
 | `pages` | `true` | 端末 | falseにすると、通常の画面とAPIを使えるのは、サーバーの手元からと、siteのアドレスからです。プロファイル間のやり取りと稼働確認には、別のURLがあります |
+| `install-tools` | `false` | 端末 | 起動するときに、gh、Claude Code、Codexのうち、この端末にないものを、それぞれの配布元から入れます。ghは道具の置き場所のbinに、Claude CodeとCodexは~/.local/binに入り、そのあとの更新は、それぞれの道具の仕組みに任せます |
 | `git-sync` | `false` | 端末 | 変更をGitへコミットして、プッシュします |
 | `user` | オーナーさん | 端末 | わたしがオーナーさんを呼ぶ名前です（例：田中さん）。省くと、環境変数LACIA_USER、記録の.lacia/config.jsonのuserの順に探します |
 | `label` | `通常モード` | 端末、記録 | このプロファイルの呼び名です。画面、「わたしのこと」の文書、相手のプロファイルへの伝言に出ます |

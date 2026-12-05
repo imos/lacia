@@ -13,6 +13,7 @@ import (
 	"github.com/imos/lacia-system/internal/caller"
 	"github.com/imos/lacia-system/internal/daylog"
 	"github.com/imos/lacia-system/internal/effect/disk"
+	"github.com/imos/lacia-system/internal/effect/network"
 	"github.com/imos/lacia-system/internal/gcal"
 	"github.com/imos/lacia-system/internal/handover"
 	"github.com/imos/lacia-system/internal/request"
@@ -106,13 +107,21 @@ func openServe(c *serveConfig) (*serveRun, error) {
 	}
 	s.newWebServer()
 	var err error
+	if screen := *s.c.str("browser-screen"); screen != "" {
+		if s.server.BrowserScreen, s.server.BrowserScreenStart, err = network.LocalScreen(screen, web.BrowserScreenPath); err != nil {
+			return nil, err
+		}
+	}
+	if cdp := *s.c.str("browser-cdp"); cdp != "" {
+		if err := checkNearbyBrowser(cdp); err != nil {
+			return nil, err
+		}
+	}
+	if *s.c.on("pages") {
+		s.server.Logins = webLogins(s.c)
+	}
 	if s.state, err = disk.OpenTools(s.stateDir); err != nil {
 		return nil, err
-	}
-	if s.server.WebOwnerALBObserve != "" {
-		s.server.RecordALBObservation = func(data []byte) error {
-			return s.state.CreateNewSync("web-owner-alb-observation.json", data, 0o600)
-		}
 	}
 	return s, nil
 }
@@ -170,7 +179,6 @@ func (s *serveRun) newWebServer() {
 	s.server = &web.Server{Store: s.store, Version: version(), Label: *c.str("label"), PeerLabel: s.peerLabel, PeerURL: s.peerURL, People: *c.str("people"), Site: *c.str("site"), DoorOnly: !*c.on("pages"), CalendarPath: *c.str("calendar"),
 		WebOwnerAuth:         *c.on("web-owner-auth"),
 		WebOwnerALB:          *c.str("web-owner-alb"),
-		WebOwnerALBObserve:   *c.str("web-owner-alb-observe"),
 		ListenAddr:           *c.str("addr"),
 		HideCalendarHolidays: s.hideCalendarHolidays,
 		Place:                s.here, ResolveDestination: s.routing.Resolve, AuthorizeHandover: func(place, token string) bool {
